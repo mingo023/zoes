@@ -145,8 +145,8 @@ type line struct {
 	branch *Branch
 	notes  []proto.WorkNote
 
-	open              bool
-	worktree, renewed string
+	open     bool
+	worktree string
 }
 
 func (v *view) lines() []*line {
@@ -261,14 +261,14 @@ func (s *Tasks) resume(v *view, key string, back *Comment, lines []*line) error 
 		if l.open = l.run.Session != "" && s.host.SessionOpen(l.run.Session); l.open || l.branch == nil {
 			continue
 		}
-		tree, branch, elsewhere, err := resumeAt(*l.branch)
+		tree, _, elsewhere, err := resumeAt(*l.branch)
 		switch {
 		case err != nil:
 			return &blocked{proto.WorkReasonBranchGone, l.branch.Name, l.branch.Name}
 		case elsewhere != "":
 			return &blocked{proto.WorkReasonBranchElsewhere, elsewhere, l.branch.Name}
 		}
-		l.worktree, l.renewed = tree, branch
+		l.worktree = tree
 	}
 	for _, l := range lines {
 		id := key + "_" + l.run.ID
@@ -295,7 +295,7 @@ func (s *Tasks) replace(v *view, id string, back *Comment, l *line) error {
 		return err
 	}
 	p := orch.DelegatePayload{OwnerThread: true, Agent: l.run.Agent, Title: l.run.ActorName, ClientRequestID: continuePrefix + id, Goal: v.GoalID, BotTask: v.ID, Started: true,
-		Worktree: l.worktree, Branch: l.renewed}
+		Worktree: l.worktree}
 	if d := delegationOf(v, l.run.DelegationID); d != nil {
 		p.Model, p.Effort, p.Project, p.Brief = d.Model, d.Effort, d.HostProject, d.Brief
 	}
@@ -303,7 +303,7 @@ func (s *Tasks) replace(v *view, id string, back *Comment, l *line) error {
 		p.Agent, p.Model, p.Effort = hs[0], "", ""
 	}
 	if l.branch != nil {
-		p.Project = cmp.Or(l.branch.Project, p.Project)
+		p.Project, p.Branch = cmp.Or(l.branch.Project, p.Project), l.branch.Name
 		p.Brief = s.continueText(v, back, l)
 	} else {
 		p.ClientRequestID = "bt_again_" + id

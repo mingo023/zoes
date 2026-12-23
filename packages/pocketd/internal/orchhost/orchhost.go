@@ -445,6 +445,19 @@ func (h *Host) launchOn(ctx context.Context, e orch.Effect, p orch.LaunchPayload
 	return map[string]any{"childId": child, "targetId": child}, nil
 }
 
+// The worktree picked for a session can go with the closed one that had it. Its branch stays, and is opened again.
+func createOnBranch(s proto.LaunchSpec, branch string, create func(proto.LaunchSpec) launch.Result) launch.Result {
+	r := create(s)
+	if r.Err == nil || s.Checkout.Worktree == "" || branch == "" {
+		return r
+	}
+	if _, err := os.Stat(s.Checkout.Worktree); !errors.Is(err, os.ErrNotExist) {
+		return r
+	}
+	s.Checkout = proto.Checkout{New: &proto.NewWorktree{Branch: branch, ForAgent: true}}
+	return create(s)
+}
+
 func (h *Host) launch(e orch.Effect, p orch.LaunchPayload, bot *bots.Bot) (map[string]any, error) {
 	project, ok := projectPath(h.Projects.Load(), p.Project, p.Cwd)
 	if !ok {
@@ -486,7 +499,9 @@ func (h *Host) launch(e orch.Effect, p orch.LaunchPayload, bot *bots.Bot) (map[s
 		spec.Checkout = proto.Checkout{Worktree: cmp.Or(h.treeOf(p.Cwd), project)}
 	}
 	key := cmp.Or(p.TaskID, p.TransferID, fmt.Sprint(e.ID))
-	r := h.Launcher.Create(launch.Who{Owner: true, Key: "orch"}, key, spec, func(string, string) {}, func(launch.Creating) {})
+	r := createOnBranch(spec, p.Branch, func(s proto.LaunchSpec) launch.Result {
+		return h.Launcher.Create(launch.Who{Owner: true, Key: "orch"}, key, s, func(string, string) {}, func(launch.Creating) {})
+	})
 	if r.Err != nil {
 		return nil, &orch.Failure{Code: orch.CodeUnavailable, Message: cmp.Or(r.Err.Message, r.Err.Code)}
 	}

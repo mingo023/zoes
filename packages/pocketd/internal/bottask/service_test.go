@@ -1672,3 +1672,16 @@ func TestALookThatMissedAWorkerItsTurnStartedRemindsNobody(t *testing.T) {
 		t.Errorf("%s, look again in %v", where(v.Task), v.lookAgainIn)
 	}
 }
+
+func TestASentBackWorkerGoesOnWhenItsWorktreeIsRemovedMeanwhile(t *testing.T) {
+	b := newBench(t, nil)
+	id, _, worker := b.handedIn("Fix cart")
+	branch := b.branches(id)[0].Branch
+	b.close(worker)
+	b.sweeps.Store(true)
+	b.do("sendback", id, func(r *proto.BotTaskRequest) { r.Revision, r.Text = b.get(id).Revision, "Round the total" })
+	next := b.prompted(1, "You go on with another worker's work").session
+	if at := checkedOut(b.sessions[next].Cwd); at != branch {
+		t.Errorf("it works on %q, not on %q", at, branch)
+	}
+}

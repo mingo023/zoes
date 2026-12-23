@@ -34,22 +34,24 @@ type bench struct {
 	stop    context.CancelFunc
 	at      atomic.Pointer[Tasks]
 
-	mu       sync.Mutex
-	n        int
-	sessions map[string]*played
-	prompts  []prompt
-	failing  int
-	deaf     int
-	home     string
-	homeless bool
-	worker   string
-	early    func(session string)
-	pr       atomic.Pointer[proto.PR]
-	proof    proto.BotProof
-	prFiles  []proto.ProofFile
-	merged   []string
-	merging  func() error
-	pushes   []string
+	mu        sync.Mutex
+	n         int
+	sessions  map[string]*played
+	prompts   []prompt
+	failing   int
+	deaf      int
+	home      string
+	homeless  bool
+	automated []string
+	worker    string
+	early     func(session string)
+	sweeps    atomic.Bool
+	pr        atomic.Pointer[proto.PR]
+	proof     proto.BotProof
+	prFiles   []proto.ProofFile
+	merged    []string
+	merging   func() error
+	pushes    []string
 }
 
 type played struct {
@@ -117,6 +119,7 @@ func (b *bench) boot() {
 		defer b.mu.Unlock()
 		b.pushes = append(b.pushes, task+" "+strings.Join(sections, ","))
 	}
+
 	b.tasks = tasks
 	b.at.Store(tasks)
 	ctx, stop := context.WithCancel(context.Background())
@@ -195,6 +198,10 @@ func (b *bench) Run(_ context.Context, e orch.Effect) (map[string]any, error) {
 			return nil, &orch.Failure{Code: orch.CodeUnavailable, Message: "No room for a worker"}
 		}
 		tree := p.Worktree
+		if b.sweeps.Load() && tree != "" {
+			git(b.t, b.project, "worktree", "remove", "--force", tree)
+			p.Checkout = "worktree"
+		}
 		if p.Checkout == "worktree" {
 			tree = filepath.Join(filepath.Dir(b.project), strings.ToLower(strings.ReplaceAll(cmp.Or(p.Branch, p.Title), " ", "-"))+"-"+p.TaskID)
 			tree = strings.ReplaceAll(tree, "fix/", "")

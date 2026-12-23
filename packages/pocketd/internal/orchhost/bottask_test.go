@@ -2,6 +2,7 @@ package orchhost
 
 import (
 	"context"
+	"reflect"
 	"testing"
 
 	"pocketd/internal/botstore"
@@ -31,5 +32,26 @@ func TestAReviewStartsAtAskAndATaskAtItsBotsAccess(t *testing.T) {
 	}
 	if got.Access != "full" || got.Bot.Kind != botstore.KindTask {
 		t.Errorf("a task starts as %+v, a %s run", got, got.Bot.Kind)
+	}
+}
+
+func TestAWorkerGoesOnOnItsBranchWhenTheWorktreePickedForItIsGone(t *testing.T) {
+	kept := t.TempDir()
+	for _, c := range []struct {
+		name, tree, branch string
+		want               []proto.Checkout
+	}{
+		{"gone", kept + "/gone", "fix/cart", []proto.Checkout{{Worktree: kept + "/gone"}, {New: &proto.NewWorktree{Branch: "fix/cart", ForAgent: true}}}},
+		{"gone, of no branch", kept + "/gone", "", []proto.Checkout{{Worktree: kept + "/gone"}}},
+		{"there, failing for another reason", kept, "fix/cart", []proto.Checkout{{Worktree: kept}}},
+	} {
+		var got []proto.Checkout
+		createOnBranch(proto.LaunchSpec{Checkout: proto.Checkout{Worktree: c.tree}}, c.branch, func(s proto.LaunchSpec) launch.Result {
+			got = append(got, s.Checkout)
+			return launch.Result{Err: &launch.Failure{Code: "unknown_worktree"}}
+		})
+		if !reflect.DeepEqual(got, c.want) {
+			t.Errorf("%s: tried %+v", c.name, got)
+		}
 	}
 }
