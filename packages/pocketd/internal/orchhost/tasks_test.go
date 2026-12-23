@@ -4,7 +4,10 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"os"
+	"os/exec"
 	"path/filepath"
+	"sync"
 	"testing"
 
 	"pocketd/internal/agent"
@@ -225,4 +228,54 @@ func TestALocalTaskStillAcceptsAFollowUpAfterItsResultComesBack(t *testing.T) {
 	if driver.prompts.Load() != 1 {
 		t.Fatal("local follow-up never reached the child")
 	}
+}
+
+type oneMachine struct {
+	TaskRuntime
+	host *sessionmove.Host
+}
+
+func (r oneMachine) Host(context.Context, string) (*sessionmove.Host, error) { return r.host, nil }
+
+func TestATaskFinishedTwiceAtOnceBringsItsBranchBackBothTimes(t *testing.T) {
+	home, err := filepath.EvalSymlinks(t.TempDir())
+	if err != nil {
+		t.Fatal(err)
+	}
+	repo := filepath.Join(home, "app")
+	if out, err := exec.Command("git", "init", "-q", repo).CombinedOutput(); err != nil {
+		t.Fatalf("%v: %s", err, out)
+	}
+	if out, err := exec.Command("git", "-C", repo, "-c", "user.name=t", "-c", "user.email=t@t", "commit", "-qm", "one", "--allow-empty").CombinedOutput(); err != nil {
+		t.Fatalf("%v: %s", err, out)
+	}
+	host := sessionmove.Local(home, filepath.Join(home, ".zoes"), os.Environ)
+	pack, err := sessionmove.PackFor(host, repo, host, repo, "task1")
+	if err != nil {
+		t.Fatal(err)
+	}
+	placed, err := sessionmove.PlaceTask(host, repo, "task1", pack)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(placed.Path, "new.txt"), []byte("result"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	db := dbtest.Open(t, filepath.Join(t.TempDir(), "pocketd.db"))
+	if _, err := db.Exec(`INSERT INTO task_placements(id,requested,caller,ord,state,transfer) VALUES('task1','','parent',1,'running','{}')`); err != nil {
+		t.Fatal(err)
+	}
+	h := &Host{Tasks: sharework.New(db), TaskRuntime: oneMachine{host: host}}
+	if err := h.Tasks.Save("task1", taskTransfer{SourceProject: repo, Name: "result", Pack: pack, Placed: placed}); err != nil {
+		t.Fatal(err)
+	}
+	var calls sync.WaitGroup
+	for range 2 {
+		calls.Go(func() {
+			if branch, err := h.FinishTask(t.Context(), orch.Delegation{TaskID: "task1"}); err != nil || branch != "zoes/task-result" {
+				t.Errorf("%q, %v", branch, err)
+			}
+		})
+	}
+	calls.Wait()
 }

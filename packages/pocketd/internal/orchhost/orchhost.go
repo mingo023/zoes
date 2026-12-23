@@ -88,11 +88,12 @@ type Host struct {
 	// Checkpoints captures the work tree around each chat turn; nil captures nothing.
 	Checkpoints *rewind.Tracker
 
-	engine      *orch.Engine
-	work        botWork
-	models      sync.Map // kind -> func() listing
-	taskCancels sync.Map
-	linkLocks   sync.Map
+	engine       *orch.Engine
+	work         botWork
+	models       sync.Map // kind -> func() listing
+	taskCancels  sync.Map
+	linkLocks    sync.Map
+	taskFinishes sync.Map
 	// startHome starts a Home chat in place of Launcher.Create, and homeBusy says whether a session is in a turn in
 	// place of its summary; nil uses those (tests set them).
 	startHome func(proto.LaunchSpec) launch.Result

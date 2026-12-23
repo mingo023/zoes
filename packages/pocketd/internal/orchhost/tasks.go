@@ -37,6 +37,7 @@ type taskTransfer struct {
 	ChildID                                     string
 	Pack                                        sessionmove.Pack
 	Placed                                      sessionmove.Placed
+	Branch                                      string
 }
 
 func (h *Host) taskProject(ctx context.Context, source sessionmove.Source, id, hint string) (string, error) {
@@ -270,10 +271,15 @@ func taskName(title string) string {
 	return strings.Trim(name[:min(len(name), 60)], "-")
 }
 
+// FinishTask can be asked twice at once: a child that ends as its launch returns is settled by its turn's end and by
+// the launch. The second gets the first's branch.
 func (h *Host) FinishTask(ctx context.Context, t orch.Delegation) (string, error) {
 	if h.Tasks == nil {
 		return "", nil
 	}
+	lock, _ := h.taskFinishes.LoadOrStore(t.TaskID, &sync.Mutex{})
+	lock.(*sync.Mutex).Lock()
+	defer lock.(*sync.Mutex).Unlock()
 	var saved taskTransfer
 	if err := h.Tasks.Load(t.TaskID, &saved); err != nil {
 		if errors.Is(err, sql.ErrNoRows) {
@@ -283,7 +289,7 @@ func (h *Host) FinishTask(ctx context.Context, t orch.Delegation) (string, error
 	}
 	defer h.Tasks.Release(t.TaskID)
 	if saved.Placed.Path == "" {
-		return "", nil
+		return saved.Branch, nil
 	}
 	src, err := h.TaskRuntime.Host(ctx, saved.SourceMachine)
 	if err != nil {
@@ -295,7 +301,7 @@ func (h *Host) FinishTask(ctx context.Context, t orch.Delegation) (string, error
 	}
 	branch, err := sessionmove.ReturnTask(src, saved.SourceProject, dst, saved.Placed, saved.Pack, saved.Name, t.TaskID)
 	if err == nil {
-		saved.Placed = sessionmove.Placed{}
+		saved.Placed, saved.Branch = sessionmove.Placed{}, branch
 		err = h.Tasks.Save(t.TaskID, saved)
 	}
 	return branch, err
