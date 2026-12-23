@@ -101,11 +101,11 @@ impl MenuKeys {
         let was = window.focused(cx);
         let keys = self.clone();
         once_drawn(window, move |window, cx| {
-            let now = window.focused(cx);
-            if (now.is_none() || now == was)
-                && !keys.list.contains_focused(window, cx)
-                && let Some((_, opener)) = keys.opener.borrow_mut().take()
-            {
+            if keys.list.contains_focused(window, cx) {
+                return;
+            }
+            let Some((_, opener)) = keys.opener.borrow_mut().take() else { return };
+            if unmoved(window.focused(cx), was, |now| now.contains(&opener, window)) {
                 window.focus(&opener, cx);
             }
         });
@@ -127,6 +127,12 @@ impl MenuKeys {
             _ = window.update(cx, |_, window, cx| keys.left(window, cx));
         });
     }
+}
+
+/// Whether the focus is still where a menu that went away left it, and not where a pick put it. Focus lost with the menu
+/// goes to the window's root, which holds the menu's opener too.
+fn unmoved<T: PartialEq>(now: Option<T>, was: Option<T>, holds_opener: impl Fn(&T) -> bool) -> bool {
+    now == was || now.is_none_or(|now| holds_opener(&now))
 }
 
 /// One stop for a list that draws only the rows in view: the arrows move it from row to row, and only its row's buttons
@@ -256,12 +262,19 @@ pub(crate) fn choices_with<T: Copy + PartialEq + 'static>(
 
 #[cfg(test)]
 mod tests {
-    use super::{arrow, held};
+    use super::{arrow, held, unmoved};
 
     #[test]
     fn arrows_go_to_the_row_beside_and_stop_at_both_ends() {
         assert_eq!([arrow("down", 0, 3), arrow("right", 1, 3), arrow("down", 2, 3)], [Some(1), Some(2), None]);
         assert_eq!([arrow("up", 2, 3), arrow("left", 0, 3), arrow("tab", 1, 3)], [Some(1), None, None]);
+    }
+
+    #[test]
+    fn a_menu_gives_the_focus_back_unless_a_pick_moved_it() {
+        let unmoved = |now| unmoved(now, Some("row"), |now| *now == "root");
+        assert!(unmoved(Some("row")) && unmoved(None) && unmoved(Some("root")));
+        assert!(!unmoved(Some("field")));
     }
 
     #[test]
