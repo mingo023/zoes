@@ -4,7 +4,7 @@ use super::logic::{self, Line, LineId};
 use super::page::{note, small};
 use super::{Menu, ids};
 use crate::desktop::Desktop;
-use crate::modals::focus::{mark, stop};
+use crate::modals::focus::{filled_stop, mark, stop};
 use crate::util::now_ms;
 use agents::bots::BotInfo;
 use agents::bots::work::{WorkFilter, WorkRow};
@@ -56,7 +56,7 @@ impl Desktop {
             let clear = clear.on_click(cx.listener(|this, _: &ClickEvent, window, cx| this.clear_task_filters(window, cx)));
             div().h(px(42.)).px(px(12.)).flex().flex_none().items_center().child(clear)
         });
-        let narrowing = (!self.tasks_none()).then(|| [search.into_any_element(), self.task_filters(cx).into_any_element()]);
+        let narrowing = (!self.tasks_bare()).then(|| [search.into_any_element(), self.task_filters(cx).into_any_element()]);
         div()
             .size_full()
             .flex()
@@ -225,41 +225,42 @@ impl Desktop {
     fn tasks_body(&mut self, cx: &mut Context<Self>) -> AnyElement {
         let list = &self.agents.work.list;
         let t = &self.bot_screens.tasks;
-        let rest = || div().flex_1().flex().flex_col().items_center().justify_center().gap(px(12.)).p(px(24.)).text_center();
         if !t.rows.is_empty() {
             return self.task_list(cx).into_any_element();
         }
-        if let Some(why) = &list.failed {
+        let status = |text: String| note(text).text_size(px(14.)).line_height(px(21.));
+        let said = if let Some(why) = &list.failed {
             let (said, why) = logic::failure("Couldn’t load tasks.", &why.message);
-            return rest().child(note(said).id("tasks-failed").text_color(TEXT_BODY)).children(why.map(note)).child(self.tasks_retry(cx)).into_any_element();
-        }
-        if !list.listed {
-            return rest().child(note("Loading tasks…").id("tasks-loading")).into_any_element();
-        }
-        if t.filter != WorkFilter::default() {
+            let said = status(said).id("tasks-failed").text_color(TEXT_BODY).into_any_element();
+            [Some(said), why.map(|w| note(w).into_any_element()), Some(self.tasks_retry(cx).into_any_element())].into_iter().flatten().collect()
+        } else if !list.listed {
+            vec![status("Loading tasks…".into()).id("tasks-loading").into_any_element()]
+        } else if t.filter != WorkFilter::default() {
             let clear = small("tasks-clear", Variant::Secondary, None, "Clear filters")
                 .on_click(cx.listener(|this, _: &ClickEvent, window, cx| this.clear_task_filters(window, cx)));
-            return rest().child(note("No matching tasks").id("tasks-no-match")).child(clear).into_any_element();
-        }
-        // A wide page says it on the paper.
-        rest().when(self.bots_narrow(), |d| d.child(self.no_tasks(cx))).into_any_element()
+            vec![status("No matching tasks".into()).id("tasks-no-match").into_any_element(), clear.into_any_element()]
+        } else {
+            let new = filled_stop(ui::button("tasks-empty-new", Variant::Primary, Some("plus"), "New task").h(px(32.)));
+            vec![
+                status("No tasks yet".into()).id("tasks-empty").font_weight(FontWeight::SEMIBOLD).text_color(TEXT).into_any_element(),
+                status("Give a bot its first task.".into()).into_any_element(),
+                new.on_click(cx.listener(|this, _: &ClickEvent, window, cx| this.open_new_task(window, cx))).into_any_element(),
+            ]
+        };
+        let said = div().w_full().max_w(px(360.)).flex().flex_col().items_center().gap(px(12.)).text_center().children(said);
+        div().flex_1().min_h_0().flex().flex_col().items_center().justify_center().p(px(24.)).child(said).into_any_element()
+    }
+
+    /// Whether there is no task to list or read, and no filter to blame: the page then says so in one place.
+    pub(in crate::bots) fn tasks_bare(&self) -> bool {
+        let t = &self.bot_screens.tasks;
+        t.rows.is_empty() && t.picked.is_none() && t.filter == WorkFilter::default() && !t.reading()
     }
 
     /// Whether no bot has a task, rather than none that match.
-    fn tasks_none(&self) -> bool {
+    pub(in crate::bots) fn tasks_none(&self) -> bool {
         let list = &self.agents.work.list;
         list.listed && list.failed.is_none() && list.rows.is_empty() && self.bot_screens.tasks.filter == WorkFilter::default()
-    }
-
-    pub(super) fn no_tasks(&self, cx: &mut Context<Self>) -> Div {
-        div()
-            .flex()
-            .flex_col()
-            .items_center()
-            .gap(px(12.))
-            .child(note("No tasks yet").id("tasks-empty").text_size(px(14.)).font_weight(FontWeight::SEMIBOLD).text_color(TEXT))
-            .child(note("Give a bot its first task."))
-            .child(self.new_task_button("tasks-empty-new", cx))
     }
 
     fn task_list(&mut self, cx: &mut Context<Self>) -> Div {

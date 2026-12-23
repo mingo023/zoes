@@ -172,7 +172,7 @@ impl Desktop {
             return self.first_bot(cx);
         }
         let on_tasks = self.on_tasks();
-        let narrow = self.bots_narrow();
+        let narrow = self.bots_narrow() || on_tasks && self.tasks_bare();
         let width = self.bot_screens.tasks.width.clone();
         let probe = canvas(
             {
@@ -256,10 +256,11 @@ impl Desktop {
                 desktop.update(cx, |d, cx| if *tasks { d.show_tasks(window, cx) } else { d.show_roster(window, cx) }).ok();
             })
         });
-        let new = if on_tasks {
-            self.new_task_button("tasks-new", cx)
+        let new = if !on_tasks {
+            Some(tasks::new_button("bots-new", "New bot").on_click(cx.listener(|this, _: &ClickEvent, window, cx| this.open_new_bot_in(None, window, cx))))
         } else {
-            tasks::new_button("bots-new", "New bot").on_click(cx.listener(|this, _: &ClickEvent, window, cx| this.open_new_bot_in(None, window, cx)))
+            // The empty page has its own.
+            (!self.tasks_none()).then(|| self.new_task_button("tasks-new", cx))
         };
         crate::desktop::chrome::drag_area(div())
             .h(px(56.))
@@ -272,7 +273,7 @@ impl Desktop {
             .children(lead)
             .children(switch)
             .child(div().flex_1())
-            .child(new)
+            .children(new)
     }
 
     /// Whether the column and the paper take turns.

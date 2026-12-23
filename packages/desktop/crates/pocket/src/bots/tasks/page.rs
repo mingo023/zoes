@@ -691,12 +691,12 @@ impl Desktop {
         let step = match row.reason.as_str() {
             "handing_in" => "Handing in".to_string(),
             "reminded" => format!("{bot} hasn’t handed in yet."),
+            "paused" => format!("{bot} is paused."),
             _ => page.latest.as_ref().map_or_else(|| "Starting…".into(), |l| l.text.clone()),
         };
         let look = logic::look("working");
         let skipped = (page.skipped > 0).then(|| note(format!("{} skipped", crate::util::plural(page.skipped as usize, "run", "runs"))));
         let reader = &self.bot_screens.tasks.reader;
-            "paused" => format!("{bot} is paused."),
         let step = div().min_w_0().child(step);
         let step = match reader.arrivals.step(STEPS) {
             true => step.with_animation(("task-step", reader.arrivals.steps), Animation::new(STEPS), |d, t| d.opacity(t)).into_any_element(),
@@ -785,9 +785,6 @@ impl Desktop {
                     .on_click(cx.listener(|this, _: &ClickEvent, window, cx| this.clear_task_filters(window, cx))),
             );
         }
-        if t.rows.is_empty() {
-            return rest().child(self.no_tasks(cx));
-        }
         rest().child(ui::seal(32.)).child(heading("Nothing to review").id("tasks-caught-up")).child(self.new_task_button("task-rest-new", cx))
     }
 
@@ -805,13 +802,13 @@ impl Desktop {
     }
 }
 
-pub(super) fn quoted() -> Div {
-    div().px(px(12.)).py(px(8.)).border_l_2().border_color(SEPARATOR_STRONG)
 fn wake_button(bot: &str, cx: &mut Context<Desktop>) -> Stateful<Div> {
     let bot = bot.to_string();
     small("task-wake", Variant::Secondary, None, "Wake").on_click(cx.listener(move |this, _: &ClickEvent, _, cx| this.set_bot_paused(&bot, false, cx)))
 }
 
+pub(super) fn quoted() -> Div {
+    div().px(px(12.)).py(px(8.)).border_l_2().border_color(SEPARATOR_STRONG)
 }
 
 /// A round to pick: its number and who handed it in, over when.
