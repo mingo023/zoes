@@ -86,7 +86,7 @@ impl Alerts {
         let ask = |id: &str| agents.pending.iter().find(|p| p.agent_id == id).map(|p| p.request_id.clone());
         let quiet = quiet_done(agents);
         let now: HashMap<String, Alert> =
-            agents.list.iter().filter_map(|a| Some((a.id.clone(), Alert { status: status::alert_status(a, &quiet)?, ask: ask(&a.id) }))).collect();
+            agents.shown().iter().filter_map(|a| Some((a.id.clone(), Alert { status: status::alert_status(a, &quiet)?, ask: ask(&a.id) }))).collect();
         let viewing = if on_screen { &[] } else { self.viewing.as_deref().unwrap_or_default() };
         let show = status::alerts(&self.statuses, &now, viewing);
         let mut notices = Vec::new();
@@ -343,7 +343,7 @@ impl Desktop {
         self.activity_changed(cx);
         self.sync_alerts(cx);
         if !self.capturing {
-            self.alerts.badge.show(&self.agents.list, self.store.notifications.badge, &quiet_done(&self.agents));
+            self.alerts.badge.show(&self.agents.shown(), self.store.notifications.badge, &quiet_done(&self.agents));
             self.chime(connected, cx);
         }
         cx.notify();

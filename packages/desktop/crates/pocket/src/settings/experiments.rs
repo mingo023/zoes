@@ -13,6 +13,7 @@ pub(super) const ROWS: &[Setting] = &[Setting::switch("enable-bots", "Agents", "
     .effect(|d, cx| {
         d.agents.bots_enabled = d.store.bots.enabled;
         d.automations_changed(cx);
+        super::notifications::show_badge(d, cx);
     })];
 
 /// What of the nav and the page beside it the window shows.

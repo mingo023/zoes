@@ -92,16 +92,26 @@ impl Desktop {
         self.project_roots(cx, &HashSet::new())
     }
 
+    fn hidden_terminals<'a>(&'a self, cx: &'a App) -> HashSet<&'a str> {
+        let mut hidden = hidden_terminals(&self.agents.list, &self.terminals.read(cx).sessions.items);
+        if !self.agents.bots_enabled {
+            let off = self.agents.switched_off();
+            hidden.extend(self.agents.list.iter().filter(|a| off.contains(a.id.as_str())).map(|a| a.terminal_id.as_str()));
+            hidden.extend(self.agents.bots.bots.iter().map(|b| b.terminal_id.as_str()));
+        }
+        hidden
+    }
+
     fn project_roots(&self, cx: &App, bots: &HashSet<&str>) -> Vec<String> {
         let placeable = self.git_refresh.done > 0 || project::all_listed(&self.store.projects, &self.worktrees, readable);
-        let hidden = hidden_terminals(&self.agents.list, &self.terminals.read(cx).sessions.items);
+        let hidden = self.hidden_terminals(cx);
         let sessions = if placeable { self.terminals.read(cx).sessions.items.as_slice() } else { &[] };
         let visible = sessions.iter().filter(|s| !hidden.contains(s.info.id.as_str()) && !bots.contains(s.info.id.as_str()));
         project::projects(&self.store.projects, visible.map(|s| s.info.cwd.as_str()), &self.worktrees)
     }
 
     fn placed_terminals(&self, cx: &App) -> Vec<Placed> {
-        let hidden = hidden_terminals(&self.agents.list, &self.terminals.read(cx).sessions.items);
+        let hidden = self.hidden_terminals(cx);
         self.terminals.read(cx).sessions.items.iter().map(|s| (s.info.id.clone(), self.place_of(&s.info, cx), hidden.contains(s.info.id.as_str()))).collect()
     }
 
@@ -217,8 +227,10 @@ impl Desktop {
 
     /// Each listed session's card, with the project it sits in.
     fn placed_cards<'a>(&'a self, projects: &'a [String], bots: &'a HashSet<&str>, cx: &'a App) -> impl Iterator<Item = (&'a String, Card)> + 'a {
+        let off = self.agents.switched_off();
         status::listed(&self.agents.list)
             .into_iter()
+            .filter(move |a| !off.contains(a.id.as_str()))
             .filter(|a| !self.agents.moves.values().any(|m| (m.state == "moved" && m.agent_id == a.id) || (m.moving() && m.new_agent_id == a.id)))
             .filter_map(|a| Some((a, self.terminals.read(cx).sessions.get(&a.terminal_id)?)))
             .filter_map(|(a, s)| {

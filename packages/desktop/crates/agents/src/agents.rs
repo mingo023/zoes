@@ -66,6 +66,7 @@ use event::Frame;
 use locals::Local;
 use providers::ProviderInfo;
 use queue::Queues;
+use std::borrow::Cow;
 use std::collections::{HashMap, HashSet};
 use std::hash::{Hash, Hasher};
 use std::sync::Arc;
@@ -784,6 +785,35 @@ impl Agents {
         self.bots_enabled && self.caps.iter().any(|c| c == BOTS_V2_CAP)
     }
 
+    /// The sessions left out of every list and alert while Bots is off in Experiments: the bots' own, and what those
+    /// started. One that runs a ticket is the Board's.
+    pub fn switched_off(&self) -> HashSet<&str> {
+        if self.bots_enabled {
+            return HashSet::new();
+        }
+        let homes: HashSet<&str> = self.bots.bots.iter().map(|b| b.terminal_id.as_str()).filter(|t| !t.is_empty()).collect();
+        let mut off: HashSet<&str> = self.list.iter().filter(|a| a.bot.is_some() || homes.contains(a.terminal_id.as_str())).map(|a| a.id.as_str()).collect();
+        let mut before = 0;
+        while before != off.len() {
+            before = off.len();
+            let started: Vec<&str> = self.list.iter().filter(|a| off.contains(a.parent.as_str())).map(|a| a.id.as_str()).collect();
+            off.extend(started);
+        }
+        for t in &self.board.tickets {
+            off.remove(t.agent_id.as_str());
+        }
+        off
+    }
+
+    /// The sessions the app may show.
+    pub fn shown(&self) -> Cow<'_, [Summary]> {
+        let off = self.switched_off();
+        if off.is_empty() {
+            return Cow::Borrowed(&self.list);
+        }
+        self.list.iter().filter(|a| !off.contains(a.id.as_str())).cloned().collect()
+    }
+
     /// pocketd keeps bot tasks. It answers for its linked hosts, and lists the ones too old to.
     pub fn bot_work_offered(&self) -> bool {
         self.bots_v2_offered() && self.caps.iter().any(|c| c == bots::work::CAP)
@@ -1281,6 +1311,22 @@ mod tests {
         assert_eq!(a.bots.bots.iter().map(|b| b.id.as_str()).collect::<Vec<_>>(), ["bot-a"]);
         assert_eq!(a.bots.skills["bot-a"][0].name, "deploy");
         assert!(a.bots.files.contains_key(&("bot-a".to_string(), "SOUL.md".to_string())));
+    }
+
+    #[test]
+    fn with_bots_off_their_sessions_and_what_those_started_are_not_shown() {
+        let session = |id: &str, parent: &str| Summary { id: id.into(), terminal_id: format!("t-{id}"), parent: parent.into(), ..Default::default() };
+        let run = Summary { bot: Some(Bot::default()), ..session("run", "") };
+        let mut a =
+            Agents { list: vec![session("mine", ""), session("home", ""), session("worker", "home"), session("its-own", "worker"), run], ..Default::default() };
+        a.apply(Event::BotList(vec![bots::BotInfo { id: "bot-a".into(), terminal_id: "t-home".into(), ..Default::default() }, Default::default()]));
+        let shown = |a: &Agents| a.shown().iter().map(|s| s.id.clone()).collect::<Vec<_>>();
+        assert_eq!(shown(&a), ["mine"]);
+        let ticket = serde_json::json!({"id": "tk1", "title": "", "prompt": "", "provider": "", "folder": "", "state": "live", "agentId": "worker"});
+        a.board = Arc::new(Board { tickets: vec![serde_json::from_value(ticket).unwrap()], ..Default::default() });
+        assert_eq!(shown(&a), ["mine", "worker"], "a ticket's session is the Board's");
+        a.bots_enabled = true;
+        assert_eq!(shown(&a).len(), 5);
     }
 
     #[test]

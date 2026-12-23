@@ -137,7 +137,7 @@ impl Desktop {
         }
         let seen = if self.store.notifications.on_screen { Vec::new() } else { self.alerts.viewing.clone().unwrap_or_default() };
         let quiet = quiet_done(&self.agents);
-        if !self.chime.heard(&self.agents.list, &seen, &self.store.sounds, &quiet, now_ms()) {
+        if !self.chime.heard(&self.agents.shown(), &seen, &self.store.sounds, &quiet, now_ms()) {
             return;
         }
         cx.spawn(async move |this, cx| {

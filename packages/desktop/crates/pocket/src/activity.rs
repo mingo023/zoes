@@ -422,7 +422,7 @@ impl Desktop {
     /// Every session with a terminal, as the page shows it.
     fn activity_items(&self, cx: &App) -> Vec<Item> {
         let projects = self.projects(cx);
-        crate::status::listed(&self.agents.list)
+        crate::status::listed(&self.agents.shown())
             .into_iter()
             .filter_map(|a| {
                 let cwd = &self.terminals.read(cx).sessions.get(&a.terminal_id)?.info.cwd;

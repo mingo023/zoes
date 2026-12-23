@@ -24,7 +24,7 @@ pub(crate) fn noted(a: &Summary, quiet: &HashSet<String>) -> Option<Status> {
 
 pub fn count(agents: &Agents) -> usize {
     let quiet = quiet_done(agents);
-    agents.list.iter().filter(|a| noted(a, &quiet).is_some()).count()
+    agents.shown().iter().filter(|a| noted(a, &quiet).is_some()).count()
 }
 
 #[derive(Clone, Copy, PartialEq, Debug)]
@@ -392,7 +392,7 @@ impl Desktop {
         let quiet = quiet_done(&self.agents);
         let mut cards: Vec<Card> = self
             .agents
-            .list
+            .shown()
             .iter()
             .filter_map(|a| {
                 let status = noted(a, &quiet)?;
