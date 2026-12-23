@@ -204,7 +204,7 @@ impl Desktop {
             .child(label)
             .child(icon("chevrons-up-down", 12., TEXT_2));
         let desktop = cx.weak_entity();
-        let trigger = self.bot_screens.keys.opener(trigger, open, move |_, cx| {
+        let trigger = self.bot_screens.keys.opener(trigger, open, cx, move |_, cx| {
             _ = desktop.update(cx, |this, cx| {
                 this.close_menus(cx);
                 this.models.retry();
@@ -418,7 +418,7 @@ impl Desktop {
         }
         let desktop = cx.weak_entity();
         let add = small("bot-project-add", Variant::Secondary, Some("plus"), "Add project").when(open, |b| b.bg(FILL_3));
-        let add = self.bot_screens.keys.opener(add, open, move |_, cx| {
+        let add = self.bot_screens.keys.opener(add, open, cx, move |_, cx| {
             _ = desktop.update(cx, |this, cx| {
                 this.close_menus(cx);
                 this.bot_screens.menu = Some(Menu::Project);

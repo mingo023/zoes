@@ -538,7 +538,7 @@ impl Desktop {
     pub(super) fn menu_opener(&self, button: Stateful<Div>, which: Menu, cx: &mut Context<Self>) -> Stateful<Div> {
         let open = self.bot_screens.tasks.menu == Some(which.clone());
         let this = cx.weak_entity();
-        self.bot_screens.keys.opener(button, open, move |_, cx| {
+        self.bot_screens.keys.opener(button, open, cx, move |_, cx| {
             let which = which.clone();
             _ = this.update(cx, |d, cx| {
                 d.close_menus(cx);

@@ -264,7 +264,7 @@ impl Desktop {
                 .left_0()
                 .child(deferred(above.child(ui::menu_in("thread-choices-in", keys.menu("thread-choices-trap", list)))).with_priority(1))
         });
-        named(label, div().relative().child(keys.opener(field, open, move |window, cx| show(&(), window, cx))).children(menu)).flex_1().min_w(px(160.))
+        named(label, div().relative().child(keys.opener(field, open, cx, move |window, cx| show(&(), window, cx))).children(menu)).flex_1().min_w(px(160.))
     }
 
     pub(crate) fn thread_form(&self, window: &Window, cx: &mut Context<Self>) -> Div {

@@ -147,7 +147,7 @@ impl Desktop {
         let tray = if self.has_tasks(bot) { None } else { self.bot_waiting_tray(bot, cx) };
         let desktop = cx.weak_entity();
         let open = matches!(chat.menu, Some(Menu::Plus));
-        let plus = self.bot_screens.keys.opener(round("bot-plus", "plus", FILL_2, TEXT_2).hover(|d| d.bg(FILL_3)), open, move |_, cx| {
+        let plus = self.bot_screens.keys.opener(round("bot-plus", "plus", FILL_2, TEXT_2).hover(|d| d.bg(FILL_3)), open, cx, move |_, cx| {
             _ = desktop.update(cx, |this, cx| {
                 this.bot_screens.chat.menu = Some(Menu::Plus);
                 cx.notify();

@@ -194,7 +194,7 @@ impl Desktop {
 
     fn wake_more(&self, id: impl Into<ElementId>, menu: Wake, open: bool, bot: &BotInfo, cx: &mut Context<Self>) -> Div {
         let (toggle, desktop) = (menu.clone(), cx.weak_entity());
-        let trigger = self.bot_screens.keys.opener(more(id, open), open, move |_, cx| {
+        let trigger = self.bot_screens.keys.opener(more(id, open), open, cx, move |_, cx| {
             _ = desktop.update(cx, |this, cx| {
                 this.close_menus(cx);
                 this.bot_screens.wake_menu = Some(toggle.clone());

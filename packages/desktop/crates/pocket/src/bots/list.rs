@@ -252,13 +252,14 @@ impl BotList {
         let reached = selected && self.focus.contains_focused(window, cx) && window.last_input_was_keyboard();
         let bare = !open && !reached;
         let view = cx.weak_entity();
-        let more = self.keys.opener(
+        let more = self.keys.opener_with(
             ui::icon_button_sized(SharedString::from(format!("bot-row-more-{}", r.id)), "more", 24., TEXT_2)
                 .when(bare, |b| b.invisible().group_hover(group.clone(), |s| s.visible())),
             open,
+            selected,
+            cx,
             move |_, cx| _ = view.update(cx, |this, cx| this.open_menu(&more_id, None, cx)),
         );
-        let more = if selected { more } else { more.tab_stop(false) };
         let hung = self.menu.as_ref().filter(|(id, at)| *id == r.id && at.is_none()).and_then(|_| self.menu(cx)).map(|m| ui::dropdown_right(28., m));
         let word = div()
             .flex()

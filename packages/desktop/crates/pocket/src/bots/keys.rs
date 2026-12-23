@@ -1,18 +1,21 @@
-//! Menus and choices by key: a menu opened with Return puts the focus on its first row, the arrows move in it, and shut
-//! it gives its button the focus back.
+//! Menus and choices by key: an open menu has the focus on its first row, the arrows move in it, and shut it gives its
+//! button the focus back.
 
 use crate::modals::focus::stop;
 use gpui_kit::component::FocusTrapElement as _;
+use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::*;
 use std::cell::{Cell, RefCell};
+use std::collections::HashMap;
 use std::ops::Range;
 use std::rc::Rc;
 
 #[derive(Clone)]
 pub(crate) struct MenuKeys {
     list: FocusHandle,
-    /// What opened the menu, when a key did.
+    /// What opened the menu.
     opener: Rc<RefCell<Option<(AnyWindowHandle, FocusHandle)>>>,
+    buttons: Rc<RefCell<HashMap<ElementId, FocusHandle>>>,
 }
 
 /// `child` under `id`, a name a capture finds it by.
@@ -36,18 +39,29 @@ pub(crate) fn arrow(key: &str, at: usize, count: usize) -> Option<usize> {
 
 impl MenuKeys {
     pub(crate) fn new(cx: &mut App) -> Self {
-        Self { list: cx.focus_handle(), opener: Rc::default() }
+        Self { list: cx.focus_handle(), opener: Rc::default(), buttons: Rc::default() }
     }
 
     /// Makes `button` open its menu by press or by key.
-    pub(crate) fn opener(&self, button: Stateful<Div>, open: bool, on_open: impl Fn(&mut Window, &mut App) + 'static) -> Stateful<Div> {
-        let on_open = Rc::new(on_open);
-        let (press, keys) = (on_open.clone(), self.clone());
-        stop(ui::popover_trigger(button, open, move |_, window, cx| press(window, cx))).on_click(move |ev, window, cx| {
-            if open || !matches!(ev, ClickEvent::Keyboard(_)) {
-                return;
-            }
-            *keys.opener.borrow_mut() = window.focused(cx).map(|f| (window.window_handle(), f));
+    pub(crate) fn opener(&self, button: Stateful<Div>, open: bool, cx: &mut App, on_open: impl Fn(&mut Window, &mut App) + 'static) -> Stateful<Div> {
+        self.opener_with(button, open, true, cx, on_open)
+    }
+
+    /// The same, where Tab goes to `button` only if `stops`.
+    pub(crate) fn opener_with(
+        &self,
+        button: Stateful<Div>,
+        open: bool,
+        stops: bool,
+        cx: &mut App,
+        on_open: impl Fn(&mut Window, &mut App) + 'static,
+    ) -> Stateful<Div> {
+        // A press on the button doesn't focus it, so its handle is kept here to go back to.
+        let id = Element::id(&button).expect("a menu's button has an id");
+        let focus = self.buttons.borrow_mut().entry(id).or_insert_with(|| cx.focus_handle()).clone().tab_stop(stops);
+        let (keys, own) = (self.clone(), focus.clone());
+        let show = Rc::new(move |window: &mut Window, cx: &mut App| {
+            *keys.opener.borrow_mut() = Some((window.window_handle(), own.clone()));
             on_open(window, cx);
             let list = keys.list.clone();
             once_drawn(window, move |window, cx| {
@@ -58,7 +72,16 @@ impl MenuKeys {
                     window.focus(&list, cx);
                 }
             });
-        })
+        });
+        let press = show.clone();
+        stop(ui::popover_trigger(button, open, move |_, window, cx| press(window, cx)))
+            .track_focus(&focus)
+            .when(open, |b| b.on_mouse_down(MouseButton::Left, move |_, window, cx| window.focus(&focus, cx)))
+            .on_click(move |ev, window, cx| {
+                if !open && matches!(ev, ClickEvent::Keyboard(_)) {
+                    show(window, cx);
+                }
+            })
     }
 
     /// The open menu: its rows are `row`s.
@@ -67,7 +90,7 @@ impl MenuKeys {
         id: impl Into<ElementId>,
         list: impl InteractiveElement + ParentElement + Styled + Element + 'static,
     ) -> impl IntoElement + Styled + 'static {
-        let (moves, picks) = (self.clone(), self.clone());
+        let (moves, picks, presses) = (self.clone(), self.clone(), self.clone());
         list.on_key_down(move |ev, window, cx| {
             let forward = match ev.keystroke.key.as_str() {
                 "down" => true,
@@ -78,6 +101,7 @@ impl MenuKeys {
             moves.step(forward, window, cx);
         })
         .on_key_up(move |_, window, cx| picks.left(window, cx))
+        .on_mouse_up(MouseButton::Left, move |_, window, cx| presses.left(window, cx))
         .focus_trap(id, &self.list)
     }
 
@@ -124,7 +148,11 @@ impl MenuKeys {
         let keys = self.clone();
         cx.defer(move |cx| {
             let Some((window, _)) = *keys.opener.borrow() else { return };
-            _ = window.update(cx, |_, window, cx| keys.left(window, cx));
+            _ = window.update(cx, |_, window, cx| {
+                if keys.list.contains_focused(window, cx) {
+                    keys.left(window, cx);
+                }
+            });
         });
     }
 }

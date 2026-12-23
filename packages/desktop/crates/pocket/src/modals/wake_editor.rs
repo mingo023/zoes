@@ -322,7 +322,7 @@ impl WakeEditor {
             return div().child(face);
         }
         let view = cx.weak_entity();
-        let trigger = self.keys.opener(face, open, move |_, cx| {
+        let trigger = self.keys.opener(face, open, cx, move |_, cx| {
             _ = view.update(cx, |this, cx| {
                 this.open = Some(drop);
                 cx.notify();

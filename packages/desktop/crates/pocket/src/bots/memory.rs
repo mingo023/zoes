@@ -393,6 +393,7 @@ impl MemoryView {
                 .hover(|s| s.bg(FILL_3))
                 .child(icon("more", 14., TEXT_2)),
             open,
+            cx,
             move |_, cx| {
                 _ = view.update(cx, |this, cx| {
                     this.menu = Some(id.clone());
