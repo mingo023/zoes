@@ -123,11 +123,13 @@ func (l *Launcher) signIn(provider, id string) ops.Msg {
 	}
 	home, _ := os.UserHomeDir()
 	if provider == providers.Antigravity.ID {
-		if !added && !s.AgyLogsIn() {
-			if id != accounts.BuiltIn {
-				return ops.Msg{Ev: "error", Error: accounts.ErrAgyOld.Error()}
+		if !added {
+			if err := s.AgyLogsIn(); err != nil {
+				if id != accounts.BuiltIn {
+					return ops.Msg{Ev: "error", Error: err.Error()}
+				}
+				login = []string{exe}
 			}
-			login = []string{exe}
 		}
 		// agy writes its own config on its first run, which nothing then replaces with the user's.
 		if err := s.Share(provider, id); err != nil {
@@ -157,7 +159,8 @@ func loginArgv(provider, exe string) []string {
 }
 
 // signOut runs provider's own logout on account id, which also drops its
-// Keychain item. It fails only for a CLI too old to have one.
+// Keychain item. It fails only for a CLI too old to have one, or of a version
+// pocketd can't read.
 func (l *Launcher) signOut(provider, id string) error {
 	env := l.d.LoginEnv()
 	exe, ok := l.find(provider, env)
@@ -169,8 +172,10 @@ func (l *Launcher) signOut(provider, id string) error {
 	if argv == nil {
 		return nil
 	}
-	if provider == providers.Antigravity.ID && !l.d.Accounts.AgyLogsIn() {
-		return accounts.ErrAgyOld
+	if provider == providers.Antigravity.ID {
+		if err := l.d.Accounts.AgyLogsIn(); err != nil {
+			return err
+		}
 	}
 	ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
 	defer cancel()

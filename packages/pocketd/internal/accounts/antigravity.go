@@ -47,6 +47,8 @@ const agySignInLine = "Authentication required"
 var (
 	errAgyFailed = errors.New("agy couldn't say its usage")
 	errAgyUnread = errors.New("agy's usage isn't read yet")
+	// errAgyVersion is also for an agy that is a shell function, which pocketd can't run by path.
+	errAgyVersion = errors.New("Zoes couldn't read agy's version")
 )
 
 // antigravity reads usage from agy's own /usage report. Its built-in login's
@@ -115,24 +117,30 @@ func (s *Store) agyOf(id string) *agyProbe {
 	return p.(*agyProbe)
 }
 
-// AgyLogsIn is whether agy has the commands that sign it in and out.
-func (s *Store) AgyLogsIn() bool {
+// AgyLogsIn is nil when agy has the commands that sign it in and out.
+func (s *Store) AgyLogsIn() error {
 	if s.Agy == nil {
-		return false
+		return errAgyVersion
 	}
 	exe, env, ok := s.Agy()
 	if !ok {
-		return false
+		return errAgyVersion
 	}
 	dir, err := os.MkdirTemp("", "agy-version-")
 	if err != nil {
-		return false
+		return err
 	}
 	defer os.RemoveAll(dir)
 	ctx, cancel := context.WithTimeout(context.Background(), agyTimeout)
 	defer cancel()
 	r, err := s.runner()(ctx, exe, env, dir, "--version")
-	return err == nil && newEnough(r.out, agyLoginMinimum)
+	if err != nil {
+		return errAgyVersion
+	}
+	if !newEnough(r.out, agyLoginMinimum) {
+		return ErrAgyOld
+	}
+	return nil
 }
 
 func (s *Store) runner() func(ctx context.Context, exe string, env []string, dir string, args ...string) (agyRun, error) {

@@ -67,7 +67,7 @@ func TestAnAgyTooOldToKeepATokenInAFolderTakesNoMoreAccounts(t *testing.T) {
 			t.Errorf("%s: %v", version, err)
 		}
 	}
-	if _, err := store(t).Add("antigravity"); !errors.Is(err, ErrAgyOld) {
+	if _, err := store(t).Add("antigravity"); !errors.Is(err, errAgyVersion) {
 		t.Errorf("without agy: %v", err)
 	}
 }

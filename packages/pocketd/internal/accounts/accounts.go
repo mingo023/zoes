@@ -285,8 +285,10 @@ func (s *Store) Add(provider string) (string, error) {
 	if !Managed(provider) {
 		return "", ErrUnknown
 	}
-	if provider == providers.Antigravity.ID && !s.AgyLogsIn() {
-		return "", ErrAgyOld
+	if provider == providers.Antigravity.ID {
+		if err := s.AgyLogsIn(); err != nil {
+			return "", err
+		}
 	}
 	b := make([]byte, 6)
 	rand.Read(b)
