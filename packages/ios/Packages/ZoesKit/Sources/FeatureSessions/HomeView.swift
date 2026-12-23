@@ -104,14 +104,8 @@ struct HomeView: View {
     }
 
     private var topBar: some View {
-        HStack(spacing: Space.s) {
-            HomeHeader(host: host)
-            Spacer(minLength: Space.s)
-            // The iPad's sidebar holds Settings.
-            if projects, let open { CircleButton(.gear, label: "Settings", large: true) { open(.settings) } }
-        }
-        .padding(.horizontal, Space.l)
-        .frame(minHeight: 56)
+        // The iPad's sidebar holds Settings.
+        HomeBar(host: host, settings: projects ? open.map { open in { open(.settings) } } : nil)
     }
 
     private func title(_ built: HomeList.Built) -> some View {
@@ -201,7 +195,8 @@ struct HomeView: View {
         let listed = host.sessions.recent.compactMap { host.sessions.session($0)?.listing.card }
         var ids: Set<String>
         switch shown {
-        case .all: ids = Set(host.sessions.recent)
+        // Recent leaves out what another chat started; up next lists it once it asks for help.
+        case .all: ids = Set(host.sessions.recent + host.sessions.upNext)
         case .threads: ids = places.threads
         case .project(let path): ids = Set(built.sections.first { $0.id == path }?.trees.flatMap(\.sessions) ?? [])
         }

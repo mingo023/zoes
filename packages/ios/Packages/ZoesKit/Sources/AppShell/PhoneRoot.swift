@@ -1,5 +1,6 @@
 import DesignSystem
 import Domain
+import FeatureSessions
 import Stores
 import SwiftUI
 
@@ -39,9 +40,13 @@ private struct PhoneHome: View {
     let navigator: Navigator
 
     var body: some View {
+        let host = navigator.host(in: app)
         Destination.root(
-            .sessions, host: navigator.host(in: app), app: app, pair: { navigator.pairing = PairingRequest() }, open: navigator.push,
+            .sessions, host: host, app: app, pair: { navigator.pairing = PairingRequest() }, open: navigator.push,
             leave: navigator.leave)
+            .safeAreaInset(edge: .top, spacing: 0) {
+                if host?.reachability(at: .now).isFinal != false { HomeBar(host: host) { navigator.push(.settings) } }
+            }
     }
 }
 

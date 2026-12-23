@@ -155,9 +155,9 @@ extension NewSessionView {
     private var placeSegments: some View {
         let options = (existing.map { [$0] } ?? []) + places
         if options.count > 1 {
-            SegmentedControl(options.map { Segment($0.label, title: $0.label) }, selected: (options.first { $0.place == draft.place } ?? options[0]).label) { label in
+            SegmentedControl(options.map { Segment("\($0.place)", title: $0.label) }, selected: "\((options.first { $0.place == draft.place } ?? options[0]).place)") { id in
                 Haptics.tap()
-                if let option = options.first(where: { $0.label == label }) { draft.place = option.place }
+                if let option = options.first(where: { "\($0.place)" == id }) { draft.place = option.place }
             }
         } else if let only = options.first {
             Label { Text(only.label) } icon: { only.symbol.image(size: 14) }.font(Typography.footnote).foregroundStyle(Palette.text2.color)
