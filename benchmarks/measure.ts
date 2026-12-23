@@ -46,6 +46,30 @@ export function cpuBetween(ms: number, before: Sample, after: Sample): Cpu {
   };
 }
 
+/** One CPU's times, as `os.cpus()` gives them. */
+export type CpuTimes = { user: number; nice: number; sys: number; idle: number; irq: number };
+
+/** How many cores were busy on average between two readings of every CPU's times. */
+export function busyCores(before: CpuTimes[], after: CpuTimes[]): number {
+  let busy = 0;
+  let all = 0;
+  after.forEach((now, i) => {
+    const was = before[i]!;
+    const worked = now.user - was.user + now.nice - was.nice + now.sys - was.sys + now.irq - was.irq;
+    busy += worked;
+    all += worked + now.idle - was.idle;
+  });
+  return all ? (busy / all) * after.length : 0;
+}
+
+/** What the CPUs have done so far: every CPU's times, and the ms of CPU time the run itself has used. */
+export type Work = { machine: CpuTimes[]; own: number };
+
+/** Cores that other programs kept busy over the `ms` between two readings. */
+export function otherCores(ms: number, before: Work, after: Work): number {
+  return Math.max(0, round(busyCores(before.machine, after.machine) - (after.own - before.own) / ms, 2));
+}
+
 export function median(values: number[]): number {
   const sorted = [...values].sort((a, b) => a - b);
   const mid = sorted.length >> 1;

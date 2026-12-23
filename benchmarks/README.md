@@ -46,7 +46,7 @@ The Simulator's emulators come from `device.ts`, a stand-in for zoes-device that
 Each number has a "Since last run" column. The last run is the latest earlier report in `reports/` from the same machine (same OS, CPU, thread count and window size) in the same mode. A measure is compared only if its scenario file has not changed since.
 
 - A frame's p50 within 7% of the last run's is noise. Live CPU within 1 point is noise. Past that, the column reads **slower** or **more** in bold, or faster or less. Both limits fit the default three rounds. One round moves more.
-- The header gives the highest load average of the run. The runner reads it before the first scenario and after each one. Above 1.5, the header calls the machine busy. Other work slows the app's frames, so a run on a quiet machine is never compared with a busy one. Run it again when the machine is quiet. A build raises the load average too, so after its build the runner waits, three minutes at most, for it to fall back under 1.5.
+- The header says how much other work ran beside the scenarios, in cores. For each round of a scenario, the runner takes what all the CPUs did while the app was up, less the app's share and its own. A scenario counts by the median of its rounds, and the header gives the highest. Past 0.75 of a core, the header calls the machine busy. Other work slows the app's frames, so a run on a quiet machine is never compared with a busy one. Run it again when the machine is quiet.
 - "with uncommitted changes" means that the app, the fixture or this suite differed from the commit the report names.
 - The comparison knows a scenario's script, not what the fixture serves it. A change to the fixture between two runs moves the numbers the way a change to the app does.
 

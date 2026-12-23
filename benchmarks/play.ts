@@ -1,7 +1,8 @@
 import { closeSync, openSync, readFileSync } from "node:fs";
+import { cpus } from "node:os";
 import { join, resolve } from "node:path";
 import { serveDevices } from "./device";
-import { type Cpu, type Frames, type Sample, cpuBetween, parseFrames, psTime, statTicks } from "./measure";
+import { type Cpu, type Frames, type Sample, type Work, cpuBetween, otherCores, parseFrames, psTime, statTicks } from "./measure";
 import { type Scenario, matches } from "./scenario";
 
 export const linux = process.platform === "linux";
@@ -19,6 +20,12 @@ function sample(pid: number): Sample {
   }
   const [time = "", rss] = Bun.spawnSync(["ps", "-o", "cputime=,rss=", "-p", String(pid)]).stdout.toString().trim().split(/\s+/);
   return { at, process: psTime(time), rssMb: Number(rss) / 1024 };
+}
+
+/** What the CPUs have done so far, the app's and this runner's own share apart. */
+function work(app: number): Work & { at: number } {
+  const runner = process.cpuUsage();
+  return { at: performance.now(), machine: cpus().map((c) => c.times), own: sample(app).process + (runner.user + runner.system) / 1000 };
 }
 
 type Answer = { ok: boolean; error?: string; layout?: string };
@@ -50,9 +57,10 @@ type Element = { id: string; x: number; y: number; w: number; h: number };
 
 /**
  * One round of a scenario, on a fixture and an app of its own started with `env`. What they wrote stays in `out` and
- * `out.log` for the caller to delete, and `out/desktop.log` is there only if the app was started.
+ * `out.log` for the caller to delete, and `out/desktop.log` is there only if the app was started. `others` is the cores
+ * that other programs kept busy while the app was up.
  */
-export async function play(scenario: Scenario, out: string, env: Env): Promise<{ measures: Map<string, Frames | Cpu>; window: string }> {
+export async function play(scenario: Scenario, out: string, env: Env): Promise<{ measures: Map<string, Frames | Cpu>; window: string; others: number }> {
   const devices = scenario.devices ? serveDevices(scenario.devices) : undefined;
   const log = openSync(`${out}.log`, "w");
   const drive = Bun.spawn([...(linux ? ["cage", "--"] : []), "sh", join(helpers, "drive.sh"), "--serve", scenario.fixture, out], {
@@ -79,6 +87,8 @@ export async function play(scenario: Scenario, out: string, env: Env): Promise<{
     await say("wait 0").catch(() => {
       throw new Error("the fixture or the app did not start");
     });
+    const app = Number(readFileSync(join(out, "run.pid"), "utf8").trim().split(" ").at(-1));
+    const began = work(app);
     for (const step of scenario.steps) {
       if (step.kind === "run") {
         await say(step.line);
@@ -87,7 +97,6 @@ export async function play(scenario: Scenario, out: string, env: Env): Promise<{
       } else if (step.kind === "frame") {
         measures.set(step.name, await frames("frame", "bench"));
       } else if (step.kind === "cpu") {
-        const app = Number(readFileSync(join(out, "run.pid"), "utf8").trim().split(" ").at(-1));
         const before = sample(app);
         await say(`wait ${step.ms}`, step.ms + 60_000);
         measures.set(step.name, cpuBetween(step.ms, before, sample(app)));
@@ -106,11 +115,12 @@ export async function play(scenario: Scenario, out: string, env: Env): Promise<{
       if (!stream.acks) throw new Error(`the app never played ${stream.id}`);
       if (stream.rekeys) throw new Error(`the app could not decode ${stream.id}: it asked for a key frame ${stream.rekeys} times`);
     }
+    const ended = work(app);
     const root = await element("root");
     // The app may be gone before its answer to `quit` is written, and drive.sh may end before that answer is read.
     await say("quit").catch(() => {});
     await waitFor(drive.exited, 60_000);
-    return { measures, window: `${root.w}x${root.h}` };
+    return { measures, window: `${root.w}x${root.h}`, others: otherCores(ended.at - began.at, began, ended) };
   } finally {
     devices?.stop();
     // After a failure the app and the fixture are still up; with them gone drive.sh ends by itself.

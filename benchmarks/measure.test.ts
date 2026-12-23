@@ -1,5 +1,5 @@
 import { expect, test } from "bun:test";
-import { cpuBetween, median, parseFrames, psTime, statTicks } from "./measure";
+import { type CpuTimes, busyCores, cpuBetween, median, otherCores, parseFrames, psTime, statTicks } from "./measure";
 
 test("a bench line is read from among the app's other lines", () => {
   const logged = "link: connected\n[bench] frames=60 p50=1.23ms p90=1.29ms max=1.51ms\nsimulator: ready\n";
@@ -36,6 +36,20 @@ test("CPU between two samples is a percent of one core over the time between the
 test("where the system can't tell the main thread apart, its CPU is left out", () => {
   const cpu = cpuBetween(1000, { at: 0, process: 0, rssMb: 100 }, { at: 1000, process: 250, rssMb: 100 });
   expect(cpu).toEqual({ ms: 1000, process: 25, rssMb: 100 });
+});
+
+const times = (busy: number, idle: number): CpuTimes => ({ user: busy, nice: 0, sys: 0, idle, irq: 0 });
+
+test("the cores busy between two readings are each CPU's share of time not idle, added up", () => {
+  expect(busyCores([times(0, 0), times(100, 900)], [times(1000, 0), times(350, 1650)])).toBe(1.25);
+  expect(busyCores([times(5, 5)], [times(5, 5)])).toBe(0);
+});
+
+test("other programs' cores are what the CPUs did less the run's own CPU time, and never under none", () => {
+  const before = { machine: [times(0, 0), times(0, 0)], own: 200 };
+  const after = { machine: [times(1000, 0), times(500, 500)], own: 700 };
+  expect(otherCores(1000, before, after)).toBe(1);
+  expect(otherCores(1000, before, { ...after, own: 2200 })).toBe(0);
 });
 
 test("the median of an even count is the mean of its middle two", () => {

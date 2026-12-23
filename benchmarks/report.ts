@@ -15,8 +15,8 @@ export type Report = {
   /** `cached` draws a frame as a user gets one; `refresh` draws every view again. */
   mode: "cached" | "refresh";
   rounds: number;
-  /** The highest one-minute load average seen, read before the first scenario and after each one: a busy machine draws slower frames. */
-  load: number;
+  /** Cores that other programs kept busy while a scenario's app was up: each scenario's median over its rounds, and of those the highest. */
+  others: number;
   machine: Machine;
   results: Result[];
 };
@@ -28,11 +28,11 @@ export const NOISE = { frames: 7, cpu: 1 };
 
 export type Change = { by: number; unit: "%" | "pt"; verdict: "noise" | "worse" | "better" };
 
-/** A load average past this is about a core of other work beside the run's own, enough to slow the app's frames. */
-export const BUSY = 1.5;
+/** Cores of other work past which a scenario's numbers are not worth comparing: beside a full core, frames drew 10% slower and more. */
+const BUSY = 0.75;
 
 export function busy(report: Report): boolean {
-  return report.load > BUSY;
+  return report.others > BUSY;
 }
 
 export function medianOfRounds<T extends Frames | Cpu>(rounds: T[]): T {
@@ -100,7 +100,7 @@ export function render(report: Report, before: Report | undefined, failed: Failu
     "",
     `- Commit: \`${report.commit}\`${report.dirty ? ", with uncommitted changes" : ""}`,
     `- Machine: ${m.os} ${m.arch}, ${m.cpu}, ${m.threads} threads, ${m.memoryGb} GB, a ${m.window} window`,
-    `- Run: median of ${report.rounds} ${report.rounds === 1 ? "round" : "rounds"}; ${mode}; load average ${report.load.toFixed(2)} at its highest${busy(report) ? ", **a busy machine: not a run to compare with**" : ""}`,
+    `- Run: median of ${report.rounds} ${report.rounds === 1 ? "round" : "rounds"}; ${mode}; at most ${report.others.toFixed(2)} cores of other work beside a scenario${busy(report) ? ", **a busy machine: not a run to compare with**" : ""}`,
     `- Compared with: ${before ? `${when(before.at)} at \`${before.commit}\`` : "nothing, no earlier run on this machine in this mode to compare with"}`,
     "",
     ...(frames.length

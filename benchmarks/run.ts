@@ -1,9 +1,9 @@
 import { existsSync, mkdirSync, readFileSync, readdirSync, rmSync, statSync, writeFileSync } from "node:fs";
-import { cpus, homedir, loadavg, totalmem } from "node:os";
+import { cpus, homedir, totalmem } from "node:os";
 import { basename, dirname, join, resolve } from "node:path";
-import { type Cpu, type Frames, round } from "./measure";
+import { type Cpu, type Frames, median, round } from "./measure";
 import { type Env, linux, play } from "./play";
-import { BUSY, type Failure, type Report, type Result, medianOfRounds, previousOf, render } from "./report";
+import { type Failure, type Report, type Result, medianOfRounds, previousOf, render } from "./report";
 import { parseScenario } from "./scenario";
 
 const here = import.meta.dir;
@@ -71,15 +71,10 @@ const commit = git("rev-parse", "--short=8", "HEAD");
 const dirty = git("status", "--porcelain", "--", "packages/desktop", ".ui-review/fixture", "benchmarks", ":(exclude)benchmarks/reports") !== "";
 const code = () => `${statSync(app).mtimeMs} ${git("hash-object", "--", ...git("ls-files", "--", ".ui-review/fixture").split("\n"))}`;
 const codeAtStart = code();
-// A build leaves the one-minute load average high after it ends, and the run would read as one on a busy machine.
-for (let waited = 0; loadavg()[0]! > BUSY && waited < 180; waited += 5) {
-  if (!waited) console.log(`Waiting for the load average to fall under ${BUSY}, three minutes at most`);
-  await Bun.sleep(5000);
-}
 
 const at = new Date().toISOString();
-let load = loadavg()[0]!;
 const taken = new Map<string, (Frames | Cpu)[]>();
+const others = new Map<string, number[]>();
 const failed: Failure[] = [];
 let window = "";
 for (let n = 1; n <= rounds; n++) {
@@ -102,6 +97,7 @@ for (let n = 1; n <= rounds; n++) {
         return play(scenario, out, env);
       });
       window = played.window;
+      others.set(scenario.name, [...(others.get(scenario.name) ?? []), played.others]);
       for (const [measure, value] of played.measures) {
         const key = `${scenario.name}/${measure}`;
         taken.set(key, [...(taken.get(key) ?? []), value]);
@@ -113,11 +109,10 @@ for (let n = 1; n <= rounds; n++) {
       failed.push({ scenario: scenario.name, error });
       console.log(`failed: ${error}`);
     }
-    // Other work that comes and goes within the run shows in neither its first reading nor its last.
-    load = Math.max(load, loadavg()[0]!);
   }
 }
 
+const passed = chosen.filter((s) => !failed.some((f) => f.scenario === s.name));
 const report: Report = {
   version: 1,
   at,
@@ -125,17 +120,16 @@ const report: Report = {
   dirty,
   mode: refresh ? "refresh" : "cached",
   rounds,
-  load: round(load, 2),
+  // Other work beside one round of a scenario leaves its median alone, so each scenario counts by its middle round.
+  others: round(Math.max(0, ...passed.map((s) => median(others.get(s.name)!))), 2),
   machine: { os: process.platform, arch: process.arch, cpu: cpus()[0]!.model.trim(), threads: cpus().length, memoryGb: Math.round(totalmem() / 2 ** 30), window },
-  results: chosen
-    .filter((s) => !failed.some((f) => f.scenario === s.name))
-    .flatMap((s) =>
-      s.steps.flatMap((step) =>
-        step.kind === "run" || step.kind === "expect"
-          ? []
-          : [{ scenario: s.name, title: s.title, hash: s.hash, measure: step.name, kind: step.kind, ...medianOfRounds(taken.get(`${s.name}/${step.name}`)!) } as Result],
-      ),
+  results: passed.flatMap((s) =>
+    s.steps.flatMap((step) =>
+      step.kind === "run" || step.kind === "expect"
+        ? []
+        : [{ scenario: s.name, title: s.title, hash: s.hash, measure: step.name, kind: step.kind, ...medianOfRounds(taken.get(`${s.name}/${step.name}`)!) } as Result],
     ),
+  ),
 };
 const earlier = existsSync(reports)
   ? readdirSync(reports)
