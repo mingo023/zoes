@@ -10,7 +10,7 @@ const report = (at: string, results: Result[], more: Partial<Report> = {}): Repo
   dirty: false,
   mode: "cached",
   rounds: 3,
-  load: { start: 0.5, end: 0.75 },
+  load: 0.75,
   machine: { os: "linux", arch: "x64", cpu: "Some CPU", threads: 12, memoryGb: 16, window: "1280x720" },
   results,
   ...more,
@@ -66,7 +66,7 @@ test("the report says where each number moved, and what failed", () => {
   expect(text).toContain("# Zoes benchmarks, 2026-12-23 10:00 UTC");
   expect(text).toContain("- Commit: `f17a6c9f`, with uncommitted changes");
   expect(text).toContain("- Machine: linux x64, Some CPU, 12 threads, 16 GB, a 1280x720 window");
-  expect(text).toContain("load average 0.50 at the start and 0.75 at the end");
+  expect(text).toContain("load average 0.75 at its highest");
   expect(text).toContain("- Compared with: 2026-12-22 10:00 UTC at `f17a6c9f`");
   expect(text).toContain("| A chat | at its end | 1.02 | 1.02 | 1.02 |  | +2.0% (noise) |");
   expect(text).toContain("|  | scrolling back | 2.50 | 2.50 | 2.50 | 3 of 300 | **+25.0%, slower** |");
@@ -74,23 +74,22 @@ test("the report says where each number moved, and what failed", () => {
   expect(text).toContain("## Failed\n\n- `diff`: the app quit");
 });
 
-const loaded = (at: string, start: number, end: number) => report(at, [], { load: { start, end } });
+const loaded = (at: string, load: number) => report(at, [], { load });
 
-test("a run is busy once the load average passes 1.5 at either end", () => {
+test("a run is busy once its highest load average is past 1.5", () => {
   const at = "2026-12-23T10:00:00.000Z";
-  expect(busy(loaded(at, 1.5, 1.5))).toBe(false);
-  expect(busy(loaded(at, 1.51, 1))).toBe(true);
-  expect(busy(loaded(at, 1, 1.51))).toBe(true);
-  expect(render(loaded(at, 1, 4.5), undefined)).toContain("load average 1.00 at the start and 4.50 at the end, **a busy machine: not a run to compare with**");
-  expect(render(loaded(at, 1, 1.2), undefined)).not.toContain("busy");
+  expect(busy(loaded(at, 1.5))).toBe(false);
+  expect(busy(loaded(at, 1.51))).toBe(true);
+  expect(render(loaded(at, 4.5), undefined)).toContain("load average 4.50 at its highest, **a busy machine: not a run to compare with**");
+  expect(render(loaded(at, 1.2), undefined)).not.toContain("busy");
 });
 
 test("a quiet run is compared with the last quiet one, and a busy run with the last of any kind", () => {
-  const quiet = loaded("2026-12-21T10:00:00.000Z", 0.5, 0.8);
-  const busyOne = loaded("2026-12-22T10:00:00.000Z", 0.5, 4);
-  expect(previousOf(loaded("2026-12-23T10:00:00.000Z", 0.5, 0.8), [quiet, busyOne])).toBe(quiet);
-  expect(previousOf(loaded("2026-12-23T10:00:00.000Z", 3, 0.8), [quiet, busyOne])).toBe(busyOne);
-  expect(previousOf(loaded("2026-12-23T10:00:00.000Z", 0.5, 0.8), [busyOne])).toBeUndefined();
+  const quiet = loaded("2026-12-21T10:00:00.000Z", 0.8);
+  const busyOne = loaded("2026-12-22T10:00:00.000Z", 4);
+  expect(previousOf(loaded("2026-12-23T10:00:00.000Z", 0.8), [quiet, busyOne])).toBe(quiet);
+  expect(previousOf(loaded("2026-12-23T10:00:00.000Z", 3), [quiet, busyOne])).toBe(busyOne);
+  expect(previousOf(loaded("2026-12-23T10:00:00.000Z", 0.8), [busyOne])).toBeUndefined();
 });
 
 test("a first run's numbers are all new", () => {

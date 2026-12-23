@@ -15,8 +15,8 @@ export type Report = {
   /** `cached` draws a frame as a user gets one; `refresh` draws every view again. */
   mode: "cached" | "refresh";
   rounds: number;
-  /** The one-minute load average as measuring began and ended: a busy machine draws slower frames. */
-  load: { start: number; end: number };
+  /** The highest one-minute load average seen, read before the first scenario and after each one: a busy machine draws slower frames. */
+  load: number;
   machine: Machine;
   results: Result[];
 };
@@ -32,7 +32,7 @@ export type Change = { by: number; unit: "%" | "pt"; verdict: "noise" | "worse" 
 export const BUSY = 1.5;
 
 export function busy(report: Report): boolean {
-  return Math.max(report.load.start, report.load.end) > BUSY;
+  return report.load > BUSY;
 }
 
 export function medianOfRounds<T extends Frames | Cpu>(rounds: T[]): T {
@@ -100,7 +100,7 @@ export function render(report: Report, before: Report | undefined, failed: Failu
     "",
     `- Commit: \`${report.commit}\`${report.dirty ? ", with uncommitted changes" : ""}`,
     `- Machine: ${m.os} ${m.arch}, ${m.cpu}, ${m.threads} threads, ${m.memoryGb} GB, a ${m.window} window`,
-    `- Run: median of ${report.rounds} ${report.rounds === 1 ? "round" : "rounds"}; ${mode}; load average ${report.load.start.toFixed(2)} at the start and ${report.load.end.toFixed(2)} at the end${busy(report) ? ", **a busy machine: not a run to compare with**" : ""}`,
+    `- Run: median of ${report.rounds} ${report.rounds === 1 ? "round" : "rounds"}; ${mode}; load average ${report.load.toFixed(2)} at its highest${busy(report) ? ", **a busy machine: not a run to compare with**" : ""}`,
     `- Compared with: ${before ? `${when(before.at)} at \`${before.commit}\`` : "nothing, no earlier run on this machine in this mode to compare with"}`,
     "",
     ...(frames.length

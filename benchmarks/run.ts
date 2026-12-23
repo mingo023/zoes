@@ -78,7 +78,7 @@ for (let waited = 0; loadavg()[0]! > BUSY && waited < 180; waited += 5) {
 }
 
 const at = new Date().toISOString();
-const load = { start: round(loadavg()[0]!, 2), end: 0 };
+let load = loadavg()[0]!;
 const taken = new Map<string, (Frames | Cpu)[]>();
 const failed: Failure[] = [];
 let window = "";
@@ -113,10 +113,11 @@ for (let n = 1; n <= rounds; n++) {
       failed.push({ scenario: scenario.name, error });
       console.log(`failed: ${error}`);
     }
+    // Other work that comes and goes within the run shows in neither its first reading nor its last.
+    load = Math.max(load, loadavg()[0]!);
   }
 }
 
-load.end = round(loadavg()[0]!, 2);
 const report: Report = {
   version: 1,
   at,
@@ -124,7 +125,7 @@ const report: Report = {
   dirty,
   mode: refresh ? "refresh" : "cached",
   rounds,
-  load,
+  load: round(load, 2),
   machine: { os: process.platform, arch: process.arch, cpu: cpus()[0]!.model.trim(), threads: cpus().length, memoryGb: Math.round(totalmem() / 2 ** 30), window },
   results: chosen
     .filter((s) => !failed.some((f) => f.scenario === s.name))
