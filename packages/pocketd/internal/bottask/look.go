@@ -16,7 +16,7 @@ import (
 )
 
 const (
-	// resultShown is how long after a turn ends its result may still be unwritten.
+	// resultShown is how long what a session did may still be unread.
 	resultShown = 3 * time.Second
 	// movedShown is how long a closing chat's queue may take to reach the chat that follows it.
 	movedShown = 5 * time.Second

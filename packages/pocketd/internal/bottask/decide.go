@@ -267,7 +267,8 @@ func (s *Tasks) committed(v *view, gained []gain) bool {
 				if r.Kind == proto.WorkRunReview || r.Session == "" || r.StartedAt > until || r.EndedAt != 0 && r.EndedAt+resultShown.Milliseconds() < from {
 					continue
 				}
-				if slices.ContainsFunc(s.store.RanAt(r.Session, g.at, from, until), gitCommitCommand.MatchString) {
+				// A call is stamped when pocketd reads it, which can be after its commit.
+				if slices.ContainsFunc(s.store.RanAt(r.Session, g.at, from, until+resultShown.Milliseconds()), gitCommitCommand.MatchString) {
 					return true
 				}
 				if r.DelegationID != "" && r.Active() && r.BranchID == g.branch && r.Agent != "claude" && r.Agent != "codex" && !s.store.Ran(r.Session) {

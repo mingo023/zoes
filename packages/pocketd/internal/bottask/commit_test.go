@@ -112,6 +112,19 @@ func TestARunsCommitAfterTheOwnersTakesTheTaskOutOfReview(t *testing.T) {
 	b.reaches(id, "working/running")
 }
 
+func TestARunsCommitIsItsOwnThoughItsCommandIsReadLate(t *testing.T) {
+	b := newBench(t, nil)
+	id, own, worker := b.handedIn("Fix cart")
+	time.Sleep(1100 * time.Millisecond)
+	b.do("comment", id, func(r *proto.BotTaskRequest) { r.Text = "Do the footer as well" })
+	b.prompted(1, "Do the footer as well")
+	commit(t, b.sessions[worker].Cwd, "footer.txt", "x\n", "Footer")
+	time.Sleep(1100 * time.Millisecond)
+	b.runs(own, "git commit -am Footer", func() {})
+	b.tasks.sweep()
+	b.reaches(id, "working/running")
+}
+
 func TestWhichCommandsCanMakeACommit(t *testing.T) {
 	for command, want := range map[string]bool{
 		"git commit -m x": true,
