@@ -9,4 +9,5 @@ UPDATE delegations SET child_id = '' WHERE isolation = 'home';
 UPDATE queue SET state = 'cancelled' WHERE origin IN ('handoff', 'ticket') AND state IN ('pending', 'sending', 'held');
 UPDATE queue SET state = 'cancelled'
 WHERE state = 'held' AND sender != '' AND CASE WHEN json_valid(refs) THEN EXISTS (SELECT 1 FROM json_each(refs) WHERE value = 'paused') END;
-UPDATE outbox SET state = 'failed', last_error = 'bots were removed' WHERE kind = 'handoff.home' AND state IN ('pending', 'running');
+UPDATE outbox SET state = 'failed', last_error = 'bots were removed' WHERE state IN ('pending', 'running')
+AND (kind = 'handoff.home' OR kind = 'turn.start' AND json_extract(payload, '$.origin') IN ('handoff', 'ticket'));

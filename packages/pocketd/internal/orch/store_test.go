@@ -297,6 +297,8 @@ func TestUpgradingEndsTheWorkBotsLeftWaitingAndLeavesOtherWorkAlone(t *testing.T
 			('q4', 'home', 'x', 'wake', 3, 'held', '["t1","paused"]', 'worker', 1), ('q5', 'home', 'x', 'user', 4, 'held', '["paused"]', '', 1),
 			('q6', 'own', 'x', 'user', 2, 'held', '["cut"]', 'other', 1), ('q7', 'own', 'x', 'wake', 3, 'held', '', 'other', 1)`,
 		`INSERT INTO outbox (session_id, kind, payload, created_at) VALUES ('home', 'handoff.home', '{}', 1), ('own', 'turn.start', '{}', 1)`,
+		`INSERT INTO outbox (session_id, kind, payload, state, created_at) VALUES ('home', 'turn.start', '{"origin":"handoff"}', 'pending', 1),
+			('home', 'turn.start', '{"origin":"ticket"}', 'running', 1), ('own', 'turn.start', '{"origin":"wake"}', 'running', 1)`,
 	)
 	if err := sqlmigrate.Run(s.db, migrations); err != nil {
 		t.Fatal(err)
@@ -311,7 +313,8 @@ func TestUpgradingEndsTheWorkBotsLeftWaitingAndLeavesOtherWorkAlone(t *testing.T
 		`SELECT COUNT(*) FROM queue WHERE id IN ('q5', 'q6', 'q7') AND state = 'held'`:                                                                 3,
 		`SELECT COUNT(*) FROM queue WHERE id = 'q3' AND state = 'pending'`:                                                                             1,
 		`SELECT COUNT(*) FROM outbox WHERE kind = 'handoff.home' AND state = 'failed'`:                                                                 1,
-		`SELECT COUNT(*) FROM outbox WHERE kind = 'turn.start' AND state = 'pending'`:                                                                  1,
+		`SELECT COUNT(*) FROM outbox WHERE session_id = 'home' AND kind = 'turn.start' AND state = 'failed'`:                                           2,
+		`SELECT COUNT(*) FROM outbox WHERE session_id = 'own' AND kind = 'turn.start' AND state IN ('pending', 'running')`:                             2,
 	} {
 		if n := countRows(s, q); n != want {
 			t.Errorf("%s = %d, want %d", q, n, want)
