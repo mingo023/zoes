@@ -143,7 +143,7 @@ pub struct Browsers {
 }
 
 impl Browsers {
-    pub fn new(window: &mut Window, cx: &mut Context<Desktop>) -> Self {
+    pub fn new(window: &mut Window, cx: &mut Context<Desktop>) -> (Self, Subscription) {
         let (events, mut rx) = unbounded();
         cx.spawn_in(window, async move |this, cx| {
             while let Some((id, ev, previewed)) = rx.next().await {
@@ -175,7 +175,10 @@ impl Browsers {
             }
         })
         .detach();
-        Self {
+        // A page paints no more often than the window is drawn, and GPUI draws one out of focus less often.
+        web::set_draw_limit(draw_limit(window.is_window_active()));
+        let focus = cx.observe_window_activation(window, |_, window, _| web::set_draw_limit(draw_limit(window.is_window_active())));
+        let this = Self {
             tabs: HashMap::new(),
             next: 0,
             panes: HashMap::new(),
@@ -189,7 +192,8 @@ impl Browsers {
             toasted: false,
             preview: Default::default(),
             design: cx.new(|cx| crate::design::Design::new(window, cx)),
-        }
+        };
+        (this, focus)
     }
 
     pub(crate) fn open(&mut self) -> u64 {
@@ -571,8 +575,13 @@ impl Desktop {
                     page.set_picking(false);
                 }
             }
-            // The view draws the newest frame.
-            web::Event::Painted => {}
+            // Only the views drawing the page show its new frame, so the rest of the window keeps its drawing. A page
+            // no view draws yet redraws the window, as any other event does.
+            web::Event::Painted => {
+                if self.browsers.redraw_page(id, window, cx) {
+                    return;
+                }
+            }
             web::Event::Dialog { kind, message, reply } => self.ask_in_tab(id, ask::Asking::Dialog { kind, message, reply }, cx),
             web::Event::DialogGone => self.dialog_gone(id, cx),
             web::Event::Media { origin, camera, microphone, reply } => self.ask_in_tab(id, ask::Asking::Media { origin, camera, microphone, reply }, cx),
@@ -646,6 +655,12 @@ pub(crate) fn pump(cx: &mut App) {
     .detach();
 }
 
+/// The most often GPUI draws the window a second, while it holds it back: one out of focus.
+fn draw_limit(active: bool) -> Option<u32> {
+    let every = WindowOptions::default().inactive_frame_interval.filter(|_| !active)?;
+    Some((1. / every.as_secs_f64()).round() as u32)
+}
+
 fn web(t: &Tab) -> Option<u64> {
     if let Tab::Web(id) = t { Some(*id) } else { None }
 }
@@ -664,8 +679,14 @@ pub(crate) fn shot(tiff: &[u8]) -> Option<Arc<RenderImage>> {
 
 #[cfg(test)]
 mod tests {
-    use super::{Browser, shot};
+    use super::{Browser, draw_limit, shot};
     use std::io::Cursor;
+
+    #[test]
+    fn a_window_out_of_focus_limits_pages_to_how_often_gpui_draws_it() {
+        assert_eq!(draw_limit(true), None);
+        assert_eq!(draw_limit(false), Some(30));
+    }
 
     #[test]
     fn a_tab_is_named_by_its_page_title_then_its_host() {

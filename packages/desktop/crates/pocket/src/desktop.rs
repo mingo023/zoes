@@ -212,7 +212,7 @@ impl Desktop {
         let pair = cx.new(|_| PairPhone::default());
         let pair_subs = cx.subscribe_in(&pair, window, Self::on_pair_event);
         let notch = Notch::new(window, cx);
-        let browsers = Browsers::new(window, cx);
+        let (browsers, browsers_subs) = Browsers::new(window, cx);
         let design_subs = [cx.subscribe_in(&browsers.design, window, Self::on_design_event), cx.observe(&browsers.design, |_, _, cx| cx.notify())];
         // Read before updates and the star record this launch.
         let (welcome, welcome_subs) = match crate::welcome::greets(&store).then(|| Self::greet(window, cx)) {
@@ -274,6 +274,7 @@ impl Desktop {
         _subs.extend(fleet_subs);
         _subs.extend(bot_screens_subs);
         _subs.extend(chips_subs);
+        _subs.push(browsers_subs);
         _subs.extend(chat_subs);
         _subs.extend(chats_subs);
         _subs.extend(panels_subs);
@@ -742,6 +743,21 @@ impl Desktop {
         (page.relative().flex_1().min_w_0().h_full().flex().flex_col().overflow_hidden().child(body).child(self.toasts_view(cx)), panes)
     }
 
+    #[cfg(target_os = "macos")]
+    fn opening(&self, gate: crate::sign_in::Gate, cx: &App) -> crate::updates::transition::Opening {
+        let (now, link) = (Instant::now(), &self.terminals.read(cx).link);
+        crate::updates::transition::Opening {
+            held: gate == crate::sign_in::Gate::Hold,
+            said_hello: self.agents.said_hello(),
+            waiting: link.is_down() || link.update(now).is_some(),
+            stuck: link.hint(now).is_some(),
+            signing_in: gate == crate::sign_in::Gate::SignIn,
+            // A host can take long to answer, or never do.
+            laid_out: self.workspaces.read(cx).is_restored()
+                && (self.git_refresh.done > 0 || ::project::all_listed(&self.store.projects, &self.worktrees, |p| hosts::host_of(p).is_none())),
+        }
+    }
+
     fn link_page(&self, cx: &mut Context<Self>) -> Div {
         div().flex_1().flex().flex_col().child(self.page_bar(vec!["Sessions".into()], Vec::new(), div(), cx)).child(self.terminals.clone())
     }
@@ -848,6 +864,8 @@ impl Render for Desktop {
             window.request_animation_frame();
         }
         let gate = self.sync_sign_in(window, cx);
+        #[cfg(target_os = "macos")]
+        self.updates.uncover(!self.capturing && self.opening(gate, cx).ready(), window);
         self.sync_view(window, cx);
         self.sync_browser(window, cx);
         self.prune_designs(cx);

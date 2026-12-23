@@ -909,6 +909,7 @@ const ICONS: &[(&str, &[u8])] = embed!(
     "flow",
     "fold",
     "folder",
+    "folder-group",
     "folder-plus",
     "forward",
     "fullscreen",
