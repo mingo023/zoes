@@ -9,17 +9,17 @@ pub(crate) fn well(context: Div, card: impl IntoElement) -> Div {
 
 pub(crate) fn context_row(left: impl IntoIterator<Item = AnyElement>, right: impl IntoIterator<Item = AnyElement>) -> Div {
     let side = || div().flex().items_center().gap(px(2.));
+    let left: Vec<AnyElement> = left.into_iter().collect();
     div()
         .min_h(px(38.))
         .px(px(4.))
         .flex()
         .items_center()
-        .justify_between()
         .gap(px(8.))
         .text_size(px(12.5))
         .text_color(TEXT_2)
-        .child(side().min_w_0().children(left))
-        .child(side().flex_none().children(right))
+        .when(!left.is_empty(), |d| d.child(side().min_w_0().children(left)))
+        .child(side().flex_none().max_w_full().flex_wrap().justify_end().ml_auto().children(right))
 }
 
 pub(crate) fn chevron() -> AnyElement {

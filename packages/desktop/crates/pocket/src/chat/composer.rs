@@ -618,6 +618,7 @@ fn footer(host: Option<Div>, branch: Option<Div>, account: Option<Div>, hint: Op
         .pt(px(8.))
         .px(px(8.))
         .flex()
+        .flex_wrap()
         .items_center()
         .gap(px(10.))
         .text_size(px(12.))
@@ -637,7 +638,7 @@ fn footer(host: Option<Div>, branch: Option<Div>, account: Option<Div>, hint: Op
                     .child(icon(glyph, 13., TEXT_3))
                     .child(div().min_w_0().truncate().child(said)),
             ),
-            None => hint.map(|h| div().flex_none().whitespace_nowrap().text_color(if asking { WAITING_TEXT } else { TEXT_4 }).child(h)),
+            None => hint.map(|h| div().min_w_0().truncate().text_color(if asking { WAITING_TEXT } else { TEXT_4 }).child(h)),
         })
 }
 

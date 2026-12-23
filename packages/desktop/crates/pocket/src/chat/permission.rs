@@ -138,9 +138,10 @@ impl ComposerState {
             };
             div()
                 .flex()
+                .flex_wrap()
                 .items_center()
+                .justify_end()
                 .gap(px(6.))
-                .child(div().flex_1())
                 .child(
                     button("deny", Variant::Ghost, "Deny")
                         .text_color(FAILED)

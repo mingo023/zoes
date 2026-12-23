@@ -431,7 +431,9 @@ impl ComposerState {
             div()
                 .mt(px(12.))
                 .flex()
+                .flex_wrap()
                 .items_center()
+                .justify_end()
                 .gap(px(6.))
                 .child(
                     ui::button(id(format!("chat-question-skip:{agent}")), Variant::Ghost, None, "Skip")
