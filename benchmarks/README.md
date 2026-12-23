@@ -48,6 +48,7 @@ Each number has a "Since last run" column. The last run is the latest earlier re
 - A frame's p50 within 7% of the last run's is noise. Live CPU within 1 point is noise. Past that, the column reads **slower** or **more** in bold, or faster or less. Both limits fit the default three rounds. One round moves more.
 - The header gives the load average as the run began and as it ended. Above 1.5 at either end, the header calls the machine busy. Other work slows the app's frames, so a run on a quiet machine is never compared with a busy one. Run it again when the machine is quiet. A build raises the load average too, so after its build the runner waits, three minutes at most, for it to fall back under 1.5.
 - "with uncommitted changes" means that the app, the fixture or this suite differed from the commit the report names.
+- The comparison knows a scenario's script, not what the fixture serves it. A change to the fixture between two runs moves the numbers the way a change to the app does.
 
 Commit the `.md` and the `.json` of a run worth keeping, such as the one before a performance change and the one after it.
 

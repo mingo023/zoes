@@ -57,10 +57,6 @@ if (linux) {
   Object.assign(env, { XDG_RUNTIME_DIR: runtime, WLR_BACKENDS: "headless", WLR_LIBINPUT_NO_DEVICES: "1" });
 }
 
-const git = (...args: string[]) => Bun.spawnSync(["git", "-C", repo, ...args]).stdout.toString().trim();
-const commit = git("rev-parse", "--short=8", "HEAD");
-const dirty = git("status", "--porcelain", "--", "packages/desktop", ".ui-review/fixture", "benchmarks", ":(exclude)benchmarks/reports") !== "";
-
 console.log("Building pocket-desktop with --features capture");
 // drive.sh builds too, but silently and inside ctl.sh's five-minute wait for the app. So build first, where it shows,
 // as drive.sh does: on half the cores, behind the lock that every session's drive.sh takes.
@@ -68,8 +64,11 @@ const lock = [...(Bun.which("lockf") ? ["lockf", "-k"] : ["flock"]), join(proces
 const build = ["cargo", "build", "--release", "-j", String(cpus().length >> 1), "-p", "pocket", "--features", "capture", "--manifest-path", join(repo, "packages/desktop/Cargo.toml")];
 if (Bun.spawnSync([...lock, ...build], { env, stdout: "inherit", stderr: "inherit" }).exitCode !== 0) die("the build failed");
 const app = join(repo, "packages/desktop/target/release/pocket-desktop");
-// drive.sh builds the app and starts the fixture from its source before every round, so a change to either under the
-// run is measured from then on.
+const git = (...args: string[]) => Bun.spawnSync(["git", "-C", repo, ...args]).stdout.toString().trim();
+// drive.sh builds the app and starts the fixture from its source before every round. So the report names the code as
+// it is right after this build, and a run in which either changes later is not saved.
+const commit = git("rev-parse", "--short=8", "HEAD");
+const dirty = git("status", "--porcelain", "--", "packages/desktop", ".ui-review/fixture", "benchmarks", ":(exclude)benchmarks/reports") !== "";
 const code = () => `${statSync(app).mtimeMs} ${git("hash-object", "--", ...git("ls-files", "--", ".ui-review/fixture").split("\n"))}`;
 const codeAtStart = code();
 // A build leaves the one-minute load average high after it ends, and the run would read as one on a busy machine.
