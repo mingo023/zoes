@@ -24,13 +24,14 @@ pub(crate) struct Write {
     what: String,
     send: Rc<dyn Fn(&Outbox) -> String>,
     sheet: Option<Overlay>,
+    stays: bool,
     done: Option<Done>,
     landed: Option<Landed>,
 }
 
 impl Write {
     pub(crate) fn new(key: impl Into<String>, what: impl Into<String>, send: impl Fn(&Outbox) -> String + 'static) -> Self {
-        Self { key: key.into(), what: what.into(), send: Rc::new(send), sheet: None, done: None, landed: None }
+        Self { key: key.into(), what: what.into(), send: Rc::new(send), sheet: None, stays: false, done: None, landed: None }
     }
 
     pub(crate) fn key(&self) -> &str {
@@ -40,6 +41,12 @@ impl Write {
     /// Made on `sheet`, which shuts once pocketd took it.
     pub(crate) fn on(mut self, sheet: Overlay) -> Self {
         self.sheet = Some(sheet);
+        self
+    }
+
+    /// Leaves the sheet open once pocketd took it, for `then` to shut.
+    pub(crate) fn stays(mut self) -> Self {
+        self.stays = true;
         self
     }
 
@@ -263,7 +270,7 @@ impl Desktop {
     }
 
     fn write_done(&mut self, write: Write, window: &mut Window, cx: &mut Context<Self>) {
-        if write.sheet.is_some() && write.sheet == self.overlay {
+        if !write.stays && write.sheet.is_some() && write.sheet == self.overlay {
             self.close_overlay(window, cx);
         }
         if let Some(done) = write.done {

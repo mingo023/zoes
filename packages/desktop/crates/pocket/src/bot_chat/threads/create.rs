@@ -1,14 +1,18 @@
 use super::{Desktop, Overlay};
+use crate::bots::keys::Roving;
 use crate::bots::tasks::{cancel, note, off, small, task_sheet};
 use crate::bots::writes::Write;
-use crate::modals::focus::{filled_stop, stop};
+use crate::modals::focus::filled_stop;
 use agents::bots::BotInfo;
 use gpui_kit::component::input::{Input, InputEvent, InputState, Textarea, TextareaState};
 use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::*;
+use std::ops::Range;
 use theme::*;
 
 const START: &str = "thread-start";
+/// How tall a menu grows before it scrolls.
+const MENU: f32 = 320.;
 
 pub(super) struct Form {
     name: Entity<InputState>,
@@ -17,8 +21,21 @@ pub(super) struct Form {
     bot: String,
     project: String,
     picker: Option<bool>,
-    /// Made once, so a start asked for again after a drop is the same thread.
+    rows: UniformListScrollHandle,
+    keys: Roving,
+    /// Names the thread, so a start asked for again after a drop is the same one; what was asked keeps it.
     task: String,
+    asked: Option<Asked>,
+    /// The thread pocketd took and hasn't shown yet.
+    opening: Option<String>,
+}
+
+#[derive(Clone, PartialEq)]
+struct Asked {
+    bot: String,
+    project: String,
+    title: String,
+    text: String,
 }
 
 impl Form {
@@ -29,6 +46,27 @@ impl Form {
     pub(super) fn shut(&mut self) {
         self.picker = None;
     }
+
+    /// Takes what is asked for now, under a new name when that isn't what was asked before.
+    fn ask(&mut self, asked: Asked) -> String {
+        rename(&mut self.task, self.asked.as_ref(), &asked);
+        self.asked = Some(asked);
+        self.task.clone()
+    }
+}
+
+fn rename(task: &mut String, before: Option<&Asked>, asked: &Asked) {
+    if before.is_some_and(|b| b != asked) {
+        *task = agents::Outbox::bot_file_id();
+    }
+}
+
+/// Why `bot` can't take a thread now.
+fn held_back(bot: &BotInfo, chat: bool) -> Option<String> {
+    if bot.paused {
+        return Some(format!("{} is paused. Wake it to start a thread.", bot.name));
+    }
+    (!chat).then(|| "Open this bot’s chat first".into())
 }
 
 /// The bots a thread can go to: one whose computer has tasks is given those instead.
@@ -50,43 +88,92 @@ impl Desktop {
     pub(crate) fn new_thread(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         let Some(bot) = self.shown_bot() else { return };
         let name = cx.new(|cx| InputState::new(window, cx));
-        let brief = cx.new(|cx| TextareaState::new(window, cx).placeholder("Describe the task and what you want back.").auto_grow(4, 4));
-        let changes = [cx.subscribe(&name, |_, _, _: &InputEvent, cx| cx.notify()), cx.subscribe(&brief, |_, _, _: &InputEvent, cx| cx.notify())];
+        let brief = cx.new(|cx| TextareaState::new(window, cx).placeholder("Describe the work and what you want back.").auto_grow(4, 4));
+        let changes = [
+            cx.subscribe_in(&name, window, |this, _, ev: &InputEvent, window, cx| {
+                if let (InputEvent::PressEnter { .. }, Some(f)) = (ev, &this.bot_screens.threads.form) {
+                    f.brief.update(cx, |s, cx| s.focus(window, cx));
+                }
+                cx.notify();
+            }),
+            cx.subscribe(&brief, |_, _, _: &InputEvent, cx| cx.notify()),
+        ];
         name.update(cx, |s, cx| s.focus(window, cx));
-        let task = agents::Outbox::bot_file_id();
         self.bot_screens.writes.forget(START);
-        self.bot_screens.threads.form = Some(Form { name, brief, _changes: changes, bot: bot.id, project: bot.project, picker: None, task });
+        self.bot_screens.threads.form = Some(Form {
+            name,
+            brief,
+            _changes: changes,
+            bot: bot.id,
+            project: bot.project,
+            picker: None,
+            rows: UniformListScrollHandle::new(),
+            keys: Roving::new(cx),
+            task: agents::Outbox::bot_file_id(),
+            asked: None,
+            opening: None,
+        });
+    }
+
+    fn thread_text(&self, cx: &App) -> (String, String) {
+        let f = self.bot_screens.threads.form.as_ref();
+        f.map(|f| (f.name.read(cx).value().trim().to_string(), f.brief.read(cx).value().trim().to_string())).unwrap_or_default()
     }
 
     fn create_thread(&mut self, cx: &mut Context<Self>) {
+        let (title, text) = self.thread_text(cx);
         let Some(f) = &self.bot_screens.threads.form else { return };
         let Some(bot) = self.agents.bots.bot(&f.bot) else { return };
-        let Some(home) = self.live_chat(bot) else { return self.tell("Open this bot’s chat first", cx) };
-        let (title, text) = (f.name.read(cx).value().trim().to_string(), f.brief.read(cx).value().trim().to_string());
-        if !can_start(self.has_tasks(bot), &title, &text, &f.project) {
+        let home = self.live_chat(bot);
+        if held_back(bot, home.is_some()).is_some() || !can_start(self.has_tasks(bot), &title, &text, &f.project) {
             return cx.notify();
         }
-        let (bot, project, task) = (bot.id.clone(), f.project.clone(), f.task.clone());
-        let (of, thread) = (bot.clone(), format!("thread-{task}"));
+        let (Some(home), bot, project) = (home, bot.id.clone(), f.project.clone()) else { return };
+        let Some(f) = &mut self.bot_screens.threads.form else { return };
+        let task = f.ask(Asked { bot: bot.clone(), project: project.clone(), title: title.clone(), text: text.clone() });
+        let thread = format!("thread-{task}");
         let write = Write::new(START, "start this thread", move |out| out.bot_thread(&bot, &home, &task, &title, &text, &project))
             .on(Overlay::NewThread)
-            .then(move |this, window, cx| this.thread_started(&of, &thread, window, cx));
+            .stays()
+            .then(move |this, window, cx| this.thread_started(&thread, window, cx));
         self.write_bot(write, cx);
     }
 
-    fn thread_started(&mut self, bot: &str, thread: &str, window: &mut Window, cx: &mut Context<Self>) {
-        self.open_bot_thread(bot, thread, window, cx);
-        if let Some(home) = self.shown_bot().and_then(|b| self.live_chat(&b)) {
+    fn thread_started(&mut self, thread: &str, window: &mut Window, cx: &mut Context<Self>) {
+        if self.overlay != Some(Overlay::NewThread) {
+            return;
+        }
+        let Some(f) = &mut self.bot_screens.threads.form else { return };
+        f.opening = Some(thread.into());
+        let bot = f.bot.clone();
+        if let Some(home) = self.agents.bots.bot(&bot).and_then(|b| self.live_chat(b)) {
             self.delegated_ask(vec![home]);
+        }
+        self.settle_new_thread(window, cx);
+    }
+
+    /// Opens the thread just started once pocketd shows it, unless the owner left the sheet.
+    pub(crate) fn settle_new_thread(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        let Some((bot, thread)) = self.bot_screens.threads.form.as_ref().and_then(|f| Some((f.bot.clone(), f.opening.clone()?))) else { return };
+        if self.overlay != Some(Overlay::NewThread) {
+            self.bot_screens.threads.form = None;
+            return;
+        }
+        let came = self.agents.bots.bot(&bot).is_some_and(|b| self.thread_list(b).iter().any(|d| d.task_id == thread));
+        if came {
+            self.bot_screens.threads.form = None;
+            self.close_overlay(window, cx);
+            self.open_bot_thread(&bot, &thread, window, cx);
+            self.came_from_page(&bot);
         }
     }
 
-    /// The bot has tasks now: its New task sheet opens on what was written here.
+    /// The bot takes tasks now: its New task sheet opens on what was written here.
     fn thread_to_task(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        let (title, text) = self.thread_text(cx);
         let Some(f) = self.bot_screens.threads.form.take() else { return };
-        let text = as_task(&f.name.read(cx).value(), &f.brief.read(cx).value());
         self.close_overlay(window, cx);
-        self.open_new_task_with(&f.bot, text, window, cx);
+        self.open_new_task_with(&f.bot, as_task(&title, &text), window, cx);
     }
 
     fn change_form<E, F: Fn(&mut Form) + 'static>(cx: &mut Context<Self>, change: F) -> impl Fn(&E, &mut Window, &mut App) + use<E, F> {
@@ -125,36 +212,59 @@ impl Desktop {
         let show = Self::change_form(cx, move |f| f.picker = Some(project));
         let shut = Self::change_form(cx, Form::shut);
         let menu = open.then(|| {
-            let rows: Vec<AnyElement> = if project {
+            // What a row picks: its value, its label, and the project a bot brings.
+            let picks: Vec<(String, String, String)> = if project {
                 let paths = self.store.projects.iter().filter(|key| hosts::split(key).0.is_none());
-                paths
-                    .enumerate()
-                    .map(|(i, path)| {
-                        let on = f.is_some_and(|f| f.project == *path);
-                        let row = ui::menu_pick(("thread-project-pick", i), icon("folder", 14., TEXT_2), &self.repo_name(path), on);
-                        let path = path.clone();
-                        stop(row).on_click(Self::change_form(cx, move |f| (f.project, f.picker) = (path.clone(), None))).into_any_element()
-                    })
-                    .collect()
+                paths.map(|p| (p.clone(), self.repo_name(p), p.clone())).collect()
             } else {
-                let bots = takers(&self.agents.bots.bots, |b| self.has_tasks(b)).into_iter().enumerate();
-                bots.map(|(i, b)| {
-                    let face = ui::mascot(ui::Look::decode(&b.avatar), 18., ui::Mood::Idle);
-                    let row = ui::menu_pick(("thread-bot-pick", i), face, &b.name, f.is_some_and(|f| f.bot == b.id));
-                    let (bot, project) = (b.id.clone(), b.project.clone());
-                    stop(row).on_click(Self::change_form(cx, move |f| (f.bot, f.project, f.picker) = (bot.clone(), project.clone(), None))).into_any_element()
-                })
-                .collect()
+                takers(&self.agents.bots.bots, |b| self.has_tasks(b)).into_iter().map(|b| (b.id.clone(), b.name.clone(), b.project.clone())).collect()
             };
-            let list = ui::pop(div().id("thread-choices").occlude().w(px(232.)).max_h(px(320.)).overflow_y_scroll().p(px(4.)))
+            let chosen = f.map(|f| if project { f.project.clone() } else { f.bot.clone() });
+            let (count, scroll, roving) = (picks.len(), f.map(|f| f.rows.clone()).unwrap_or_default(), f.map(|f| f.keys.clone()));
+            let rows = cx.processor(move |this: &mut Self, range: Range<usize>, _, cx| {
+                let row = |i: usize| {
+                    let (value, label, brings) = picks.get(i)?.clone();
+                    let on = chosen.as_ref() == Some(&value);
+                    let row = if project {
+                        ui::menu_pick(("thread-project-pick", i), icon("folder", 14., TEXT_2), &label, on)
+                    } else {
+                        let look = this.agents.bots.bot(&value).map(|b| ui::Look::decode(&b.avatar)).unwrap_or_default();
+                        ui::menu_pick(("thread-bot-pick", i), ui::mascot(look, 18., ui::Mood::Idle), &label, on)
+                    };
+                    let row = match &roving {
+                        Some(keys) => keys.row(i, row.w_full()),
+                        None => row.w_full(),
+                    };
+                    Some(row.on_click(Self::change_form(cx, move |f| {
+                        (f.project, f.picker) = (brings.clone(), None);
+                        if !project {
+                            f.bot.clone_from(&value);
+                        }
+                    })))
+                };
+                range.filter_map(row).collect::<Vec<_>>()
+            });
+            let height = (count as f32 * 32.).min(MENU - 8.);
+            let list = div().h(px(height)).child(uniform_list("thread-picks", count, rows).track_scroll(&scroll).size_full());
+            let list = match f {
+                Some(f) => f.keys.keys(list, count, move |i| scroll.scroll_to_item(i, ScrollStrategy::Nearest)),
+                None => list,
+            };
+            let list = ui::pop(div().id("thread-choices").occlude().w(px(232.)).p(px(4.)))
                 .flex()
                 .flex_col()
-                .when(rows.is_empty(), |d| d.child(ui::menu_label("Add a project to Zoes first")))
-                .children(rows)
+                .when(count == 0, |d| d.child(ui::menu_label("Add a project to Zoes first")))
+                .when(count > 0, |d| d.child(list))
                 .on_mouse_down_out(shut);
-            ui::dropdown(40., ui::menu_in("thread-choices-in", keys.menu("thread-choices-trap", list)))
+            // Over the field: under it the menu would cover the sheet's buttons.
+            let above = anchored().anchor(Anchor::BottomLeft).snap_to_window_with_margin(px(8.));
+            div()
+                .absolute()
+                .top(px(-4.))
+                .left_0()
+                .child(deferred(above.child(ui::menu_in("thread-choices-in", keys.menu("thread-choices-trap", list)))).with_priority(1))
         });
-        named(label, div().relative().child(keys.opener(field, open, move |window, cx| show(&(), window, cx))).children(menu)).flex_1().min_w_0()
+        named(label, div().relative().child(keys.opener(field, open, move |window, cx| show(&(), window, cx))).children(menu)).flex_1().min_w(px(160.))
     }
 
     pub(crate) fn thread_form(&self, window: &Window, cx: &mut Context<Self>) -> Div {
@@ -163,12 +273,16 @@ impl Desktop {
         let writes = &self.bot_screens.writes;
         let away = (!writes.down() && !self.bot_reachable(bot)).then(|| self.offline_line(&bot.host));
         let tasks = self.has_tasks(bot);
-        let ready = away.is_none() && can_start(tasks, &f.name.read(cx).value(), &f.brief.read(cx).value(), &f.project);
+        let held = (!tasks && away.is_none() && !writes.down()).then(|| held_back(bot, self.live_chat(bot).is_some())).flatten();
+        let (title, text) = self.thread_text(cx);
+        let opening = f.opening.is_some();
+        let ready = !opening && away.is_none() && held.is_none() && can_start(tasks, &title, &text, &f.project);
         let moved = tasks.then(|| {
             let go = small("thread-as-task", ui::Variant::Secondary, None, "New task")
                 .on_click(cx.listener(|this, _: &ClickEvent, window, cx| this.thread_to_task(window, cx)));
             div().flex().items_center().gap(px(8.)).child(note(format!("{} now uses tasks.", bot.name)).flex_1()).child(go)
         });
+        let said = moved.or(away).or_else(|| held.map(note)).or_else(|| opening.then(|| note("Opening thread…"))).or_else(|| writes.sheet_note(START));
         let field = |focused: bool| {
             let ring = if focused { ui::ring(ACCENT_RING, 2.) } else { ui::ring(SEPARATOR_STRONG, 1.) };
             div().px(px(10.)).rounded(px(8.)).bg(SURFACE_SOLID).shadow(vec![ring]).text_size(px(14.)).line_height(px(21.))
@@ -188,11 +302,12 @@ impl Desktop {
             .child(
                 div()
                     .flex()
+                    .flex_wrap()
                     .gap(px(12.))
                     .child(self.thread_choice(false, bot.name.clone(), cx))
                     .when(bot.project.is_empty(), |d| d.child(self.thread_choice(true, place, cx))),
             )
-            .children(moved.or(away).or_else(|| writes.sheet_note(START)));
+            .children(said);
         let label = if writes.failed(START) { "Retry" } else { writes.label(START, "Start thread", "Starting…") };
         let start = ui::large(ui::button("thread-create", ui::Variant::Primary, None, label));
         let start = if ready { writes.press(START, filled_stop(start), cx.listener(|this, _: &ClickEvent, _, cx| this.create_thread(cx))) } else { off(start) };
@@ -206,8 +321,27 @@ fn named(label: &'static str, field: Div) -> Div {
 
 #[cfg(test)]
 mod tests {
-    use super::{as_task, can_start, takers};
+    use super::{Asked, as_task, can_start, held_back, rename, takers};
     use agents::bots::BotInfo;
+
+    #[test]
+    fn asking_again_for_the_same_thread_keeps_its_name_and_a_changed_one_takes_a_new_one() {
+        let asked = |text: &str| Asked { bot: "scout".into(), project: "/site".into(), title: "Retry".into(), text: text.into() };
+        let mut task = "one".to_string();
+        rename(&mut task, None, &asked("Run it"));
+        rename(&mut task, Some(&asked("Run it")), &asked("Run it"));
+        assert_eq!(task, "one");
+        rename(&mut task, Some(&asked("Run it")), &asked("Run it twice"));
+        assert_ne!(task, "one");
+    }
+
+    #[test]
+    fn a_paused_bot_or_one_without_a_chat_says_what_to_do_first() {
+        let scout = |paused| BotInfo { name: "Scout".into(), paused, ..Default::default() };
+        assert_eq!(held_back(&scout(false), true), None);
+        assert_eq!(held_back(&scout(true), true).as_deref(), Some("Scout is paused. Wake it to start a thread."));
+        assert_eq!(held_back(&scout(false), false).as_deref(), Some("Open this bot’s chat first"));
+    }
 
     fn bot(name: &str, host: &str) -> BotInfo {
         BotInfo { name: name.into(), host: host.into(), ..Default::default() }

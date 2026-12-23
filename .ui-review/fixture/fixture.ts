@@ -2454,9 +2454,11 @@ const homeVerb = (ws: { send(s: string): unknown }, f: any): boolean => {
   if (f.type !== "bot.thread" && f.type !== "bot.goal.close") return false;
   ws.send(JSON.stringify({ type: "ack", id: f.id }));
   if (f.type === "bot.thread") {
-    const childId = `${f.taskId}-child`;
-    const made: Task = { taskId: f.taskId, parentId: f.agentId, childId, title: f.title, agent: "claude", status: "working", createdAt: Date.now() };
-    tasks.set(f.agentId, [...(tasks.get(f.agentId) ?? []).filter((t) => t.taskId !== f.taskId), made]);
+    // pocketd names the thread after what it was asked for (wsserver/bottask.go::createThread).
+    const taskId = `thread-${f.taskId}`;
+    const childId = `${taskId}-child`;
+    const made: Task = { taskId, parentId: f.agentId, childId, title: f.title, agent: "claude", status: "working", createdAt: Date.now() };
+    tasks.set(f.agentId, [...(tasks.get(f.agentId) ?? []).filter((t) => t.taskId !== taskId), made]);
     childTimelines.set(childId, stamp(childId, [{ id: `${childId}-brief`, kind: "user", text: f.text }] as Item[]));
     summaries.push({ ...structuredClone(summaries[0]), id: childId, terminalId: "", title: f.title, provider: "claude", status: "working", failed: false, pinned: false, chatOnly: true, parent: f.agentId, relationship: "subagent", recap: {}, epoch: 1 } as unknown as (typeof summaries)[number]);
     ws.send(JSON.stringify({ type: "agent.update", agent: summaries.at(-1) }));

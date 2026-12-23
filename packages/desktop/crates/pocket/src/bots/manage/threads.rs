@@ -273,6 +273,7 @@ impl Desktop {
     }
 
     pub(super) fn threads_page(&mut self, bot: &BotInfo, window: &mut Window, cx: &mut Context<Self>) -> Div {
+        self.settle_new_thread(window, cx);
         if !self.threads_offered(bot) {
             self.leave_page(window, cx);
         }
