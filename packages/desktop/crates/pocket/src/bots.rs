@@ -59,7 +59,6 @@ pub(crate) struct BotScreens {
     awaited: Option<crate::modals::new_bot::draft::Submitted>,
     /// The New bot sheet's creates not yet answered, by request id.
     pub(crate) creating: HashMap<String, crate::modals::new_bot::draft::Submitted>,
-    /// The memory of the bot whose Manage shows.
     memory_of: asked::Asked,
     activity_of: asked::Asked,
     pub(crate) history: history::ChatHistory,
@@ -72,12 +71,9 @@ pub(crate) struct BotScreens {
     pub(crate) manage: manage::Manage,
     pub(crate) tasks: tasks::Tasks,
     pub(crate) sheet_focus: crate::modals::focus::SheetFocus,
-    /// The keys of the menu that is open.
     pub(crate) keys: keys::MenuKeys,
     pub(crate) writes: writes::Writes,
-    /// The page was opened since launch; the first time, it opens on Tasks.
     entered: bool,
-    /// While narrow, the bot takes the roster's place.
     home_shown: bool,
 }
 
@@ -164,8 +160,6 @@ impl BotScreens {
 }
 
 impl Desktop {
-    /// The Bots page: one column, holding either the tasks or the bots, beside the paper one of them opens on. While
-    /// narrow they take turns.
     pub(crate) fn bots_surface(&mut self, cx: &mut Context<Self>) -> Div {
         crate::desktop::caption::set_strip(crate::desktop::caption::HAS_CAPTION);
         if self.first_launch() {
@@ -210,7 +204,6 @@ impl Desktop {
         div().relative().flex_1().min_w_0().h_full().flex().child(probe).children(column).children(paper).children(lightbox)
     }
 
-    /// Whether the owner has no bot yet, which only a list that came can tell.
     fn first_launch(&self) -> bool {
         self.screen == Screen::Bots && self.agents.bots.listed && self.agents.bots.bots.is_empty()
     }
@@ -247,7 +240,6 @@ impl Desktop {
         )
     }
 
-    /// The column's header: what it lists, and New for one more of them.
     fn bots_head(&self, on_tasks: bool, cx: &mut Context<Self>) -> Div {
         let (pad, lead) = self.bar_start(12., cx);
         let desktop = cx.weak_entity();
@@ -276,19 +268,16 @@ impl Desktop {
             .children(new)
     }
 
-    /// Whether the column and the paper take turns.
     pub(crate) fn bots_narrow(&self) -> bool {
         self.bot_screens.tasks.width.get() < tasks::logic::NARROW
     }
 
-    /// Goes from the paper back to the column while narrow.
     pub(crate) fn show_bots_column(&mut self, cx: &mut Context<Self>) {
         self.bot_screens.home_shown = false;
         self.bot_screens.tasks.stop_reading();
         cx.notify();
     }
 
-    /// Lists the bots in the column, with the bot last shown on the paper.
     fn show_roster(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         if self.on_tasks() {
             self.close_menus(cx);
@@ -437,7 +426,6 @@ impl Desktop {
         self.manage_save(bot, None, BotPatch { paused: Some(paused), ..Default::default() }, cx);
     }
 
-    /// Shows `tab` of the bot; its instructions are read again on coming back to Manage.
     pub(crate) fn change_tab(&mut self, tab: Tab, cx: &mut Context<Self>) {
         let came = tab == Tab::Manage && self.bot_screens.tab != tab;
         self.bot_screens.tab = tab;
@@ -473,13 +461,11 @@ impl Desktop {
         self.bot_screens.memory_of.show(shown, |bot| self.outbox.local.bot_memory(bot));
     }
 
-    /// Asks for the shown bot's activity; pocketd then sends each change itself.
     fn ask_activity(&mut self) {
         let shown = self.shown_bot().map(|b| b.id);
         self.bot_screens.activity_of.show(shown, |bot| self.outbox.local.bot_activity(bot));
     }
 
-    /// Asks again for the shown bot's pages that pocketd refused.
     fn reask_pages(&mut self, cx: &mut Context<Self>) {
         for page in [&mut self.bot_screens.memory_of, &mut self.bot_screens.activity_of] {
             if page.failed() {
@@ -581,8 +567,6 @@ impl Desktop {
         self.on_bot_list(window, cx);
     }
 
-    /// After each `bot.list` or `group.list` from this Mac: a bot just created is selected, and the bot shown
-    /// settles.
     pub(crate) fn on_bot_list(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         self.outbox.hold_here(self.agents.bots.bots.iter().filter(|b| !b.home_agent_id.is_empty()).map(|b| b.home_agent_id.clone()).collect());
         self.settle_shown_bot(window, cx);

@@ -68,7 +68,6 @@ impl Desktop {
         cx.notify();
     }
 
-    /// Puts what was typed on the open page in its field.
     fn show_typed(&self, request: &str, window: &mut Window, cx: &mut Context<Self>) {
         let chat = &self.bot_screens.chat;
         let (Some((input, _)), Some(w)) = (chat.typed.get(request), chat.wizards.get(request)) else { return };
@@ -87,14 +86,12 @@ impl Desktop {
         cx.notify();
     }
 
-    /// Whether an answer to `request` would reach who asked.
     pub(super) fn answerable(&self, request: &str) -> bool {
         let Some(p) = self.agents.pending.iter().find(|p| p.request_id == request) else { return false };
         let online = |host: &str| crate::bots::soul::settings::link_word(self.fleet.hosts.links.get(host)) == "Online";
         !self.bot_screens.writes.down() && hosts::session::untag(&p.agent_id).0.is_none_or(online) && !self.asked_offline(p)
     }
 
-    /// Whether `p` belongs to a task of which there is only the copy its offline computer left.
     fn asked_offline(&self, p: &agents::Permission) -> bool {
         let asks = |d: &&Delegation| d.child_id == p.agent_id || d.ask.as_ref().is_some_and(|a| a.request_id == p.request_id);
         self.agents.bots.bots.iter().any(|b| {
@@ -108,7 +105,6 @@ impl Desktop {
         self.bot_reply_to(request, Reply::Answers(answers.clone()), cx);
     }
 
-    /// Sends `reply` to who asked, unless one is on its way.
     pub(super) fn bot_reply_to(&mut self, request: &str, reply: Reply, cx: &mut Context<Self>) {
         if self.answerable(request) && self.bot_screens.chat.answered.send(request, reply.clone()) {
             match reply {
@@ -127,7 +123,6 @@ impl Desktop {
         }
     }
 
-    /// What stands in the place of the form while its answer is on its way, or while the link that took it is down.
     pub(super) fn answer_on_its_way(&self, request: &str) -> Option<Div> {
         let answered = &self.bot_screens.chat.answered;
         let said = match (self.answerable(request), answered.contains(request), answered.failure(request)) {
@@ -138,7 +133,6 @@ impl Desktop {
         Some(div().text_size(px(13.)).line_height(px(19.)).text_color(TEXT_2).child(said))
     }
 
-    /// Why the last answer didn't go through, with the same one to send again.
     pub(super) fn answer_failure(&self, request: &str, cx: &mut Context<Self>) -> Option<Div> {
         let (why, reply) = self.bot_screens.chat.answered.failure(request)?;
         let (id, reply) = (request.to_string(), reply.clone());
@@ -214,7 +208,7 @@ impl Desktop {
         typing
     }
 
-    /// Gives every open question a field to type an answer in; the forms drawn later only read them.
+    /// The forms drawn later only read the fields.
     pub(crate) fn ready_questions(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         let open: Vec<(String, usize)> =
             self.agents.pending.iter().filter(|p| p.tool_name == "AskUserQuestion").map(|p| (p.request_id.clone(), p.questions().len())).collect();
@@ -241,7 +235,6 @@ impl Desktop {
         }
     }
 
-    /// The open page of a question: its options, a field for any other answer, and Continue.
     pub(crate) fn question_form(&mut self, request: &str, questions: &[Question], cx: &mut Context<Self>) -> Stateful<Div> {
         let form = div().id(SharedString::from(format!("{request}-ask"))).flex().flex_col().gap(px(8.));
         if let Some(said) = self.answer_on_its_way(request) {

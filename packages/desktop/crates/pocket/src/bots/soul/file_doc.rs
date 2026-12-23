@@ -76,7 +76,7 @@ impl FileDoc {
         self.loaded
     }
 
-    /// Drops the owner's text for the text last loaded or saved, which the editor must then show.
+    /// The editor must then show the returned text.
     pub(crate) fn revert(&mut self) -> String {
         self.theirs = None;
         self.failed = None;
@@ -136,12 +136,10 @@ impl FileDoc {
         None
     }
 
-    /// Whether an answer is still to come.
     pub(crate) fn in_flight(&self) -> bool {
         self.read.is_some() || self.write.is_some()
     }
 
-    /// The connection dropped before a write of `sent` was answered; `file` is what the file has since.
     fn cut_off(&mut self, sent: String, file: &BotFile) {
         if file.content == sent {
             self.settle(&file.revision, &sent);

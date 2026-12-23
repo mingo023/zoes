@@ -20,9 +20,7 @@ use std::time::{Duration, Instant};
 use theme::*;
 use ui::{Look, Mood, Variant};
 
-/// From this content width the first image stands beside the summary.
 const BESIDE: f32 = 700.;
-/// The height of a row in the menu of rounds.
 const ROUND: f32 = 48.;
 const HANDS_IN: Duration = Duration::from_millis(250);
 const RETURNS: Duration = Duration::from_millis(160);
@@ -31,13 +29,12 @@ pub(crate) fn note(text: impl Into<SharedString>) -> Div {
     div().text_size(px(13.)).line_height(px(19.)).text_color(TEXT_2).child(text.into())
 }
 
-/// A box to write in, `least` high when empty. The text area brings the inset, 10 by 8.
+/// The text area brings the inset, 10 by 8.
 pub(super) fn text_box(input: &Entity<TextareaState>, least: f32, ring: BoxShadow) -> Div {
     let text = Textarea::new(input).appearance(false).items_start().text_size(px(14.)).line_height(px(21.)).text_color(TEXT);
     div().min_h(px(least)).flex().rounded(px(8.)).bg(SURFACE_SOLID).shadow(vec![ring]).child(text)
 }
 
-/// Metadata: 12 on 17.
 pub(crate) fn meta(text: impl Into<SharedString>) -> Div {
     div().text_size(px(12.)).line_height(px(17.)).text_color(TEXT_2).child(text.into())
 }
@@ -46,7 +43,6 @@ pub(super) fn chip(text: impl Into<SharedString>) -> Div {
     div().text_size(px(12.)).line_height(px(17.)).font_weight(FontWeight::MEDIUM).text_color(TEXT_2).child(text.into())
 }
 
-/// A small pressable run of text in a line of metadata.
 pub(super) fn link_row(id: impl Into<ElementId>) -> Stateful<Div> {
     stop(div().id(id).h(px(22.)).px(px(4.)).mx(px(-4.)).flex().flex_none().items_center().gap(px(5.)).rounded(px(6.)).cursor_pointer().hover(|s| s.bg(FILL_2)))
 }
@@ -56,12 +52,10 @@ pub(crate) fn small(id: impl Into<ElementId>, v: Variant, icon: Option<&str>, la
     if matches!(v, Variant::Primary | Variant::Danger) { filled_stop(b) } else { stop(b) }
 }
 
-/// A dimmed button that takes no press.
 pub(crate) fn off(b: Stateful<Div>) -> Stateful<Div> {
     b.tab_stop(false).opacity(0.45).cursor_default().child(mark("disabled"))
 }
 
-/// What couldn't be read, pocketd's own words, and Retry beside them.
 pub(super) fn retry_row(id: &'static str, said: &str, why: &str, part: Part, cx: &mut Context<Desktop>) -> Div {
     let (said, why) = logic::failure(said, why);
     div()
@@ -74,14 +68,12 @@ pub(super) fn retry_row(id: &'static str, said: &str, why: &str, part: Part, cx:
         .child(small(id, Variant::Secondary, None, "Retry").on_click(cx.listener(move |this, _: &ClickEvent, _, cx| this.retry_part(part.clone(), cx))))
 }
 
-/// Plain text the owner can select.
 fn selectable(id: &'static str, text: String) -> impl IntoElement {
     let text = SharedString::from(text);
     let styled = StyledText::new(text.clone());
     crate::chat::selectable::selectable(id, text, styled.layout().clone(), styled)
 }
 
-/// The bot's or the owner's words, Markdown and all.
 pub(super) fn prose(id: impl Into<SharedString>, text: &str) -> Div {
     words(id, text, 14.).line_height(px(21.)).text_color(TEXT_BODY)
 }
@@ -100,7 +92,6 @@ fn title_row(title: Section) -> Div {
     div().pt(px(16.)).pb(px(8.)).flex().flex_wrap().items_center().gap(px(8.)).child(heading(title.title()))
 }
 
-/// A bordered box that asks something of the owner.
 pub(super) fn well() -> Div {
     div().mt(px(8.)).mb(px(12.)).p(px(14.)).flex().flex_col().gap(px(8.)).rounded(px(8.)).border_1().border_color(SEPARATOR).bg(FILL_1)
 }
@@ -123,7 +114,6 @@ pub(crate) fn state_tag(state: &str) -> Div {
         .child(logic::word(state).to_string())
 }
 
-/// `at` on this computer's clock: "14:05", with the day when it isn't today.
 pub(crate) fn clock(at: i64) -> String {
     let local = |ms: i64| chrono::DateTime::from_timestamp_millis(ms).map(|t| t.with_timezone(&chrono::Local));
     let (Some(t), Some(now)) = (local(at), local(now_ms())) else { return String::new() };
@@ -135,7 +125,6 @@ impl Desktop {
         self.agents.bots.bot(id).map_or_else(|| (id.to_string(), Look::decode("")), |b| (b.name.clone(), Look::decode(&b.avatar)))
     }
 
-    /// The computer a task runs on, as the owner knows it.
     pub(crate) fn task_machine(&self, host: &str) -> String {
         if host.is_empty() {
             return channel::this_machine!().to_string();
@@ -150,24 +139,20 @@ impl Desktop {
         parts.into_iter().filter(|p| !p.is_empty()).collect::<Vec<_>>().join(" · ")
     }
 
-    /// How wide the paper is, in a page as wide as last laid out.
     pub(super) fn paper_width(&self) -> f32 {
         let t = &self.bot_screens.tasks;
         let page = t.width.get();
         if self.bots_narrow() { page - 16. } else { page - logic::list_width(page) - 8. }
     }
 
-    /// The reading column, centred and inset as the page's width asks.
     pub(super) fn column(&self) -> Div {
         div().w_full().max_w(px(880.)).mx_auto().px(px(logic::inset(self.bot_screens.tasks.width.get())))
     }
 
-    /// The width the page's blocks are drawn at.
     pub(super) fn content_width(&self) -> f32 {
         self.paper_width().min(880.) - 2. * logic::inset(self.bot_screens.tasks.width.get())
     }
 
-    /// `body` coming in as the task it is of was opened.
     fn entering(&self, body: Div, cx: &App) -> AnyElement {
         let reader = &self.bot_screens.tasks.reader;
         let Some((how, _)) = reader.entered.filter(|(how, at)| at.elapsed() < how.time() && !cx.reduce_motion()) else { return body.into_any_element() };
@@ -178,7 +163,6 @@ impl Desktop {
         .into_any_element()
     }
 
-    /// The bar and the page under it.
     pub(super) fn task_paper(&mut self, window: &mut Window, cx: &mut Context<Self>) -> AnyElement {
         self.ready_questions(window, cx);
         self.note_answers();
@@ -359,7 +343,6 @@ impl Desktop {
         }
     }
 
-    /// Who the task is with, its round, and the steps to its neighbours.
     fn task_bar(&self, row: &WorkRow, window: &Window, cx: &mut Context<Self>) -> Div {
         let (name, look) = self.bot_named(&row.bot_id);
         let paper = self.paper_width();
@@ -414,7 +397,6 @@ impl Desktop {
             .children(self.more_button(cx))
     }
 
-    /// The way back to the list on a narrow page.
     fn queue_button(&self, cx: &mut Context<Self>) -> Option<Stateful<Div>> {
         (self.way_back() == Some(Way::Queue)).then(|| {
             tipped(small("task-back", Variant::Ghost, Some("arrow-left"), if self.paper_width() < 400. { "" } else { "Tasks" }), "Back to Tasks")
@@ -431,7 +413,6 @@ impl Desktop {
         Some(back.on_click(cx.listener(|this, _: &ClickEvent, window, cx| _ = this.leave_for_bot(window, cx))))
     }
 
-    /// What is done to a task less often: close it, ask for a second opinion, delete it.
     fn more_button(&self, cx: &mut Context<Self>) -> Option<Div> {
         let (_, t) = self.picked_task()?;
         let page = t.page.as_ref().filter(|_| t.round == 0 && !t.gone && super::acts::pending(t).is_none())?;
@@ -470,7 +451,6 @@ impl Desktop {
         Some(self.menu_anchor(tipped(ui::icon_button("task-more", "more"), "More".to_string()), Menu::More, menu, cx))
     }
 
-    /// The hand-in's summary and open points, beside its first image where there is room.
     fn outcome(&self, t: &WorkCache, page: &WorkTask, cx: &mut Context<Self>) -> Div {
         let Some(h) = &page.handin else { return div() };
         let beside = self.content_width() >= BESIDE;
@@ -537,13 +517,11 @@ impl Desktop {
         self.menu_anchor(button, Menu::Rounds, menu, cx).into_any_element()
     }
 
-    /// `button` opening `menu` under its right edge; a second press shuts it.
     pub(super) fn menu_anchor(&self, button: Stateful<Div>, which: Menu, menu: Option<AnyElement>, cx: &mut Context<Self>) -> Div {
         let button = self.menu_opener(button, which, cx);
         div().relative().flex_none().child(button).children(menu.map(|m| ui::dropdown_right(32., m)))
     }
 
-    /// `button` opening the menu `which` by press or by key.
     pub(super) fn menu_opener(&self, button: Stateful<Div>, which: Menu, cx: &mut Context<Self>) -> Stateful<Div> {
         let open = self.bot_screens.tasks.menu == Some(which.clone());
         let this = cx.weak_entity();
@@ -557,7 +535,6 @@ impl Desktop {
         })
     }
 
-    /// A menu's surface over `rows`.
     pub(super) fn task_menu(&self, id: &'static str, width: f32, rows: Vec<AnyElement>, cx: &mut Context<Self>) -> AnyElement {
         let list = ui::pop(div().id(SharedString::from(format!("{id}-list"))).occlude().w(px(width)).max_h(px(420.)).overflow_y_scroll().p(px(4.)))
             .flex()
@@ -582,7 +559,6 @@ impl Desktop {
         cx.notify();
     }
 
-    /// The state, who asked and the start of the request, which opens in full.
     fn byline(&self, page: &WorkTask, width: f32, cx: &mut Context<Self>) -> Div {
         let row = &page.row;
         let view = self.bot_screens.tasks.picked.as_ref().map(|k| self.bot_screens.tasks.reader.view(k)).unwrap_or_default();
@@ -624,7 +600,6 @@ impl Desktop {
         div().pb(px(12.)).child(line).children(below).children(place)
     }
 
-    /// A planned task's place in its bot's queue, and what moves it.
     fn queue_box(&self, page: &WorkTask, cx: &mut Context<Self>) -> Div {
         let row = &page.row;
         let (bot, _) = self.bot_named(&row.bot_id);
@@ -653,7 +628,6 @@ impl Desktop {
         well().child(heading(head)).child(prose("task-queue-why", &said)).children(buttons)
     }
 
-    /// Why the task needs its owner when no question does.
     fn trouble(&self, page: &WorkTask) -> Div {
         let row = &page.row;
         let (head, ink) = match row.reason.as_str() {
@@ -688,7 +662,6 @@ impl Desktop {
         })
     }
 
-    /// What a working task does right now.
     fn live(&self, page: &WorkTask, cx: &mut Context<Self>) -> Div {
         let row = &page.row;
         let (bot, _) = self.bot_named(&row.bot_id);
@@ -727,7 +700,6 @@ impl Desktop {
         div().pb(px(12.)).child(body)
     }
 
-    /// What the owner last sent back, word for word; its notes follow it.
     fn feedback(&self, t: &WorkCache, i: usize, id: &str) -> Div {
         let Some(c) = t.comments.get(i) else { return div() };
         let said = (!c.text.is_empty()).then(|| quoted().child(prose(format!("task-returned-{id}"), &c.text)));
@@ -739,7 +711,6 @@ impl Desktop {
         row.child(body.with_animation("task-returned", Animation::new(RETURNS).with_easing(ease_out_quint()), |d, t| d.opacity(t).top(px(6. * (1. - t)))))
     }
 
-    /// What stands in for a task not read yet, not readable, or deleted.
     fn task_unread(&self, cx: &mut Context<Self>) -> Div {
         let cache = self.picked_task().map(|(_, t)| t);
         let (state, body) = if cache.is_some_and(|t| t.gone) {
@@ -770,7 +741,6 @@ impl Desktop {
         div().size_full().flex().items_center().justify_center().p(px(24.)).child(body.id(state))
     }
 
-    /// The paper with no task on it.
     fn nothing_open(&self, cx: &mut Context<Self>) -> Div {
         let t = &self.bot_screens.tasks;
         let list = &self.agents.work.list;
@@ -815,7 +785,6 @@ pub(super) fn quoted() -> Div {
     div().px(px(12.)).py(px(8.)).border_l_2().border_color(SEPARATOR_STRONG)
 }
 
-/// A round to pick: its number and who handed it in, over when.
 fn round_row(n: u32, name: String, when: String, chosen: bool) -> Stateful<Div> {
     div()
         .id(("task-round-pick", n as usize))
@@ -833,7 +802,6 @@ fn round_row(n: u32, name: String, when: String, chosen: bool) -> Stateful<Div> 
         .when(chosen, |d| d.child(icon("check", 13., TEXT_2)))
 }
 
-/// The request in full: its text, criteria and files.
 fn request(page: &WorkTask) -> Div {
     let r = &page.request;
     let line = |text: String| div().max_w(px(640.)).text_size(px(13.)).line_height(px(19.)).text_color(TEXT_BODY).child(text);
@@ -858,7 +826,6 @@ fn remembered(bot: &str, cx: &mut Context<Desktop>) -> Div {
     div().pb(px(14.)).flex().items_center().gap(px(8.)).child(icon("check", 14., SUCCESS_TEXT)).child(note("Remembered").text_color(TEXT)).child(open)
 }
 
-/// A line's note in full: where it is, then its words.
 fn line_note(id: String, n: &WorkNote) -> Div {
     let place = format!("{}:{}{}", logic::middle(&n.path, 72), n.line, if n.side == "old" { " · Old line" } else { "" });
     let place = div().text_size(px(12.)).line_height(px(17.)).font_family(code_font()).text_color(TEXT).child(place);
@@ -870,7 +837,6 @@ fn section() -> Div {
     div().pt(px(4.)).pb(px(8.))
 }
 
-/// How a settled task was settled, and when.
 pub(super) fn settled(page: &WorkTask) -> String {
     let row = &page.row;
     let at = clock(page.decision.as_ref().map_or(row.state_at, |d| d.at));

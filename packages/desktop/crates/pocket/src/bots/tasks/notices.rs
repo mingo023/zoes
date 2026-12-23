@@ -7,29 +7,25 @@ use gpui_kit::*;
 use std::collections::HashMap;
 use std::time::{Duration, Instant};
 
-/// What comes this soon after a notice waits to go out with the rest.
 const GROUPS: Duration = Duration::from_secs(30);
 const TAG: &str = "bot-task:";
 
 #[derive(Default)]
 pub(crate) struct Notices {
-    /// Each task's state as last seen; none before the first list, which says nothing new.
+    /// None before the first list, which says nothing new.
     states: Option<HashMap<TaskKey, String>>,
-    /// When the last notice went out, and the tasks that wait for the next.
     told: Option<Instant>,
     held: Vec<TaskKey>,
 }
 
 #[derive(Debug, PartialEq)]
 pub(crate) struct Notice {
-    /// The task a press opens: the only one, or the first of several.
     pub(super) opens: TaskKey,
     pub(super) title: String,
     pub(super) body: String,
 }
 
 impl Notices {
-    /// Takes the rows pocketd sent; true when one came to wait on its owner. `quiet` rows are taken in and say nothing.
     pub(super) fn see(&mut self, rows: &[WorkRow], quiet: impl Fn(&WorkRow) -> bool) -> bool {
         let Some(states) = &mut self.states else {
             self.states = Some(rows.iter().map(|r| (r.key(), r.state.clone())).collect());
@@ -47,12 +43,10 @@ impl Notices {
         came
     }
 
-    /// How long until what is held may go out.
     pub(super) fn wait(&self, now: Instant) -> Duration {
         self.told.map_or(Duration::ZERO, |at| GROUPS.saturating_sub(now.duration_since(at)))
     }
 
-    /// The notice for everything held that still waits.
     pub(super) fn take(&mut self, now: Instant, row: impl Fn(&TaskKey) -> Option<WorkRow>, bot: impl Fn(&str) -> String) -> Option<Notice> {
         if !self.wait(now).is_zero() {
             return None;
@@ -71,14 +65,12 @@ impl Notices {
     }
 }
 
-/// The task a notice was for, by its tag.
 fn named(tag: &str) -> Option<TaskKey> {
     let (bot, task) = tag.strip_prefix(TAG)?.split_once('/')?;
     Some(TaskKey::new(bot, task))
 }
 
 impl Desktop {
-    /// Tells the owner of the tasks that came to wait on them.
     pub(super) fn tell_of_tasks(&mut self, cx: &mut Context<Self>) {
         let rows: Vec<WorkRow> = self.agents.work.tasks.values().filter_map(|t| t.row.clone()).collect();
         let seen = self.bot_screens.tasks.picked.clone().filter(|_| self.on_tasks() && cx.active_window().is_some());
@@ -95,7 +87,6 @@ impl Desktop {
         }
     }
 
-    /// Whether what session `agent` asks or how it failed reaches its owner as a task's own notice, or its bot is muted.
     pub(crate) fn told_as_task(&self, agent: &str) -> bool {
         if !self.tasks_available() {
             return false;
@@ -118,7 +109,6 @@ impl Desktop {
         }
     }
 
-    /// Opens the task a pressed notice was for; false when the notice was another's.
     pub(crate) fn open_noticed_task(&mut self, tag: &str, window: &mut Window, cx: &mut Context<Self>) -> bool {
         let Some(key) = named(tag) else { return false };
         self.open_task_at(key, window, cx);

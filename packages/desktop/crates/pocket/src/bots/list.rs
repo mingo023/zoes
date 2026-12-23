@@ -27,7 +27,6 @@ pub(crate) struct Row {
     pub standing: Standing,
     pub line: String,
     pub machine: String,
-    /// Another bot has its name.
     pub shared_name: bool,
     /// Its chat changed since the owner last looked.
     pub unread: bool,
@@ -37,7 +36,6 @@ pub(crate) struct Row {
     pub here: bool,
 }
 
-/// A thread the search found.
 #[derive(Clone, PartialEq)]
 pub(crate) struct Found {
     pub bot: String,
@@ -52,17 +50,14 @@ pub(crate) struct Frame {
     pub rows: Vec<Row>,
     pub threads: Vec<Found>,
     pub selected: Option<String>,
-    /// There are bots, whatever the search leaves.
     pub any: bool,
     pub listed: bool,
     /// pocketd said hello a while ago and still sent no bots.
     pub failed: bool,
-    /// This computer's pocketd can be reached.
     pub linked: bool,
 }
 
 impl Frame {
-    /// What stands in the list, as a capture names it.
     fn state(&self) -> &'static str {
         match self {
             Frame { listed: false, failed: true, .. } => "bots-failed",
@@ -77,7 +72,6 @@ pub(crate) enum BotListEvent {
     /// The search changed; true as it starts.
     Search(bool),
     Select(String),
-    /// A bot reached with the arrow keys, which shows at once.
     Step(String),
     OpenThread(Found),
     Manage(String),
@@ -96,7 +90,6 @@ pub(crate) struct BotList {
     keys: MenuKeys,
     search: Entity<InputState>,
     searching: bool,
-    /// The found thread last opened, marked until another row is.
     opened: Option<Found>,
     focus: FocusHandle,
     scroll: UniformListScrollHandle,
@@ -173,7 +166,6 @@ impl BotList {
         cx.notify();
     }
 
-    /// Up and Down go to the row above or below, without leaving the list; Return goes to its chat.
     fn on_key(&mut self, ev: &KeyDownEvent, window: &mut Window, cx: &mut Context<Self>) {
         if ev.keystroke.modifiers.modified() || !self.focus.is_focused(window) {
             return;

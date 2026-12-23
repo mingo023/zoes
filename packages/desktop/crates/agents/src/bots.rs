@@ -117,7 +117,7 @@ pub struct BotInfo {
     pub folders: Vec<String>,
     /// The commands it runs without asking, a trailing `*` covering the rest of the line.
     pub allow: Vec<String>,
-    /// How many tasks of its queue run at once; 0 from a pocketd without bot.tasks.v2.
+    /// 0 from a pocketd without bot.tasks.v2.
     pub tasks_at_once: u32,
     /// "needs" or "review" while a task of it waits on its owner.
     pub attention: String,

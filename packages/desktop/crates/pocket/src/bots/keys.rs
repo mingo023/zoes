@@ -18,7 +18,6 @@ pub(crate) struct MenuKeys {
     buttons: Rc<RefCell<HashMap<ElementId, FocusHandle>>>,
 }
 
-/// `child` under `id`, a name a capture finds it by.
 pub(crate) fn named(id: impl Into<SharedString>, child: impl IntoElement) -> Stateful<Div> {
     div().id(id.into()).child(child)
 }
@@ -28,7 +27,6 @@ pub(crate) fn once_drawn(window: &Window, f: impl FnOnce(&mut Window, &mut App) 
     window.on_next_frame(move |window, _| window.on_next_frame(f));
 }
 
-/// The row `key` goes to from row `at` of `count`, stopping at both ends.
 pub(crate) fn arrow(key: &str, at: usize, count: usize) -> Option<usize> {
     match key {
         "up" | "left" => at.checked_sub(1),
@@ -42,7 +40,6 @@ impl MenuKeys {
         Self { list: cx.focus_handle(), opener: Rc::default(), buttons: Rc::default() }
     }
 
-    /// Makes `button` open its menu by press or by key.
     pub(crate) fn opener(&self, button: Stateful<Div>, open: bool, cx: &mut App, on_open: impl Fn(&mut Window, &mut App) + 'static) -> Stateful<Div> {
         self.opener_with(button, open, true, cx, on_open)
     }
@@ -84,7 +81,6 @@ impl MenuKeys {
             })
     }
 
-    /// The open menu: its rows are `row`s.
     pub(crate) fn menu(
         &self,
         id: impl Into<ElementId>,
@@ -120,7 +116,6 @@ impl MenuKeys {
         }
     }
 
-    /// Gives the opener the focus back if the menu went away with it.
     fn left(&self, window: &mut Window, cx: &mut App) {
         let was = window.focused(cx);
         let keys = self.clone();
@@ -136,14 +131,13 @@ impl MenuKeys {
         window.refresh();
     }
 
-    /// Gives the opener the focus back at once, before a pick opens a sheet that remembers what had it.
+    /// Before a pick opens a sheet, which remembers what had the focus.
     pub(crate) fn back(&self, window: &mut Window, cx: &mut App) {
         if let Some((_, opener)) = self.opener.borrow_mut().take() {
             window.focus(&opener, cx);
         }
     }
 
-    /// The menu was shut from outside, as Escape does.
     pub(crate) fn shut(&self, cx: &mut App) {
         let keys = self.clone();
         cx.defer(move |cx| {
@@ -215,7 +209,6 @@ impl Roving {
         }
     }
 
-    /// `list` of `count` rows; `reveal` scrolls to one.
     pub(crate) fn keys(&self, list: Div, count: usize, reveal: impl Fn(usize) + 'static) -> Div {
         self.at.set(self.at.get().min(count.saturating_sub(1)));
         self.moves(list, move |key, at| arrow(key, at, count), reveal)
@@ -252,7 +245,6 @@ fn held(at: usize, shown: &Range<usize>, stops: &[usize]) -> Option<usize> {
     if at < shown.start { seen.next() } else { seen.next_back() }.copied()
 }
 
-/// A segmented control as one stop: the arrows go to the choice beside the one made.
 pub(crate) fn choices<T: Copy + PartialEq + 'static>(
     id: &'static str,
     items: &[(T, &str)],
@@ -263,7 +255,6 @@ pub(crate) fn choices<T: Copy + PartialEq + 'static>(
     choices_with(id, items, active, mini, |_| true, pick)
 }
 
-/// The same, where only the choices `enabled` allows can be made.
 pub(crate) fn choices_with<T: Copy + PartialEq + 'static>(
     id: &'static str,
     items: &[(T, &str)],

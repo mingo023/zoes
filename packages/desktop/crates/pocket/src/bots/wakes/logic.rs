@@ -70,7 +70,6 @@ pub(crate) fn meta(a: &Automation) -> String {
     }
 }
 
-/// A wake's name and the line under it. One named as its schedule says that once.
 pub(crate) fn names(a: &Automation) -> (String, String) {
     let schedule = title(&a.schedule);
     match a.name.trim() {
@@ -80,7 +79,6 @@ pub(crate) fn names(a: &Automation) -> (String, String) {
     }
 }
 
-/// How a firing went, in a line.
 pub(crate) fn run_line(r: &Run) -> String {
     match r.status {
         RunStatus::Skipped if !r.bot_task.is_empty() => "Skipped · Previous task still open".into(),
@@ -187,7 +185,7 @@ pub(crate) fn draft_of(a: &Automation) -> AutomationDraft {
     }
 }
 
-/// Whether `items` has the wake `draft` asked for; `before` are the ones there when it was sent.
+/// `before` are the ones there when it was sent.
 pub(crate) fn saved(draft: &AutomationDraft, before: &[String], items: &[Automation]) -> bool {
     let plain = |d: AutomationDraft| AutomationDraft { id: None, bot_id: String::new(), ..d };
     items.iter().any(|a| {
@@ -269,11 +267,10 @@ pub(crate) fn rule_delete(bot: &BotInfo, from: &str) -> BotPatch {
 
 pub(crate) const NO_PROJECT: &str = "Choose a project to turn this on.";
 
-/// The intervals the editor offers, in minutes.
+/// Minutes.
 pub(crate) const INTERVALS: [u32; 8] = [15, 30, 60, 120, 240, 360, 720, 1440];
 
-/// What a schedule or a webhook saves: a new wake of `bot`, or `editing` as `form` has it now. One without a name of its
-/// own is named as its schedule. Only days have a clock, so only days have a zone.
+/// Only days have a clock, so only days have a zone.
 pub(crate) fn schedule_draft(bot: &BotInfo, editing: Option<&Automation>, schedule: Schedule, form: &Form) -> Result<AutomationDraft, String> {
     if form.folder.is_empty() {
         return Err(NO_PROJECT.into());

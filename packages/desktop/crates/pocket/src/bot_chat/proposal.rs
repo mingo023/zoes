@@ -141,7 +141,6 @@ fn emit(action: ProposalAction) -> impl Fn(&mut Desktop, &ClickEvent, &mut Windo
     move |this, _, window, cx| this.on_proposal(&action, window, cx)
 }
 
-/// `button`, accepting draft `draft`.
 fn accept(button: Stateful<Div>, draft: &str, what: String, writes: &Writes) -> Stateful<Div> {
     let (of, id) = (format!("draft-{draft}"), draft.to_string());
     // No edits: pocketd refuses `edits: {}`, so Null leaves the field out.

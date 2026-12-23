@@ -6,7 +6,7 @@ use crate::board::DraftFile;
 pub(super) const MOST: usize = 20;
 
 pub(super) struct Attached {
-    /// Names the file for as long as it is in the draft; two can share a name.
+    /// Two files can share a name.
     pub key: usize,
     pub file: DraftFile,
     pub state: Upload,
@@ -14,7 +14,7 @@ pub(super) struct Attached {
 
 #[derive(Clone, Debug, PartialEq)]
 pub(super) enum Upload {
-    /// On its way to `bot`. `request` is what its last part is answered under; none while the file is still read here.
+    /// `request` is what its last part is answered under; none while the file is still read here.
     Sending {
         bot: String,
         attempt: usize,
@@ -32,7 +32,6 @@ pub(super) enum Upload {
     TooBig,
 }
 
-/// One file to read and put where `bot` runs.
 #[derive(Clone)]
 pub(super) struct Job {
     pub key: usize,
@@ -43,7 +42,6 @@ pub(super) struct Job {
 #[derive(Default)]
 pub(super) struct Uploads {
     pub files: Vec<Attached>,
-    /// More were picked than a task takes.
     pub over: bool,
     keys: usize,
     attempts: usize,
@@ -67,13 +65,11 @@ impl Uploads {
         self.over = false;
     }
 
-    /// The file after `key`, or the one before the last.
     pub fn beside(&self, key: usize) -> Option<usize> {
         let at = self.files.iter().position(|f| f.key == key)?;
         self.files.get(at + 1).or(at.checked_sub(1).map(|i| &self.files[i])).map(|f| f.key)
     }
 
-    /// Starts every file that `bot`'s computer neither has nor is being sent. One it failed on waits for Retry.
     pub fn start(&mut self, bot: &str) -> Vec<Job> {
         let mut jobs = Vec::new();
         for f in &mut self.files {
@@ -90,19 +86,16 @@ impl Uploads {
         jobs
     }
 
-    /// Lets `start` take a failed file again.
     pub fn retry(&mut self, key: usize) {
         if let Some(Upload::Failed { bot, .. }) = self.files.iter_mut().find(|f| f.key == key).map(|f| &mut f.state) {
             bot.clear();
         }
     }
 
-    /// Whether `job` is still wanted: its file is in the draft and wasn't started anew for another bot.
     pub fn wants(&self, job: &Job) -> bool {
         self.files.iter().any(|f| f.key == job.key && matches!(&f.state, Upload::Sending { attempt, .. } if *attempt == job.attempt))
     }
 
-    /// The file was read and handed over under `request`, or couldn't be.
     pub fn handed(&mut self, job: &Job, to: &str, made: Result<(String, String), Upload>) {
         if !self.wants(job) {
             return;
@@ -114,7 +107,6 @@ impl Uploads {
         };
     }
 
-    /// Takes the answer to `request`; false when it is none of these files'.
     pub fn answered(&mut self, request: &str, refused: Option<&str>) -> bool {
         let sent = |f: &&mut Attached| matches!(&f.state, Upload::Sending { request: Some(r), .. } if r == request);
         let Some(f) = self.files.iter_mut().find(sent) else { return false };
@@ -126,7 +118,6 @@ impl Uploads {
         true
     }
 
-    /// The link to pocketd broke: nothing on its way will be answered.
     pub fn lost(&mut self) {
         for f in &mut self.files {
             if let Upload::Sending { bot, .. } = &f.state {
@@ -135,7 +126,6 @@ impl Uploads {
         }
     }
 
-    /// The files' ids on `bot`'s computer; none until it holds every one.
     pub fn ready(&self, bot: &str) -> Option<Vec<String>> {
         let id = |f: &Attached| match &f.state {
             Upload::Ready { bot: b, id } if b == bot => Some(id.clone()),
@@ -155,7 +145,6 @@ mod tests {
         u
     }
 
-    /// Hands `job` to `bot`, under a request and a file id made from its attempt.
     fn hand(u: &mut Uploads, job: &Job, bot: &str) -> String {
         let request = format!("r{}", job.attempt);
         u.handed(job, bot, Ok((request.clone(), format!("f{}", job.attempt))));

@@ -8,7 +8,6 @@ pub(super) const DIFF_GONE: &str = "The diff is no longer available.";
 pub(super) const LOADING: &str = "Loading changes…";
 pub(super) const REWRITTEN: &str = "Branch history changed. Showing all changes.";
 
-/// Something on the page that opens in place.
 #[derive(Clone, Debug, PartialEq, Eq, Hash)]
 pub(crate) enum Fold {
     Commits(String),
@@ -16,28 +15,22 @@ pub(crate) enum Fold {
     Run(String),
     Event(String),
     Output(String),
-    /// The checks that passed.
     Passes,
 }
 
-/// What the owner opened on one task's page.
 #[derive(Clone, Default, Debug)]
 pub(crate) struct View {
-    /// Whether the request shows in full, once the owner said so.
+    /// None until the owner chose.
     pub request: Option<bool>,
     pub open: HashSet<Fold>,
     /// The file whose diff shows, once the owner picked; `Some(None)` is none.
     pub file: Option<Option<PatchKey>>,
-    /// The suggested memories the owner said to keep.
     pub remembered: Vec<WorkMemory>,
-    /// Feedback was written and never sent, and how many notes are in it.
     pub unsent: bool,
     pub unsent_notes: usize,
-    /// The page is being read again.
     pub reading: bool,
 }
 
-/// A titled part of the page, and what stands beside its title.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub(crate) enum Section {
     Changes,
@@ -65,10 +58,9 @@ impl Section {
     }
 }
 
-/// One row of the page. Numbers index what they name in the task as read.
+/// Numbers index what they name in the task as read.
 #[derive(Clone, Debug)]
 pub(crate) enum Block {
-    /// The page is what its offline computer last said.
     Copy,
     Title,
     Byline,
@@ -84,18 +76,14 @@ pub(crate) enum Block {
     Feedback(usize, String),
     FeedbackNote(usize, usize),
     FeedbackResent,
-    /// It is still being looked for, or its read failed.
     FeedbackWait,
     FeedbackFailed,
-    /// What the owner wrote and never sent, where it can't go now; then each of its notes.
     Unsent,
     UnsentNote(usize),
     Decided,
     LastHandin,
-    /// The hand-in's summary and open points beside its first image.
     Outcome,
     Section(Section),
-    /// Why the changes read as they do: no new commits, or rewritten history.
     ChangesNote(&'static str),
     Failed(Part),
     Branch(usize),
@@ -108,7 +96,6 @@ pub(crate) enum Block {
     More,
     /// A check, and whether it is the first drawn.
     Check(usize, bool),
-    /// Shows or hides the checks that passed.
     Passes(usize),
     Proof(usize),
     Decision(usize),
@@ -184,7 +171,6 @@ impl Block {
     }
 }
 
-/// Whether the task is submitted: its hand-in is the round's own, up for or past review.
 pub(crate) fn submitted(row: &WorkRow) -> bool {
     matches!(row.state.as_str(), "review" | "approved" | "closed")
 }
@@ -193,27 +179,22 @@ pub(crate) fn request_open(page: &WorkTask, v: &View) -> bool {
     says_more(page) && v.request.unwrap_or(page.handin.is_none())
 }
 
-/// Whether the request holds anything the title doesn't say already.
 pub(crate) fn says_more(page: &WorkTask) -> bool {
     let r = &page.request;
     r.text.trim() != page.row.title.trim() || !r.criteria.is_empty() || !r.files.is_empty()
 }
 
-/// The image that stands beside the summary.
 pub(crate) fn lead_image(page: &WorkTask) -> Option<usize> {
     page.handin.as_ref()?;
     page.proof.iter().position(|p| p.kind == "image")
 }
 
-/// Whether the outcome says who approved it, under its summary.
 pub(crate) fn approved_beside(page: &WorkTask) -> bool {
     page.row.state == "approved" && page.handin.is_some()
 }
 
-/// Past this many checks the ones that passed fold away.
 const CHECKS: usize = 3;
 
-/// The checks to look at first, then the ones that passed.
 fn checks(page: &WorkTask, v: &View, out: &mut Vec<Block>) {
     let Some(h) = page.handin.as_ref().filter(|h| !h.checks.is_empty()) else { return };
     out.push(Block::Section(Section::Checks));
@@ -228,7 +209,6 @@ fn checks(page: &WorkTask, v: &View, out: &mut Vec<Block>) {
     }
 }
 
-/// The comment a suggested memory was drawn from: the newest that holds its quote.
 fn source(t: &WorkCache, quote: &str) -> Option<usize> {
     let quote = quote.trim();
     (!quote.is_empty()).then(|| t.comments.iter().position(|c| c.text.contains(quote) || c.notes.iter().any(|n| n.text.contains(quote)))).flatten()
@@ -242,7 +222,6 @@ pub(crate) fn file_key(t: &WorkCache, branch: usize, path: &str, uncommitted: bo
     Some(key(t.changes.as_ref()?, t.changes_of.1, branch, path, uncommitted))
 }
 
-/// The file whose diff shows: the one picked while it is still there, else the first while the task is up for review.
 pub(crate) fn shown_file(t: &WorkCache, v: &View) -> Option<PatchKey> {
     let (page, changes) = (t.page.as_ref()?, t.changes.as_ref()?);
     let scope = t.changes_of.1;
@@ -328,19 +307,16 @@ fn listed(out: &mut Vec<Block>, title: Section, count: usize, block: impl Fn(usi
     }
 }
 
-/// The latest second opinion, while it is under way, failed or found nothing.
 fn quiet_opinion(page: &WorkTask) -> Option<usize> {
     let (i, run) = page.runs.iter().enumerate().filter(|(_, r)| r.kind == "review").max_by_key(|(_, r)| r.started_at)?;
     let found = page.findings.iter().any(|f| f.run_id == run.id);
     (run.state != "stopped" && !(run.state == "done" && found)).then_some(i)
 }
 
-/// Whether the task waits for a Retry that sends what the owner sent back once more.
 fn resends(row: &WorkRow) -> bool {
     row.state == "needs" && matches!(row.reason.as_str(), "failed" | "start_failed" | "branch_gone" | "branch_elsewhere")
 }
 
-/// What was sent back to begin this round, right after what became of it.
 fn feedback(t: &WorkCache, row: &WorkRow, out: &mut Vec<Block>) {
     if row.round < 2 || !(resends(row) || row.state == "working") {
         return;
@@ -364,7 +340,6 @@ pub(crate) fn outcome_insets(blocks: &[Block]) -> (f32, f32) {
     (if under_byline { 4. } else { 16. }, if over_section { 0. } else { 8. })
 }
 
-/// The page of `t`; empty until pocketd sent it.
 pub(crate) fn blocks(t: &WorkCache, v: &View) -> Vec<Block> {
     let Some(page) = &t.page else { return Vec::new() };
     let mut out = Vec::new();
@@ -623,7 +598,6 @@ mod tests {
         let page = t.page.as_mut().unwrap();
         (page.row.round, page.row.reason) = (3, "branch_gone".into());
         page.handin = Some(WorkHandin { round: 2, ..Default::default() });
-        // Only notes went with it: nothing was written over them.
         t.comments = vec![WorkComment { id: "later".into(), kind: "comment".into(), ..Default::default() }, sent_back("c2", 2, 2), sent_back("c1", 1, 0)];
         let shown = blocks(&t, &View::default());
         let at = shown.iter().position(|b| *b == Block::Trouble).unwrap();

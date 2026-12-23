@@ -124,7 +124,6 @@ impl Desktop {
         self.show_threads(View::Thread { task: task.into() }, cx);
     }
 
-    /// Esc shuts the changes opened from the chat.
     pub(crate) fn thread_key(&mut self, key: &Keystroke, _: &mut Window, cx: &mut Context<Self>) -> bool {
         let shut = self.overlay.is_none() && key.key == "escape" && self.bot_screens.threads.review.take().is_some();
         if shut {

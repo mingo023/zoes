@@ -2418,7 +2418,6 @@ const libraryPage = (ws: { send(s: string): unknown }, f: any, all: typeof P7_LI
   const page = list.slice(from, from + 3);
   ws.send(JSON.stringify({ type: "bot.library", id: f.id, botId: f.botId, entries: page, hasMore: from + 3 < list.length }));
 };
-// FIXTURE_BOT_TASKS: Mira's Library, three to a page; every other bot's is empty.
 const MIRA_LIBRARY = ([
   ["pin", "Here is where each task stands.", 5, "bot_mira-a"],
   ["image", "cart-after-sign-in.png", 30, "bot_mira-a"],
@@ -2447,8 +2446,6 @@ const taskLibraryVerb = (ws: { send(s: string): unknown }, f: any): boolean => {
   else libraryPage(ws, f, f.botId === "bot_mira" ? MIRA_LIBRARY : []);
   return true;
 };
-// A thread opened from a chat is a working worker of it, a closed goal says so on its cards, and with phase 7 a bot
-// other than Zoe has an empty Library.
 const homeVerb = (ws: { send(s: string): unknown }, f: any): boolean => {
   if (f.type === "bot.library" && BOT_P7) return libraryPage(ws, f, []), true;
   if (f.type !== "bot.thread" && f.type !== "bot.goal.close") return false;
@@ -2709,7 +2706,6 @@ const u4Lists = (ws: { send(s: string): unknown }) => {
   ws.send(JSON.stringify({ type: "bot.skills", botId: PAGE_BOT, skills: CAPTAIN_SKILLS }));
   ws.send(JSON.stringify({ type: "draft.list", drafts: [...U4_DRAFTS, ...DRAFT_LIST] }));
 };
-// automation.* writes, answered as pocketd does: the ack, then the whole list again.
 const automationVerb = (ws: { send(s: string): unknown }, f: any): boolean => {
   if (!["automation.save", "automation.enable", "automation.delete", "automation.run"].includes(f.type)) return false;
   const all = AUTOMATIONS as any[];
@@ -2908,7 +2904,6 @@ const botActivityVerb = (ws: { send(s: string): unknown }, f: { type: string; id
 };
 let droppedPrompt = false;
 let downUntil = 0;
-// The bot writes FIXTURE_BOT_SLOW holds back; FIXTURE_BOT_REFUSE and FIXTURE_BOT_DROP name any type, "x.*" for a family.
 const BOT_WRITES = ["bot.delete", "bot.update", "bot.create", "bot.thread", "bot.goal.close", "bot.connector.set", "bot.connector.delete", "bot.memory.set", "bot.file.write", "bot.suggestion.*", "automation.*"];
 const BOT_REFUSE = (process.env.FIXTURE_BOT_REFUSE ?? "").split(",").filter(Boolean);
 const named = (list: string[], type: string) => list.some((x) => x === type || (x.endsWith(".*") && type.startsWith(x.slice(0, -1))));
@@ -2916,7 +2911,6 @@ const refusedOnce = new Set<string>();
 let botDropped = false;
 // Set while a held frame runs, so it isn't held again.
 let passing = false;
-/** Whether a switch took this frame over; `apply` handles it as it would have been. */
 const botFault = <W extends { send(s: string): unknown; close(): void }>(ws: W, f: any, apply: (to: W) => void): boolean => {
   if (passing) return false;
   const run = (to: W) => {
@@ -3013,7 +3007,6 @@ const drive = async (agentId: string, dark: boolean) => {
   }
 };
 
-// FIXTURE_BOT_TASKS: see the env flags at the top of this file.
 const botTaskClients = new Set<Ws>();
 const BOT_TASKS = !process.env.FIXTURE_BOT_TASKS ? undefined : botTasks({
   now,

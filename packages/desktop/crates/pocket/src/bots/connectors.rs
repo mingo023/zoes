@@ -39,7 +39,6 @@ pub(crate) struct ConnectorsView {
     url: Entity<InputState>,
     token: Entity<InputState>,
     error: Option<&'static str>,
-    /// The form shows.
     adding: bool,
     opener: FocusHandle,
     /// How wide the rows were last laid out.
@@ -101,7 +100,6 @@ impl ConnectorsView {
         cx.notify();
     }
 
-    /// Shuts the form if it is open, giving what opened it the focus.
     pub(crate) fn escape(&mut self, window: &mut Window, cx: &mut Context<Self>) -> bool {
         let open = self.adding;
         if open {
@@ -111,7 +109,6 @@ impl ConnectorsView {
         open
     }
 
-    /// Shuts the form with nothing in it.
     fn shut(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         (self.adding, self.error) = (false, None);
         if let Some(bot) = &self.bot {

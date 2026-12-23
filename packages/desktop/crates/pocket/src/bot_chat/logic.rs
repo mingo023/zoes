@@ -72,7 +72,6 @@ impl Activity {
     }
 }
 
-/// Below this width the chat insets by 14, not 32, and drops the faces beside its messages.
 pub(super) const TIGHT: f32 = 520.;
 
 /// Main chat has two 16px insets on each side, while a thread has one.
@@ -203,8 +202,6 @@ fn shows(e: &Entry) -> bool {
     !matches!(e.kind, Kind::Workers { .. } | Kind::NewChat)
 }
 
-/// `entries` with one card for each task a worker in them is on, where the chat first speaks of it; whatever else it says
-/// of the task is on that card already. Also which entry is which task's card.
 pub(super) fn one_card_per_task(entries: Vec<Entry>, task_of: impl Fn(&str) -> Option<String>) -> (Vec<Entry>, HashMap<String, String>) {
     let mut cards: HashMap<String, String> = HashMap::new();
     let mut out = Vec::with_capacity(entries.len());
@@ -239,13 +236,11 @@ pub(super) fn one_card_per_task(entries: Vec<Entry>, task_of: impl Fn(&str) -> O
     (out, cards)
 }
 
-/// Whether row `ix` opens what the bot's side says, so its face shows there.
 pub(super) fn opens_bot_side(rows: &[Row], ix: usize) -> bool {
     let bots = |row: Option<&Row>| matches!(row, Some(Row::Entry(e, _)) if speaks(&e.kind));
     bots(rows.get(ix)) && !bots(ix.checked_sub(1).and_then(|i| rows.get(i)))
 }
 
-/// Whether the bot's side says it in a bubble or a card, rather than a line across the chat.
 pub(super) fn speaks(kind: &Kind) -> bool {
     !matches!(kind, Kind::Owner { .. } | Kind::StoppedBy { .. } | Kind::HandOff { .. } | Kind::Act { .. } | Kind::NewChat | Kind::Messaged { .. })
 }

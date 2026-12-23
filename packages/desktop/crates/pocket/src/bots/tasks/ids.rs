@@ -5,7 +5,6 @@ use super::blocks::{Block, Section};
 use agents::bots::work::{Part, WorkCache, WorkNote, WorkRow};
 use gpui_kit::*;
 
-/// `text` as part of an id a capture finds things by.
 pub(crate) fn segment(text: &str) -> String {
     let plain = |b: u8| b.is_ascii_alphanumeric() || b == b'_';
     text.bytes().map(|b| if plain(b) { (b as char).to_string() } else { format!("%{b:02X}") }).collect()
@@ -15,7 +14,6 @@ pub(crate) fn host_id(host: &str) -> String {
     if host.is_empty() { "local".into() } else { segment(host) }
 }
 
-/// A state as a capture names it.
 pub(crate) fn state_id(state: &str) -> &str {
     match state {
         "needs" => "needs-you",
@@ -32,7 +30,6 @@ pub(super) fn note(n: &WorkNote) -> String {
     format!("task-note-{}-{}-{}-{}", segment(&n.branch_id), segment(&n.path), n.side, n.line)
 }
 
-/// A line of a diff by the commit, the side and the number it has there.
 pub(super) fn line(head: &str, l: &git::Line, i: usize) -> SharedString {
     match (l.kind, l.old, l.new) {
         (git::Kind::Del, Some(n), _) => format!("diff-{head}-old-{n}"),
@@ -55,7 +52,6 @@ fn part(s: Section) -> &'static str {
     }
 }
 
-/// The names a block stands under, outermost first: the part of the page it is in, then the record it shows.
 pub(super) fn scopes(t: &WorkCache, block: &Block) -> Vec<String> {
     let Some(page) = &t.page else { return Vec::new() };
     let row = &page.row;
@@ -123,7 +119,6 @@ pub(super) fn scopes(t: &WorkCache, block: &Block) -> Vec<String> {
     std::iter::once(format!("task-section-{part}")).chain(of.into_iter().flatten()).collect()
 }
 
-/// `body` under `names`, outermost first.
 pub(super) fn under(names: Vec<String>, body: Div) -> AnyElement {
     names.into_iter().rev().fold(body.into_any_element(), |body, name| div().id(SharedString::from(name)).w_full().child(body).into_any_element())
 }

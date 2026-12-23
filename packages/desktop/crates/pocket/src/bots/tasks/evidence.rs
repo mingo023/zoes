@@ -24,7 +24,6 @@ fn standing(check: &WorkCheck) -> (StepMark, &str, Token) {
     }
 }
 
-/// How the check was made and who says so; empty for one nobody made.
 fn account(check: &WorkCheck) -> String {
     let source = match check.source.as_str() {
         "seen" => "Zoes saw this command finish without an error",
@@ -36,7 +35,6 @@ fn account(check: &WorkCheck) -> String {
     [how, sha, source.into()].into_iter().filter(|s| !s.is_empty()).collect::<Vec<_>>().join(" · ")
 }
 
-/// What moved on since an outdated check was made.
 fn outdated(check: &WorkCheck, head: &str) -> Option<String> {
     let (sha, head) = (logic::short(&check.commit), logic::short(head));
     check.outdated.then(|| match head {
@@ -47,7 +45,7 @@ fn outdated(check: &WorkCheck, head: &str) -> Option<String> {
     })
 }
 
-/// A proof image's id in the chat's image store; the preview reads its file name off the end.
+/// The preview reads the file name off the end of the id.
 fn kept_as(file: &str, name: &str) -> String {
     format!("{file}/{name}")
 }
@@ -130,7 +128,6 @@ impl Desktop {
             .children(facts)
     }
 
-    /// Opens the event `id` in Activity and brings it into view.
     fn reveal_event(&mut self, id: &str, cx: &mut Context<Self>) {
         let at = self.bot_screens.tasks.reader.blocks.iter().position(|b| matches!(b, super::Block::Event(_, e) if e == id));
         let Some(at) = at else { return };
@@ -138,7 +135,6 @@ impl Desktop {
         self.bot_screens.tasks.reader.list.scroll_to(ListOffset { item_ix: at.saturating_sub(1), offset_in_item: px(0.) });
     }
 
-    /// Asks for the images of the hand-in on the page, and hands the ones that came to the chat's image store.
     pub(super) fn read_shown_proof(&mut self, key: &TaskKey, cx: &mut Context<Self>) {
         let Some(cache) = self.agents.work.tasks.get(key) else { return };
         let Some(page) = &cache.page else { return };
@@ -159,7 +155,6 @@ impl Desktop {
         }
     }
 
-    /// The image at most as large as `most`, its caption under it; a press opens it in full.
     pub(super) fn proof_image(&self, t: &WorkCache, page: &WorkTask, i: usize, most: (f32, f32), cx: &mut Context<Self>) -> Div {
         let Some(p) = page.proof.get(i) else { return div() };
         let part = Part::File(p.file_id.clone());
@@ -284,7 +279,6 @@ impl Desktop {
         }
     }
 
-    /// How the second opinion goes, or that it found nothing.
     pub(super) fn opinion_state(&self, t: &WorkCache, page: &WorkTask, i: usize, cx: &mut Context<Self>) -> Div {
         let Some(run) = page.runs.get(i) else { return div() };
         let row = div().pb(px(8.)).flex().flex_wrap().items_center().gap(px(8.)).child(provider_icon(&run.agent, 14., TEXT));
@@ -344,7 +338,6 @@ impl Desktop {
             .children(self.add_finding(t, page, i, cx))
     }
 
-    /// Puts a finding among the notes to send back.
     fn add_finding(&self, t: &WorkCache, page: &WorkTask, i: usize, cx: &mut Context<Self>) -> Option<Div> {
         let f = page.findings.get(i).filter(|f| page.offers("sendback") && t.round == 0 && !f.outdated && f.line > 0)?;
         let at =
@@ -360,7 +353,6 @@ impl Desktop {
         Some(div().flex().child(b))
     }
 
-    /// Opens a file's diff and brings it into view.
     pub(super) fn show_file(&mut self, branch: usize, path: &str, cx: &mut Context<Self>) {
         let Some((_, cache)) = self.picked_task() else { return };
         let Some(file) = super::blocks::file_key(cache, branch, path, false) else { return };
@@ -372,7 +364,6 @@ impl Desktop {
         }
     }
 
-    /// Opens or keeps a proof file, reading it first when it isn't here yet.
     fn want_proof(&mut self, want: WantedFile, cx: &mut Context<Self>) {
         if self.agents.work.tasks.get(&want.key).is_none_or(|t| !t.files.contains_key(&want.file)) {
             self.agents.work.read(&self.outbox.local, &want.key, Part::File(want.file.clone()));
@@ -381,7 +372,6 @@ impl Desktop {
         self.save_read_proof(cx);
     }
 
-    /// Opens the proof file asked for, or asks where to keep it, once its bytes are here.
     pub(super) fn save_read_proof(&mut self, cx: &mut Context<Self>) {
         let tasks = &mut self.bot_screens.tasks;
         let Some(WantedFile { key, file, name, open }) = &tasks.wanted else { return };
@@ -410,7 +400,6 @@ impl Desktop {
     }
 }
 
-/// A proof file to open or to keep, until its bytes are here.
 #[derive(Clone)]
 pub(super) struct WantedFile {
     key: TaskKey,

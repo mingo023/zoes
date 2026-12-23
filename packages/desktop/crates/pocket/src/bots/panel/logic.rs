@@ -106,7 +106,6 @@ fn line(e: &ActivityEntry) -> Line {
     Line { id: e.id.clone(), title, word, tone, open, pr: e.pr.as_ref().map(|p| (p.repo.clone(), p.number)), at: e.at }
 }
 
-/// Every entry but its memory changes, newest first.
 pub(crate) fn all_lines(entries: &[ActivityEntry]) -> Vec<Line> {
     let mut picked: Vec<&ActivityEntry> = entries.iter().filter(|e| e.kind != "memory").collect();
     picked.sort_by_key(|e| std::cmp::Reverse(e.at));

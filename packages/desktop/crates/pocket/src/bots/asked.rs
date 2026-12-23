@@ -8,7 +8,6 @@ pub(crate) struct Asked {
 }
 
 impl Asked {
-    /// The bot shown is now `shown`: another one is asked for with `ask`, which gives the request's id.
     pub(crate) fn show(&mut self, shown: Option<String>, ask: impl FnOnce(&str) -> String) {
         if shown == self.bot {
             return;
@@ -17,7 +16,6 @@ impl Asked {
         *self = Self { bot: shown, request, failed: false };
     }
 
-    /// Whether pocketd's refusal of `request` is of what was last asked for.
     pub(crate) fn refused(&mut self, request: &str) -> bool {
         let ours = !request.is_empty() && self.request == request;
         self.failed |= ours;

@@ -21,13 +21,10 @@ use std::rc::Rc;
 use theme::*;
 use ui::Variant;
 
-/// A diff row's height, and the most of a diff the page shows at once.
 const ROW: f32 = 20.;
 const MOST: f32 = 320.;
-/// Under this width of paper the diff's gutter tightens and the scope goes under its heading.
 const NARROW: f32 = 520.;
 
-/// A file's diff ready to draw, and the patch it was made from.
 pub(super) struct Shown {
     of: WorkPatch,
     lines: Rc<Vec<Line>>,
@@ -43,7 +40,6 @@ impl Shown {
     }
 }
 
-/// pocketd's rows as the diff view's lines.
 fn lines(rows: &[WorkLine]) -> Vec<Line> {
     let kind = |k: &str| match k {
         "h" => Kind::Hunk,
@@ -54,7 +50,7 @@ fn lines(rows: &[WorkLine]) -> Vec<Line> {
     rows.iter().map(|r| Line { kind: kind(&r.k), old: r.o.map(|n| n as usize), new: r.n.map(|n| n as usize), text: r.t.clone() }).collect()
 }
 
-/// Each line's colours. A diff has gaps, so its lines are coloured under their own numbering.
+/// A diff has gaps, so its lines are coloured under their own numbering.
 fn colors(path: &str, lines: &[Line]) -> Vec<Spans> {
     let mut local = lines.to_vec();
     let (mut old, mut new) = (String::new(), String::new());
@@ -81,7 +77,6 @@ fn letter(status: &str) -> &'static str {
 }
 
 impl Desktop {
-    /// Reads the diff the page shows, and lays it out off the UI thread once it is here.
     pub(super) fn read_shown_diff(&mut self, key: &TaskKey, cx: &mut Context<Self>) {
         let Some(cache) = self.agents.work.tasks.get(key) else { return };
         let Some(file) = blocks::shown_file(cache, &self.bot_screens.tasks.reader.view(key)) else { return };
@@ -115,7 +110,6 @@ impl Desktop {
         .detach();
     }
 
-    /// Colours the diffs again for a new theme; their lines stay where they are.
     pub(crate) fn recolor_task_diffs(&mut self, cx: &mut Context<Self>) {
         for shown in self.bot_screens.tasks.reader.diffs.values_mut() {
             (shown.of, shown.colors) = Default::default();
@@ -125,7 +119,6 @@ impl Desktop {
         }
     }
 
-    /// The heading with its total lines and files, and which of them show: under it on a narrow page.
     pub(super) fn changes_head(&self, title: Div, t: &WorkCache, cx: &mut Context<Self>) -> Div {
         let scope = t.changes_of.1;
         let row = title.children(t.changes.as_ref().map(|c| {
@@ -211,7 +204,6 @@ impl Desktop {
         )
     }
 
-    /// Merges the branch's pull request, beside it.
     fn task_merge_button(&self, t: &WorkCache, branch: &WorkBranch, cx: &mut Context<Self>) -> Option<Stateful<Div>> {
         let page = t.page.as_ref().filter(|p| p.offers("merge") && t.round == 0)?;
         branch.pr.as_ref().filter(|p| p.state == "OPEN")?;
@@ -272,7 +264,6 @@ impl Desktop {
         )
     }
 
-    /// A file's header, which opens its diff in place of the one open.
     pub(super) fn file_row(&self, t: &WorkCache, b: usize, i: usize, loose: bool, width: f32, cx: &mut Context<Self>) -> Div {
         let Some(branch) = t.changes.as_ref().and_then(|c| c.branches.get(b)) else { return div() };
         let files = if loose { &branch.uncommitted } else { &branch.files };
@@ -321,7 +312,6 @@ impl Desktop {
         div().when(!open, |d| d.pb(px(6.))).child(head)
     }
 
-    /// The open file's diff: its own scroll area, at most 320 high, that keeps the wheel until its end.
     pub(super) fn diff_block(&self, t: &WorkCache, file: &PatchKey, width: f32, cx: &mut Context<Self>) -> Div {
         let Some(key) = self.bot_screens.tasks.picked.clone() else { return div() };
         let frame = div()
@@ -394,7 +384,6 @@ impl Desktop {
         frame.children(renamed).child(lines).children(cut)
     }
 
-    /// Moves by line in the diff that has the focus, and opens the note on the line it is on.
     fn gutter_key(&mut self, ev: &KeyDownEvent, window: &mut Window, cx: &mut Context<Self>) {
         let Some((key, t)) = self.picked_task() else { return };
         let reader = &self.bot_screens.tasks.reader;
@@ -426,7 +415,6 @@ impl Desktop {
         }
     }
 
-    /// Where notes can go on `file`, and the lines that hold one; none on what can't be sent back from here.
     fn noted(&self, t: &WorkCache, key: &TaskKey, file: &PatchKey) -> Option<Rc<Notes>> {
         t.page.as_ref().filter(|p| p.offers("sendback") && t.round == 0 && !file.uncommitted)?;
         let head = t.changes.as_ref()?.branches.iter().find(|b| b.id == file.branch)?.head.clone();
@@ -451,7 +439,6 @@ struct Notes {
 }
 
 impl Notes {
-    /// The note a press on `l` writes: on the old line where it was deleted, else on the new one.
     fn on(&self, l: &Line) -> Option<WorkNote> {
         let (side, line) = match l.kind {
             Kind::Hunk => return None,
@@ -551,7 +538,6 @@ fn outcomes<'a>(runs: impl Iterator<Item = &'a str>) -> String {
     said.map(|(n, s)| format!("{n} {s}")).collect::<Vec<_>>().join(" · ")
 }
 
-/// The pull request's checks; only the failed ones are counted where there is little room.
 fn pr_checks<'a>(runs: impl Iterator<Item = &'a str>, brief: bool) -> String {
     if !brief {
         return format!("PR checks · {}", outcomes(runs));
@@ -562,7 +548,6 @@ fn pr_checks<'a>(runs: impl Iterator<Item = &'a str>, brief: bool) -> String {
     }
 }
 
-/// A branch's own line under its files: where the uncommitted ones start.
 pub(super) fn uncommitted() -> Div {
     div().pt(px(6.)).pb(px(6.)).child(chip("Uncommitted"))
 }

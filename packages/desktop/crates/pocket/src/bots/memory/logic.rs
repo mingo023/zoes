@@ -68,14 +68,12 @@ pub(crate) fn actions(state: &str) -> &'static [Action] {
     }
 }
 
-/// A row of the Memory list, by the id of what it shows.
 #[derive(Clone, Debug, PartialEq)]
 pub(crate) enum Row {
     Head(Group, usize),
     Lesson(String),
     Fact(String),
     Entry(String),
-    /// What Undo in the history works on.
     Note,
 }
 
@@ -87,7 +85,6 @@ pub(crate) enum Group {
     Archived,
 }
 
-/// The list's rows: what the bot suggests and its facts by state, Archived only while open, or its history.
 pub(crate) fn rows(memory: &Memory, lessons: &[Lesson], history: bool, archived: bool) -> Vec<Row> {
     if history {
         let note = (!memory.history.is_empty()).then_some(Row::Note);

@@ -12,7 +12,6 @@ use std::time::Duration;
 const ARRIVES: Duration = Duration::from_millis(220);
 
 impl Desktop {
-    /// Remembers what waits after this task once its owner answered it, so the page goes on from there.
     pub(super) fn note_answers(&mut self) {
         let Some((key, t)) = self.picked_task() else { return };
         let key = key.clone();

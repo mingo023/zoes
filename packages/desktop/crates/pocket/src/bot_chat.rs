@@ -62,7 +62,6 @@ struct Draft {
     after: Option<String>,
 }
 
-/// A message on its way: the bot it is for, its row until its echo comes, and the files that go with it.
 struct Asked {
     bot: String,
     row: String,
@@ -107,7 +106,6 @@ pub(crate) struct BotChat {
     queued: Vec<agents::queue::Entry>,
     entries: Rc<Vec<Entry>>,
     sent: Vec<Entry>,
-    /// The messages not known to have come through, by request id.
     asked: HashMap<String, Asked>,
     after: Option<String>,
     next_send: usize,
@@ -125,8 +123,6 @@ pub(crate) struct BotChat {
     down: Option<crate::glide::Glide>,
     /// A message to jump to once the rows that hold it are made.
     jump: Option<String>,
-    /// A message of the Library to jump to once the older chat that holds it is loaded.
-    /// The bot whose chat must show an item, and that item: its home chat and id.
     pub(crate) locate: Option<(String, (String, String))>,
     /// pocketd refused the page `locate` waits on.
     pub(crate) unpaged: bool,
@@ -158,7 +154,6 @@ pub(crate) struct BotChat {
     /// The entries that are a task's card, by id, and the task.
     tasks: HashMap<String, String>,
     arrivals: task_card::Arrivals,
-    /// The field each open question takes a typed answer in, by request id.
     typed: HashMap<String, (Entity<InputState>, Subscription)>,
     _subs: Vec<Subscription>,
 }
@@ -507,7 +502,6 @@ impl Desktop {
         }
     }
 
-    /// The chat of `bot` under its header: its rows in the centred column, then the composer.
     pub(crate) fn bot_chat_view(&mut self, bot: &BotInfo, window: &mut Window, cx: &mut Context<Self>) -> Div {
         let agent = self.live_chat(bot);
         self.ask_bot_history();
@@ -668,7 +662,6 @@ impl Desktop {
         self.bot_screens.chat.asked.insert(request, Asked { bot: bot.into(), row, files });
     }
 
-    /// A message pocketd or the agent took, or refused with `error`: that one goes back to the composer.
     pub(crate) fn bot_prompt_settled(&mut self, request: &str, error: Option<&str>, window: &mut Window, cx: &mut Context<Self>) {
         let Some(asked) = self.bot_screens.chat.asked.remove(request) else { return };
         if let Some(why) = error {

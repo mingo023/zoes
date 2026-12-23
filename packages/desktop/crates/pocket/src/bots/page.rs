@@ -59,13 +59,11 @@ pub(super) fn delete_key(bot: &str) -> String {
 }
 
 impl Desktop {
-    /// The bot's page, drawn as a view of its own.
     pub(super) fn bot_home(&self) -> Div {
         let paper = region::cached(&self.bot_screens.manage.paper, StyleRefinement::default().w_full().flex_1().min_h_0());
         div().flex_1().min_w_0().min_h_0().flex().flex_col().child(paper)
     }
 
-    /// How wide the bot's page is, in a surface as wide as last laid out.
     pub(crate) fn home_width(&self) -> f32 {
         let page = self.bot_screens.tasks.width.get();
         if self.bots_narrow() { page - 16. } else { page - super::tasks::logic::list_width(page) - 8. }
@@ -91,7 +89,6 @@ impl Desktop {
         div().id(home).size_full().flex().flex_col().child(head).child(body).into_any_element()
     }
 
-    /// Who the page is about and how they stand, and its three pages.
     fn home_head(&self, bot: &BotInfo, cx: &mut Context<Self>) -> Div {
         let narrow = self.bots_narrow();
         let two = self.home_width() < 520.;
@@ -159,7 +156,6 @@ impl Desktop {
         head.child(bar.child(div().flex_1()).child(div().flex_none().child(switch)))
     }
 
-    /// The chat, or the worker's thread or its changes opened from it.
     fn home_chat(&mut self, bot: &BotInfo, window: &mut Window, cx: &mut Context<Self>) -> Div {
         if self.bot_screens.threads.review.is_some() {
             return self.review_panel(bot, cx);
@@ -170,7 +166,6 @@ impl Desktop {
         }
     }
 
-    /// Goes back to `bot`'s page as it was left, `tab` of it.
     pub(super) fn return_to_bot(&mut self, bot: &str, tab: Tab, window: &mut Window, cx: &mut Context<Self>) {
         self.close_menus(cx);
         self.bot_screens.selected = Some(bot.to_string());
@@ -335,7 +330,6 @@ impl Desktop {
         window.focus(&self.bot_screens.sheet_focus.notice, cx);
     }
 
-    /// Goes back to the roster when the bot shown is no longer one.
     pub(super) fn leave_deleted_bot(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         let bots = &self.agents.bots;
         let left = self.bot_screens.selected.as_ref().is_some_and(|id| bots.bot(id).is_none());
@@ -400,7 +394,6 @@ impl Desktop {
         div().absolute().inset_0().child(div().id("bot-delete-sheet").size_full().flex().items_center().justify_center().child(dialog))
     }
 
-    /// Why nothing that needs `host` can be done.
     pub(crate) fn offline_line(&self, host: &str) -> Div {
         super::writes::offline(&self.task_machine(host))
     }

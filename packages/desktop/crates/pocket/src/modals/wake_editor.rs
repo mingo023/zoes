@@ -51,7 +51,6 @@ pub(crate) struct WakeEditor {
     form: Form,
     bot: BotInfo,
     editing: Option<Automation>,
-    /// The automations there were as the sheet opened.
     before: Vec<String>,
     /// The bots a hand-off rule may be for, as (id, name).
     senders: Vec<(String, String)>,
@@ -60,7 +59,6 @@ pub(crate) struct WakeEditor {
     open: Option<Drop>,
     writes: Writes,
     keys: MenuKeys,
-    /// The first control of the ticket wake, which has no field to type in.
     first: FocusHandle,
     _subs: Vec<Subscription>,
 }
@@ -196,7 +194,6 @@ impl WakeEditor {
         cx.notify();
     }
 
-    /// What a schedule and a webhook both have: a name, what the bot does and where it runs.
     fn job_body(&self, cx: &mut Context<Self>) -> Div {
         let picked = self.projects.iter().find(|(folder, _)| *folder == self.form.folder);
         let project = self.pick_field(

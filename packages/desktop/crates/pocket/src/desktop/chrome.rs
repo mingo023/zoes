@@ -91,7 +91,6 @@ pub enum Overlay {
     BotWelcome,
     NewThread,
     WorkerLog(String),
-    /// The sheet of the Tasks page: a new task, or what a decision on one asks first.
     BotTask,
     WakeEditor,
     Boat,

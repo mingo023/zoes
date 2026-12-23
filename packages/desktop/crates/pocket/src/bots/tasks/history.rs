@@ -16,7 +16,6 @@ use theme::*;
 use ui::{Mood, StatusMark, Variant};
 use workspace::{Panel, Place};
 
-/// A run's state in words, and the dot beside it.
 fn run_state(state: &str) -> (&str, StatusMark) {
     match state {
         "starting" => ("Starting", StatusMark::Ring(WORKING)),
@@ -29,7 +28,6 @@ fn run_state(state: &str) -> (&str, StatusMark) {
     }
 }
 
-/// What an event says happened, before its own words.
 fn happened(e: &WorkEvent) -> String {
     let what = match e.kind.as_str() {
         "opened" => "Opened task",
@@ -59,7 +57,6 @@ fn happened(e: &WorkEvent) -> String {
     what.into()
 }
 
-/// The rest of an event, for the row that opens; none when its line said it all.
 fn rest(e: &WorkEvent) -> Option<&str> {
     let said = happened(e);
     let more = !e.text.is_empty() && e.kind != "step" && !said.ends_with(&e.text) && e.text != said && !(e.kind == "command" && !e.text.contains('\n'));
@@ -278,7 +275,6 @@ impl Desktop {
             .children(buttons)
     }
 
-    /// Keeps a suggested memory, in the words `m` has.
     pub(super) fn remember(&mut self, m: WorkMemory, cx: &mut Context<Self>) {
         let Some((key, t)) = self.picked_task() else { return };
         let as_is = t.page.iter().flat_map(|p| &p.memory).any(|p| *p == m);
@@ -293,7 +289,6 @@ impl Desktop {
         );
     }
 
-    /// Opens a run's worktree where the owner asked.
     fn open_run_tree(&mut self, tree: &str, how: TreePlace, window: &mut Window, cx: &mut Context<Self>) {
         self.bot_screens.tasks.menu = None;
         self.show_tree(tree, cx);

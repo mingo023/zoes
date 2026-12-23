@@ -113,13 +113,11 @@ pub(crate) enum Loaded {
     Failed,
 }
 
-/// How a surface's preview moves.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub(crate) enum Motion {
     Plain,
     /// As `Plain`, and a close that cuts the opening short starts from what it had come to.
     Reversible,
-    /// Every change is there at once.
     Still,
 }
 
@@ -127,7 +125,6 @@ fn progress(now: Instant, since: Instant, over: Duration) -> f32 {
     (now.saturating_duration_since(since).as_secs_f32() / over.as_secs_f32()).min(1.)
 }
 
-/// Where the image and the veil behind it are on their way.
 struct Flight {
     motion: Motion,
     /// Where the image moves from, and since when: out of its thumbnail, into a zoom, back on close.
@@ -136,7 +133,6 @@ struct Flight {
     shown: Option<Rect>,
     opened: Instant,
     closing: Option<Instant>,
-    /// How dark the veil was drawn last, and when the close began.
     veil: f32,
     closed_at: f32,
 }
@@ -163,13 +159,11 @@ impl Flight {
         if self.closing.is_some() { CLOSE } else { MOVE }
     }
 
-    /// Whether another frame is due after the one at `now`.
     fn settling(&self, now: Instant) -> bool {
         self.motion != Motion::Still
             && (self.moving.is_some_and(|(_, since)| progress(now, since, self.length()) < 1.) || progress(now, self.closing.unwrap_or(self.opened), FADE) < 1.)
     }
 
-    /// The image's place on its way to `target`, and the veil's opacity, as drawn at `now`.
     fn draw(&mut self, target: Option<Rect>, now: Instant) -> (Option<Rect>, f32) {
         if self.motion == Motion::Still {
             (self.shown, self.veil) = (target, 1.);
@@ -212,7 +206,6 @@ pub(crate) struct Lightbox {
 }
 
 impl Lightbox {
-    /// Whether it holds the picture whose thumbnail this is, which then hides under it.
     pub(crate) fn shows(&self, group: &SharedString, at: usize) -> bool {
         self.group == *group && self.at == at
     }

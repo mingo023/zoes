@@ -278,7 +278,7 @@ impl Outbox {
         self.bot_verb("bot.ticket.hand", json!({"botId": bot_id, "ticketId": ticket_id}))
     }
 
-    /// A page of the list `filter` leaves, after `cursor`; pocketd tells this client of every task's changes from now.
+    /// pocketd tells this client of every task's changes from now.
     pub fn work_list(&self, filter: &WorkFilter, cursor: Option<&str>) -> String {
         let mut m = json!(filter);
         m["limit"] = json!(work::ROWS);
@@ -288,14 +288,13 @@ impl Outbox {
         self.bot_verb("bottask.list", m)
     }
 
-    /// Just the rows of `keys` that `filter` leaves.
     pub fn work_rows(&self, filter: &WorkFilter, keys: &[TaskKey]) -> String {
         let mut m = json!(filter);
         m["taskIds"] = json!(keys.iter().map(|k| &k.task).collect::<Vec<_>>());
         self.bot_verb("bottask.list", m)
     }
 
-    /// Just `bot_id`'s counts. Naming closed is what takes in the tasks that ended quietly.
+    /// Naming closed is what takes in the tasks that ended quietly.
     pub fn work_count(&self, bot_id: &str) -> String {
         self.bot_verb("bottask.list", json!({"botIds": [bot_id], "states": ["closed"], "countOnly": true}))
     }
@@ -309,7 +308,6 @@ impl Outbox {
         self.bot_verb(kind, m)
     }
 
-    /// The task's page, with round `round`'s hand-in; 0 is the current one.
     pub fn work_get(&self, key: &TaskKey, round: u32) -> String {
         let m = if round == 0 { json!({}) } else { json!({"round": round}) };
         self.work_verb("bottask.get", key, m)
@@ -348,7 +346,6 @@ impl Outbox {
         self.work_verb("bottask.file", key, json!({"fileId": file_id}))
     }
 
-    /// What to check before merging a branch's pull request.
     pub fn work_pr(&self, key: &TaskKey, branch_id: &str) -> String {
         self.work_verb("bottask.pr", key, json!({"branchId": branch_id}))
     }
@@ -359,7 +356,7 @@ impl Outbox {
         self.bot_verb("bottask.create", m)
     }
 
-    /// Asks for `change`; sent again under the same `request_id`, pocketd answers as it did the first time.
+    /// Sent again under the same `request_id`, pocketd answers as it did the first time.
     pub fn work_change(&self, key: &TaskKey, request_id: &str, change: &Change) -> String {
         let seen = |revision: &str, runs: &str| {
             let mut m = serde_json::Map::new();

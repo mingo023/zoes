@@ -166,7 +166,6 @@ impl Desktop {
         }
     }
 
-    /// What failed and why, its evidence, and Ask bot, which makes it a task.
     fn suggested_row(&self, bot: &BotInfo, s: &Suggestion, cx: &mut Context<Self>) -> Stateful<Div> {
         let asked = self.agents.work.creating.as_ref().filter(|c| c.bot == bot.id && c.new.suggestion_id == s.id);
         let failed = asked.and_then(|c| c.failed.as_ref()).map(|f| f.message.clone());
@@ -226,7 +225,6 @@ impl Desktop {
         named(record(Group::Activity, "suggestion-", &s.id), row).children(writes.note(&key))
     }
 
-    /// Makes suggestion `s` a task of `bot`, which opens once pocketd made it. A bot without tasks is told in its chat.
     fn ask_suggested(&mut self, bot: &str, s: &Suggestion, window: &mut Window, cx: &mut Context<Self>) {
         let text = ask_text(s);
         if self.agents.bots.bot(bot).is_some_and(|b| self.has_tasks(b)) {

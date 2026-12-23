@@ -10,7 +10,6 @@ pub(crate) struct Draft {
     pub(crate) editing: Option<String>,
     /// The harness picked; none leaves pocketd's default.
     pub(crate) harness: Option<String>,
-    /// The starter picked, by its key.
     pub(crate) starter: Option<String>,
 }
 
@@ -39,13 +38,11 @@ pub(crate) fn request(draft: &Draft, name: &str, bots: &[BotInfo]) -> Result<New
 }
 
 impl Draft {
-    /// Picks starter `key`, or drops it when it was picked.
     pub(crate) fn toggle_starter(&mut self, key: &str) {
         self.starter = (self.starter.as_deref() != Some(key)).then(|| key.to_string());
     }
 }
 
-/// The mark on starter `key`'s card.
 pub(crate) fn glyph(key: &str) -> &'static str {
     match key {
         "bug-fixer" => "code",
@@ -57,7 +54,6 @@ pub(crate) fn glyph(key: &str) -> &'static str {
     }
 }
 
-/// Whether `name` is longer than a bot's name may be.
 pub(crate) fn too_long(name: &str) -> Option<String> {
     (name.trim().chars().count() > 24).then(|| "Use up to 24 characters.".into())
 }

@@ -191,7 +191,7 @@ impl Desktop {
         self.paint_theme(forced.unwrap_or_else(|| theme::dark(cx.window_appearance())), cx);
     }
 
-    /// Paints the theme chosen for when macOS is `system_dark`. Diff, commit and task rows hold the colours they were highlighted with.
+    /// Diff, commit and task rows hold the colours they were highlighted with.
     pub(crate) fn paint_theme(&mut self, system_dark: bool, cx: &mut Context<Self>) {
         theme::set_theme(&active(&self.store.appearance, &self.themes.custom, system_dark), cx);
         self.recolor_diff(cx);

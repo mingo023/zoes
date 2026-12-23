@@ -23,12 +23,10 @@ use std::time::Instant;
 use theme::*;
 use ui::Variant;
 
-/// A word at the end of a choice: how a computer is linked, or why an agent can't be picked.
 fn aside(text: &'static str) -> Div {
     div().flex_none().text_size(px(12.)).text_color(TEXT_2).child(text)
 }
 
-/// A thing listed under a part, in full, with Remove beside its first line.
 fn listed(id: SharedString, text: &str, mono: bool, remove: Stateful<Div>) -> Stateful<Div> {
     let (size, line) = if mono { (12., 17.) } else { (13., 19.) };
     let name = div().flex_1().min_w_0().my(px((26. - line) / 2.)).text_size(px(size)).line_height(px(line)).text_color(TEXT);
@@ -48,7 +46,6 @@ fn told_apart(path: &str, all: &[String]) -> String {
 }
 
 impl Desktop {
-    /// What a bot may be set to here: the computers and the agents on them.
     pub(crate) fn bot_choices(&self) -> Choices {
         let of = |list: &[agents::providers::ProviderInfo]| {
             agents::providers::IDS.into_iter().filter_map(|id| list.iter().find(|p| p.id == id).map(|p| Harness::of(id, p))).collect()
@@ -66,7 +63,7 @@ impl Desktop {
         Known::of(!bot.host.is_empty(), self.bot_reachable(bot), said, late)
     }
 
-    /// Asks the bot's linked computer which agents it has: nothing else does once it is set up.
+    /// Nothing else asks the linked computer for its agents once it is set up.
     pub(super) fn read_bot_agents(&mut self, bot: &BotInfo, cx: &mut Context<Self>) {
         let waits = (!bot.host.is_empty() && self.bot_reachable(bot)).then_some(bot.host.as_str());
         let asked = &mut self.bot_screens.manage.agents;
@@ -80,7 +77,6 @@ impl Desktop {
         asked.send(|host| self.outbox.host_providers_fresh(host));
     }
 
-    /// Why the agents on the bot's computer can't be listed.
     fn agents_missing(&self, bot: &BotInfo, retry: &'static str, cx: &mut Context<Self>) -> Option<Div> {
         match self.agents_known(bot) {
             Known::Listed => None,
@@ -104,7 +100,6 @@ impl Desktop {
         computers(channel::this_machine!(), hosts.list.iter().map(|h| (Computer { id: h.id.clone(), name: self.host_name(&h.id) }, hosts.links.get(&h.id))))
     }
 
-    /// What the bot may do without asking, as its agent there really runs it.
     pub(super) fn effective_access(&self, bot: &BotInfo) -> &'static str {
         match self.bot_choices().available(&bot.host).iter().find(|h| h.id == bot.harness()) {
             Some(h) if !h.installed => "Not installed",
@@ -123,7 +118,6 @@ impl Desktop {
         self.listed_model(agent, model).map_or(model, |m| m.value.as_str())
     }
 
-    /// Changes the model or the effort, of the chat under way too; each model keeps the effort last used with it.
     fn change_bot_run(&mut self, id: &str, change: Change, cx: &mut Context<Self>) {
         let Some(bot) = self.agents.bots.bot(id) else { return };
         let Some(mut patch) = patch(bot, change) else { return };
@@ -167,7 +161,6 @@ impl Desktop {
         cx.notify();
     }
 
-    /// Adds what was typed as a command, or as a folder, to the bot's list.
     pub(super) fn save_listed(&mut self, command: bool, cx: &mut Context<Self>) {
         let m = &self.bot_screens.manage;
         let Some(bot) = self.agents.bots.bot(&m.bot) else { return };
@@ -225,7 +218,6 @@ impl Desktop {
         div().relative().flex_none().child(trigger).children(list)
     }
 
-    /// A choice that changes the bot when picked.
     fn choice(&self, row: Stateful<Div>, bot: &BotInfo, change: Change, cx: &mut Context<Self>) -> Stateful<Div> {
         let bot = bot.id.clone();
         let pick = cx.listener(move |this, _: &ClickEvent, _, cx| this.change_access(&bot, change.clone(), cx));
@@ -456,7 +448,6 @@ impl Desktop {
             .child(div().px(px(10.)).pt(px(4.)).flex().child(div().relative().child(add).children(list)))
     }
 
-    /// The commands it runs without asking, or the folders its edits keep to: each with Remove, and a field for one more.
     fn listed_rows(&self, bot: &BotInfo, command: bool, cx: &mut Context<Self>) -> Div {
         let m = &self.bot_screens.manage;
         let (name, empty, add, list, input) = if command {

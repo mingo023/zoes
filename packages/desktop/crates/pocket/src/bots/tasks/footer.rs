@@ -20,19 +20,14 @@ use ui::Variant;
 
 const OPENS: Duration = Duration::from_millis(150);
 const COUNTS: Duration = Duration::from_millis(180);
-/// The room the scrollbar takes, so it never covers what a row ends with.
 const SCROLLBAR: f32 = 16.;
-/// The height of a staged note's row.
 const STAGED: f32 = 26.;
 
-/// What the editor at the foot writes.
 #[derive(Clone, Debug, PartialEq)]
 pub(super) enum Editing {
-    /// A note on that line of the diff.
     Note(WorkNote),
     Back,
     Comment,
-    /// A suggested memory, before it is kept.
     Memory(WorkMemory),
 }
 
@@ -41,17 +36,13 @@ pub(super) struct Foot {
     pub(super) editing: Option<Editing>,
     opened: Option<Instant>,
     openings: usize,
-    /// When a note was last added.
     counted: Option<Instant>,
     staged: UniformListScrollHandle,
-    /// The note the open editor gives a new line to, once the owner pressed one.
     moving: Option<WorkNote>,
-    /// The task as the comment being written answers it, and whether it changed since then without a word being sent.
     pinned: String,
     changed: bool,
 }
 
-/// What a change in means that a comment may no longer answer the task.
 fn pin(t: &WorkCache) -> String {
     t.page.as_ref().map(|p| format!("{} {}", p.row.round, p.row.state)).unwrap_or_default()
 }
@@ -93,7 +84,6 @@ fn usual(row: &WorkRow) -> &'static [&'static str] {
     }
 }
 
-/// What the draft holds for `editing`; a memory keeps no draft.
 fn drafted(d: &TaskDraft, editing: &Editing) -> Option<String> {
     match editing {
         Editing::Note(at) => Some(drafts::text(d, at)),
@@ -103,7 +93,6 @@ fn drafted(d: &TaskDraft, editing: &Editing) -> Option<String> {
     }
 }
 
-/// The names and links of the pull requests' checks that failed, as lines to send back.
 pub(super) fn failing(changes: Option<&WorkChanges>) -> String {
     let runs = changes.iter().flat_map(|c| &c.branches).filter_map(|b| b.pr.as_ref()).flat_map(|p| &p.runs);
     runs.filter(|r| r.outcome == "failed").map(|r| format!("{} {}", r.name, r.url).trim_end().to_string()).collect::<Vec<_>>().join("\n")
@@ -191,7 +180,6 @@ impl Desktop {
         let shut = self.bot_screens.tasks.footer.editing.take();
         if let Some(editing) = &shut {
             let t = &self.bot_screens.tasks;
-            // A note goes back to the line it is on.
             let on_line = matches!(editing, Editing::Note(_)) && t.reader.line.is_some();
             window.focus(if on_line { &t.reader.gutter } else { &self.root }, cx);
             self.settle_task_page(false, cx);
@@ -200,7 +188,6 @@ impl Desktop {
         shut.is_some()
     }
 
-    /// Shuts the editor if it is on task `key`.
     pub(super) fn shut_editor_of(&mut self, key: &TaskKey) {
         if self.bot_screens.tasks.picked.as_ref() == Some(key) {
             self.bot_screens.tasks.footer.editing = None;
@@ -221,7 +208,6 @@ impl Desktop {
         self.shut_editor(window, cx);
     }
 
-    /// Adds `note` to what goes back, on the code the page shows now.
     pub(super) fn stage_note(&mut self, note: &WorkNote, cx: &mut Context<Self>) {
         let now = self.picked_task().and_then(|(_, t)| self.as_it_stands(t, note)).unwrap_or_else(|| note.clone());
         let Some((round, revision)) = self.picked_task().map(|(_, t)| acts::at(t)).map(|a| (a.round, a.revision.to_string())) else { return };
@@ -229,7 +215,6 @@ impl Desktop {
         self.bot_screens.tasks.footer.counted = Some(Instant::now());
     }
 
-    /// The note's line on the code the page shows now.
     fn as_it_stands(&self, t: &WorkCache, at: &WorkNote) -> Option<WorkNote> {
         let branch = t.changes.as_ref()?.branches.iter().find(|b| b.id == at.branch_id)?;
         let patch = t.patches.iter().find(|(k, _)| k.branch == at.branch_id && k.path == at.path && !k.uncommitted).map(|(_, p)| p);
@@ -237,7 +222,7 @@ impl Desktop {
         Some(WorkNote { head: branch.head.clone(), snippet: line.map_or_else(|| at.snippet.clone(), |l| l.t.clone()), ..at.clone() })
     }
 
-    /// Whether the task is still what the comment was written for. The first send after it changed only says so.
+    /// The first send after it changed only says so.
     fn still_fits(&mut self, cx: &mut Context<Self>) -> bool {
         let Some(now) = self.picked_task().map(|(_, t)| pin(t)) else { return false };
         let foot = &mut self.bot_screens.tasks.footer;
@@ -259,7 +244,6 @@ impl Desktop {
         self.act_on_task(&key, change, Then::SentBack { round, text, notes }, cx);
     }
 
-    /// Opens what the task came to since the feedback was begun, which stays open for it.
     fn review_round(&mut self, cx: &mut Context<Self>) {
         self.show_round(0, cx);
         let Some((round, revision)) = self.picked_task().map(|(_, t)| acts::at(t)).map(|a| (a.round, a.revision.to_string())) else { return };
@@ -281,7 +265,6 @@ impl Desktop {
         self.act_on_task(&key, Change::Comment { text: text.clone() }, Then::Commented { text }, cx);
     }
 
-    /// Does what the footer's `action` button does.
     pub(super) fn task_action(&mut self, action: &str, window: &mut Window, cx: &mut Context<Self>) {
         let Some((key, t)) = self.picked_task() else { return };
         let Some(page) = &t.page else { return };
@@ -329,7 +312,6 @@ impl Desktop {
             .into_any_element()
     }
 
-    /// A line for each change pocketd refused, with Retry where sending it again makes sense.
     fn failed_changes(&self, key: &TaskKey, t: &WorkCache, cx: &mut Context<Self>) -> Vec<Stateful<Div>> {
         let cut = self.task_away(key);
         let failed = t.sending.iter().enumerate().filter(|(_, s)| s.failed.is_some() || cut);
@@ -369,7 +351,6 @@ impl Desktop {
             .collect()
     }
 
-    /// Why a decision was called off, until it is read or another is made.
     fn moved_line(&self, key: &TaskKey, cx: &mut Context<Self>) -> Option<Stateful<Div>> {
         let m = self.bot_screens.tasks.moved.as_ref().filter(|m| m.key == *key)?;
         let said = note(m.said.clone()).id(SharedString::from(m.id.clone())).track_focus(&self.bot_screens.tasks.notice);
@@ -382,7 +363,6 @@ impl Desktop {
         Some(row.child(said.flex_1().min_w_0().text_color(WAITING_TEXT)).child(shut))
     }
 
-    /// Whether Stop has no room beside the two decisions, and stands in More.
     pub(super) fn stop_in_more(&self, page: &WorkTask) -> bool {
         let decisions = ["sendback", "retry", "approve"].iter().filter(|a| page.offers(a)).count();
         self.paper_width() < 400. && page.offers("stop") && decisions > 1
@@ -489,7 +469,6 @@ impl Desktop {
                 let staged = drafts::is_added(draft, at);
                 let of = foot.moving.as_ref().unwrap_or(at);
                 let staged = staged || foot.moving.is_some();
-                // Its words wait for the owner to say which line they are about now.
                 let astray = foot.moving.is_none() && drafts::astray(draft, at, now);
                 let remove = staged.then(|| {
                     let at = of.clone();
@@ -599,7 +578,6 @@ impl Desktop {
             .into_any_element()
     }
 
-    /// The notes that go with the send back, at most `most` high; only the rows in view are built.
     fn staged_notes(&self, n: usize, most: f32, cx: &mut Context<Self>) -> Option<Div> {
         let handle = &self.bot_screens.tasks.footer.staged;
         let scrolls = n as f32 * STAGED > most;
@@ -618,7 +596,6 @@ impl Desktop {
         (n > 0).then(|| div().relative().h(px((n as f32 * STAGED).min(most))).child(list).vertical_scrollbar(handle))
     }
 
-    /// Puts the note editor on a line the owner pressed.
     pub(super) fn note_line(&mut self, at: WorkNote, window: &mut Window, cx: &mut Context<Self>) {
         let Some((key, t)) = self.picked_task() else { return };
         let (draft, now, foot) = (self.task_draft(key), acts::at(t), &self.bot_screens.tasks.footer);
@@ -640,7 +617,6 @@ impl Desktop {
         foot.input.update(cx, |s, cx| restore(s, text, window, cx));
     }
 
-    /// Moves the planned task on the page one place in its bot's queue.
     pub(super) fn move_task(&mut self, up: bool, cx: &mut Context<Self>) {
         let Some((key, t)) = self.picked_task() else { return };
         let Some(page) = &t.page else { return };
@@ -651,7 +627,6 @@ impl Desktop {
         }
     }
 
-    /// What was just done, over the footer for a moment.
     pub(super) fn task_receipt(&mut self) -> AnyElement {
         let Some(r) = &self.bot_screens.tasks.receipt else { return Empty.into_any_element() };
         let check = r.check.then(|| {
@@ -683,7 +658,6 @@ impl Desktop {
     }
 }
 
-/// A note that goes with the send back, its path at most `path` long; its place opens it again.
 fn staged(d: &DraftNote, i: usize, path: usize, t: &WorkCache, cx: &mut Context<Desktop>) -> Stateful<Div> {
     let n = &d.note;
     let (at, gone) = (n.clone(), n.clone());

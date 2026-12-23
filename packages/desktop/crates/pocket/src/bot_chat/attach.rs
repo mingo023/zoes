@@ -283,7 +283,6 @@ impl Desktop {
         .detach();
     }
 
-    /// A message that wasn't sent: its row goes, and its text and files come back to the composer, before what is there.
     pub(super) fn unsend(&mut self, bot: &str, pending: &str, files: Vec<DraftFile>, why: String, window: &mut Window, cx: &mut Context<Self>) {
         let chat = &mut self.bot_screens.chat;
         let draft = chat.drafts.get_mut(bot);

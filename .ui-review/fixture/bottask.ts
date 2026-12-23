@@ -1,5 +1,4 @@
-// The fake pocketd of bot tasks (bot.tasks.v2): stateful tasks behind every bottask.* verb, bot.starters and the
-// bottask.changed push. fixture.ts documents the FIXTURE_BOT_TASKS env flags.
+// The FIXTURE_BOT_TASKS env flags are documented in fixture.ts.
 import { deflateSync } from "node:zlib";
 
 type Ws = { send(s: string): unknown };
@@ -10,7 +9,7 @@ export type BotTasksHost = {
   bots(): Json[];
   setBots(bots: Json[]): void;
   botLists(ws: Ws): void;
-  /** A session the desktop can open. `home` gives it a terminal too, as a bot's Home chat has. */
+  /** `home` gives it a terminal too, as a bot's Home chat has. */
   session(s: Json, home: boolean): void;
   timeline(agentId: string, items: Json[]): void;
   delegations(agentId: string, tasks: Json[]): void;
@@ -30,7 +29,6 @@ const REFUSE = env.FIXTURE_BOT_TASKS_REFUSE ?? "";
 const PUSH = (env.FIXTURE_BOT_TASKS_PUSH ?? "").split(",").filter(Boolean).map((x) => x.split(":"));
 let uploadRefused = false;
 
-/** Answers one bot.attachment.put, as FIXTURE_BOT_UPLOAD_MS and FIXTURE_BOT_UPLOAD_FAIL say. False when it refused it. */
 export const uploadReply = (ws: Ws, f: Json): boolean => {
   if (!f.last) return ws.send(JSON.stringify({ type: "ack", id: f.id })), true;
   if (f.name === env.FIXTURE_BOT_UPLOAD_FAIL && !uploadRefused) {
@@ -83,7 +81,6 @@ const CART_PNG = png(640, 360, [
 ]);
 
 const line = (k: string, t: string, o?: number, n?: number) => ({ k, ...(o && { o }), ...(n && { n }), t });
-// Unified rows of a hunk written with "+", "-" and " " prefixes.
 const hunk = (at: number, header: string, body: string[]) => {
   let o = at;
   let n = at;
@@ -302,7 +299,6 @@ export function botTasks(host: BotTasksHost) {
     branch(elsewhereTask, "fix/receipt-tax", "branch", [file("src/cart.ts", CART_DIFF)]);
     task("bot_mira", "bt_reopened", "Add a gift note to orders", "needs", "reopened", 400);
 
-    // Sent back, then the new round met trouble with its branch: round 2, only round 1 handed in.
     const blocked = (botId: string, taskId: string, title: string, reason: string, reasonText: string, minutes: number, name: string, text: string, notes: (main: Json) => Json[]) => {
       const t = task(botId, taskId, title, "needs", reason, minutes, { round: 2, reasonText, reasonBranch: name, decision: { kind: "sendback", round: 1, at: ago(minutes + 10) } });
       run(t, { name: title, round: 1, state: "done", branch: name, startedAt: ago(minutes + 40), endedAt: ago(minutes + 20), workedMs: 300_000, sessionOpen: false, treeOpen: false, tree: "" });
@@ -342,7 +338,6 @@ export function botTasks(host: BotTasksHost) {
     task("bot_pip", "bt_legacy", "Audit the old discount codes", "closed", "before", 1440, { reasonText: "Done" });
     task("bot_atlas", "bt_quiet", "Check package updates", "closed", "nothing", 2880, { origin: "schedule", originName: "Dependencies", reasonText: "All packages are current." });
     task("bot_mira", "bt_wontfix", "Support the old checkout", "closed", "owner", 3000, { decision: { kind: "close", round: 1, at: ago(3000) } });
-    // A goal from before tasks: its worker became a closed task and the goal stayed open.
     task("bot_mira", "bt_before", "Time the checkout build", "closed", "before", 4500, { reasonText: "Done" });
     task("bot_atlas", "bt_replaced", "Back up the media folder", "closed", "replaced", 4000, { origin: "schedule", originName: "Nightly backup", reasonText: "A newer run took its place." });
 
@@ -477,7 +472,6 @@ export function botTasks(host: BotTasksHost) {
       diff: { type: "git.diff", id, tree: `${store.path}.worktrees/${t.taskId}`, path: f.path, ...(found?.oldPath && { oldPath: found.oldPath }), language, added: lines.filter((l: Json) => l.k === "a").length, removed: lines.filter((l: Json) => l.k === "d").length, ...(found?.binary && { binary: true }), lines },
     };
   };
-  // Newest first; the cursor is the id of the oldest entry the page before held.
   const page = (all: Json[], f: Json) => {
     const newest = [...all].sort((a, b) => b.at - a.at);
     const from = f.cursor ? newest.findIndex((e) => e.id === f.cursor) + 1 : 0;
@@ -508,7 +502,6 @@ export function botTasks(host: BotTasksHost) {
     for (const ws of watchers) ws.send(frame);
     attention();
   };
-  // R25: a bot says in bot.list whether one of its tasks waits on the owner.
   const attention = () => {
     let changed = false;
     const bots = host.bots().map((b) => {
@@ -521,7 +514,6 @@ export function botTasks(host: BotTasksHost) {
     host.setBots(bots);
     for (const ws of watchers) host.botLists(ws);
   };
-  // FIXTURE_BOT_TASKS_PUSH: what another actor does to a task while it is open.
   const elsewhere = (t: Json, what: string) => {
     if (!tasks.has(t.taskId)) return;
     if (what === "handin") {
@@ -576,7 +568,6 @@ export function botTasks(host: BotTasksHost) {
     event(t, "step", "Reading the code", { ...by("worker", r.name), runId: r.id });
     if (HANDIN) setTimeout(() => submit(t), HANDIN);
   };
-  // R3: one bot's queue starts its next task when fewer than tasksAtOnce are working.
   const pump = (botId: string) => {
     const bot = botOf(botId);
     if (!bot || bot.paused) return;
@@ -616,7 +607,6 @@ export function botTasks(host: BotTasksHost) {
     if (t.copy) return refuse("unavailable", "Studio is offline.");
     if (REFUSE === "conflict") return refuse("conflict", "This task’s state doesn’t allow that now.");
     if (REFUSE === "unavailable") return refuse("unavailable", `${botName(t.botId)}’s computer is offline.`);
-    // Each task's first change finds that the bot handed in again meanwhile.
     if (REFUSE === "stale" && !staled.has(t.taskId)) {
       staled.add(t.taskId);
       const b = t.branches[0];
@@ -742,7 +732,6 @@ export function botTasks(host: BotTasksHost) {
     seed();
     if (MODE === "linked") for (const t of tasks.values()) if (t.botId === "bot_mira") Object.assign(t, { host: "devbox", copy: false });
     if (MODE === "calm") for (const t of [...tasks.values()]) if (t.state === "needs" || t.state === "review") tasks.delete(t.taskId);
-    // R24: each bot's Home chat holds one card per task it started, in every state, and one whose task was deleted.
     // A task that asks has a card per worker: pocketd keeps a delegation working while its worker asks.
     const carded = { bot_mira: ["bt_cart", "bt_handing", "bt_proposal", "bt_docs", "bt_wontfix", "bt_failed", "bt_before"], bot_pip: ["bt_guest", "bt_email"], bot_atlas: ["bt_ci", "bt_perm", "bt_build", "bt_quiet", "bt_deleted"] };
     for (const [botId, ids] of Object.entries(carded)) {
@@ -756,7 +745,6 @@ export function botTasks(host: BotTasksHost) {
           return { taskId: n ? `${id}-card-${n + 1}` : `${id}-card`, parentId: `${botId}-home`, childId: r?.sessionId ?? `${id}-gone`, title: n ? r!.name : title, agent: "claude", status, summary: t ? preview(t) : "", botTask: id, createdAt: ago(200 - i), ...question, ...(id === "bt_before" && { goal: { id: "goal_before", text: "Time the checkout build", owner: "bot_mira", state: "open", retries: 0, attempts: 0, criteria: [{ text: "The slow step is named", status: "unchecked" }] } }) };
         });
       });
-      // A hand-off with a goal and no task, as pocketd kept them before tasks.
       if (botId === "bot_mira")
         cards.push({ taskId: "mira-handoff-card", parentId: "bot_mira-home", childId: "bot_atlas-home", title: "Find why the build got slow", agent: "claude", status: "working", summary: "", createdAt: ago(3 * 24 * 60), goal: { id: "goal_old", text: "Find why the build got slow", owner: "bot_atlas", state: "open", retries: 0, attempts: 0, criteria: [{ text: "The slow step is named", status: "unchecked" }] } } as unknown as (typeof cards)[number]);
       host.delegations(`${botId}-home`, cards);
@@ -783,7 +771,6 @@ export function botTasks(host: BotTasksHost) {
   setup();
 
   return {
-    /** Open questions and permissions reach a client on hello, as pocketd sends them. */
     hello(ws: Ws) {
       for (const t of tasks.values()) for (const a of t.asks) ws.send(JSON.stringify({ type: "permission.request", request: a.request }));
     },
@@ -802,7 +789,6 @@ export function botTasks(host: BotTasksHost) {
       }
       push(t, ["list", "get", "activity"]);
     },
-    /** A pause, a resume or a new limit from bot.update. */
     botsChanged() {
       for (const t of tasks.values()) {
         if (t.state === "working") push(t, ["list", "get"]);
@@ -830,7 +816,6 @@ export function botTasks(host: BotTasksHost) {
       const error = (code: string, message: string) => (send({ type: "error", code, message }), true);
       if (FAIL.includes(verb) || (!read && FAIL.includes("change"))) return error("internal", `Couldn’t ${verb === "list" ? "load tasks" : read ? "load this" : "save that"}: the database is busy.`);
       if (verb === "starters") return setTimeout(() => send({ type: "bot.starters", starters }), STARTERS_MS), true;
-      // FIXTURE_BOT_TASKS_REFUSE_CARD=1: the first read of single rows, which a chat card makes, is refused.
       if (verb === "list" && env.FIXTURE_BOT_TASKS_REFUSE_CARD && f.taskIds?.length && !cardRefused) {
         cardRefused = true;
         return error("unavailable", "Couldn’t load this task.");
@@ -843,7 +828,6 @@ export function botTasks(host: BotTasksHost) {
       if (read) {
         const t = tasks.get(f.taskId);
         if (!t || t.botId !== f.botId || !listed(t)) return error("not_found", "This task was deleted.");
-        // FIXTURE_BOT_TASKS_GONE: another client deletes the task a moment after it is first opened.
         if (t.taskId === GONE && verb === "get") setTimeout(() => (goneAt.add(t.taskId), push(t, ["list", "get"])), 1_500);
         if (verb === "get") {
           for (const p of PUSH.filter((p) => p[1] === t.taskId)) {

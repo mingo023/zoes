@@ -38,7 +38,7 @@ pub(crate) struct Form {
     pub(crate) name: String,
     /// Empty is the bot's usual job.
     pub(crate) prompt: String,
-    /// The project it runs in, by its folder; empty until picked.
+    /// The project's folder; empty until picked.
     pub(crate) folder: String,
     pub(crate) quiet: Vec<String>,
     /// A schedule's IANA time zone; empty is this Mac's.
@@ -124,7 +124,6 @@ impl Form {
         }
     }
 
-    /// The schedule to save: the days in the week's order at `time`, or the interval.
     pub(crate) fn schedule(&self, time: &str) -> Schedule {
         if let Some(every_min) = self.every {
             return Schedule::Interval { every_min };

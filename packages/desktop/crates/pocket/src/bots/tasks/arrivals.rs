@@ -19,7 +19,6 @@ pub(super) struct Arrivals {
     seen: Option<Seen>,
     ask: Option<(String, Instant)>,
     handin: Option<Instant>,
-    /// When the live step last changed, and how often it did.
     step: Option<Instant>,
     pub steps: usize,
     /// When a branch failure last came, and how many did before it.

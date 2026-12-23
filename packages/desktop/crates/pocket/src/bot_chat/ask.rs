@@ -80,7 +80,6 @@ impl Desktop {
         self.permission_form(bot, request, cmd, cx)
     }
 
-    /// The command an open ask would run and the answers to it.
     pub(crate) fn permission_form(&mut self, bot: &BotInfo, request: &str, cmd: &str, cx: &mut Context<Self>) -> Div {
         let form = div().relative().flex().flex_col().gap(px(10.));
         if let Some(said) = self.answer_on_its_way(request) {

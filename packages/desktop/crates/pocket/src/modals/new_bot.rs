@@ -23,9 +23,7 @@ const LOOK_WIDTH: f32 = 440.;
 const GAP: f32 = 14.;
 /// The ×'s width, kept free on the other side of a centred title.
 const CLOSE: f32 = 28.;
-/// Below this window width the accessories wrap freely and the colours take two rows.
 const NARROW_PICKER: f32 = 432.;
-/// In a window this narrow or this low only the starters scroll, and the look picker takes their place.
 const COMPACT: (f32, f32) = (500., 740.);
 /// Below this window width a starter's schedule takes two lines and Name has no room for its placeholder.
 const TINY: f32 = 360.;
@@ -33,18 +31,16 @@ const NAME_YOUR_BOT: &str = "Name your bot";
 /// What the starters take in two columns, held while they load so the sheet stays put.
 const ROLES: f32 = 262.;
 
-/// Where the sheet's `bot.create` stands. One asked for and not yet sent already holds off a second.
+/// One asked for and not yet sent already holds off a second.
 #[derive(Default, PartialEq)]
 enum Sending {
     #[default]
     Idle,
     Asked,
     Sent(String),
-    /// The connection dropped before the answer.
     Unsure(String),
 }
 
-/// Where reading the starters stands; a pocketd from before them offers none.
 #[derive(Clone, Copy, Debug, PartialEq)]
 enum Came {
     Unoffered,
@@ -85,22 +81,18 @@ pub(crate) struct NewBotForm {
     /// The automation the sheet turns into a bot; none makes a new one.
     from: Option<FromAutomation>,
     bots: Vec<BotInfo>,
-    /// What pocketd offers to start a bot from.
     starters: Vec<WorkStarter>,
     came: Came,
     starters_scroll: ScrollHandle,
     picker_scroll: ScrollHandle,
     tiny: bool,
-    /// The look's picker shows.
     picking: bool,
-    /// Name takes the focus at the next render.
     to_name: bool,
     acc: Roving,
     body: Roving,
     writes: Writes,
     sending: Sending,
     error: Option<String>,
-    /// pocketd refused the last create.
     failed: bool,
     _subs: Vec<Subscription>,
 }
@@ -144,12 +136,10 @@ impl NewBotForm {
         self.name.read(cx).value().to_string()
     }
 
-    /// Whether Edit look is open in a new bot's sheet.
     pub(crate) fn picking(&self) -> bool {
         self.picking
     }
 
-    /// Shuts Edit look, back to Name.
     pub(crate) fn stop_picking(&mut self, cx: &mut Context<Self>) {
         if std::mem::take(&mut self.picking) {
             self.to_name = true;
@@ -157,7 +147,6 @@ impl NewBotForm {
         }
     }
 
-    /// The connection dropped, and with it the answer to a create.
     pub(crate) fn cut_off(&mut self, cx: &mut Context<Self>) {
         if let Sending::Sent(id) = &self.sending {
             self.sending = Sending::Unsure(id.clone());
@@ -319,7 +308,6 @@ impl NewBotForm {
         div().flex_none().p(px(12.)).rounded(px(12.)).bg(FILL_1).child(self.accessories(narrow, cx)).child(self.colours(narrow, cx))
     }
 
-    /// The jobs to start from, in two columns, one under the other while `narrow`.
     fn roles(&self, narrow: bool, cx: &mut Context<Self>) -> Div {
         let picked = self.starters.iter().find(|s| Some(&s.key) == self.draft.starter.as_ref());
         let card = |row: usize, s: &WorkStarter, cx: &mut Context<Self>| {
@@ -413,7 +401,6 @@ impl NewBotForm {
         }
     }
 
-    /// A new bot's job, then its name beside its look, which opens the picker.
     fn new_body(&self, window: &Window, cx: &mut Context<Self>) -> Div {
         let size = window.viewport_size();
         let (narrow, compact) = (size.width.as_f32() < COMPACT.0, size.width.as_f32() <= COMPACT.0 || size.height.as_f32() <= COMPACT.1);
@@ -443,7 +430,7 @@ impl NewBotForm {
         }
     }
 
-    /// A bot's look and name alone. The scroller starts right under the title, or it would cut the antenna's glow.
+    /// The scroller starts right under the title, or it would cut the antenna's glow.
     fn look_body(&self, window: &Window, cx: &mut Context<Self>) -> Div {
         let preview = ui::mascot::preview("new-bot-preview", self.draft.look, 100., self.mood(), cx.reduce_motion());
         let note = self.from.as_ref().map(|f| {
@@ -644,7 +631,6 @@ impl Desktop {
         true
     }
 
-    /// A create came to an end: with `error` when the bot wasn't made, `here` when the sheet still shows it.
     fn create_answered(&mut self, submitted: Submitted, here: bool, error: Option<String>, window: &mut Window, cx: &mut Context<Self>) {
         let made = error.is_none();
         let said = error.map(|why| format!("Couldn’t create {}. {why}", submitted.name));

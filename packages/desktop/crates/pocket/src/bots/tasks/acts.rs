@@ -9,13 +9,10 @@ use agents::bots::work::{Change, Part, Refused, STALE, Sending, TaskKey, WorkCac
 use gpui_kit::*;
 use std::time::{Duration, Instant};
 
-/// How long a receipt stays.
 const RECEIPT: Duration = Duration::from_millis(1400);
 pub(super) const CHECK_STAYS: &str = "This task changed. Check what will stay before closing.";
-/// What a change whose answer was lost and that pocketd turns out not to have made is refused with.
 const UNMADE: &str = "unmade";
 
-/// The task as it stood when the owner decided on it.
 #[derive(Clone, Default, Debug, PartialEq)]
 pub(super) struct Seen {
     round: u32,
@@ -35,7 +32,6 @@ impl Seen {
         }
     }
 
-    /// What is different in the task as read again; empty until it was.
     fn changed(&self, t: &WorkCache) -> String {
         let now = Seen::of(t);
         if now.state != self.state {
@@ -66,7 +62,6 @@ impl Seen {
     }
 }
 
-/// What the owner decides on, as it stood when they were asked.
 #[derive(Clone)]
 pub(super) struct Held {
     pub key: TaskKey,
@@ -80,7 +75,7 @@ impl Held {
         Self { key: key.clone(), revision: revision(t), runs_revision: t.page.as_ref().map(|p| p.runs_revision.clone()).unwrap_or_default(), seen: Seen::of(t) }
     }
 
-    /// How the task moved on so that `action` no longer fits it. Its computer going away is no such move.
+    /// Its computer going away is no such move.
     pub(super) fn moved(&self, action: &str, t: &WorkCache) -> Option<String> {
         let page = t.page.as_ref()?;
         let stays = action == "close" && !page.copy && page.runs_revision != self.runs_revision;
@@ -88,7 +83,6 @@ impl Held {
     }
 }
 
-/// What the page says over its foot once a decision was called off because the task moved on.
 pub(super) struct Moved {
     pub key: TaskKey,
     pub id: String,
@@ -103,27 +97,12 @@ pub(super) fn revision(t: &WorkCache) -> String {
     t.page.as_ref().map(|p| p.revision.clone()).unwrap_or_default()
 }
 
-/// What to do once pocketd took a change.
 pub(super) enum Then {
     Nothing,
-    /// Goes on to the first of `after` that still waits.
-    Approved {
-        said: String,
-        after: Vec<TaskKey>,
-    },
-    /// Goes to the row beside it.
-    Deleted {
-        next: Option<TaskKey>,
-    },
-    /// What was sent goes from the draft; what was written since stays.
-    SentBack {
-        round: u32,
-        text: String,
-        notes: Vec<WorkNote>,
-    },
-    Commented {
-        text: String,
-    },
+    Approved { said: String, after: Vec<TaskKey> },
+    Deleted { next: Option<TaskKey> },
+    SentBack { round: u32, text: String, notes: Vec<WorkNote> },
+    Commented { text: String },
     Retried,
 }
 
@@ -132,13 +111,10 @@ pub(super) struct Sent {
     request: String,
     seen: Seen,
     then: Then,
-    /// The page as it was looked at when this was sent.
     visit: usize,
-    /// The page was told that pocketd refused it.
     told: bool,
 }
 
-/// An answer on its way: the task goes on to the next once it no longer asks.
 pub(super) struct Answered {
     pub key: TaskKey,
     pub request: String,
@@ -146,17 +122,14 @@ pub(super) struct Answered {
     pub after: Vec<TaskKey>,
 }
 
-/// A line that stands over the footer for a moment.
 pub(super) struct Receipt {
     /// What it is of: a request's id, or what happened.
     pub of: String,
     pub text: String,
-    /// Whether a check pops beside it.
     pub check: bool,
     pub n: usize,
 }
 
-/// A change as its button says it while it is on its way, and as the line for a failed one names it.
 pub(super) fn named(change: &Change) -> (&'static str, &'static str) {
     match change {
         Change::Start => ("Starting…", "start this task"),
@@ -174,7 +147,6 @@ pub(super) fn named(change: &Change) -> (&'static str, &'static str) {
     }
 }
 
-/// What the footer says of `change` on its way when none of its buttons does.
 pub(super) fn unsaid(change: &Change, stop_in_more: bool) -> Option<&'static str> {
     let apart = match change {
         Change::Move { .. } | Change::Close { .. } | Change::Delete | Change::Review { .. } => true,
@@ -184,7 +156,6 @@ pub(super) fn unsaid(change: &Change, stop_in_more: bool) -> Option<&'static str
     apart.then(|| named(change).0)
 }
 
-/// What a change is called in the ids its state is found by.
 pub(super) fn slug(change: &Change) -> &'static str {
     match change {
         Change::Start => "start",
@@ -207,12 +178,12 @@ pub(super) fn lost(s: &Sending) -> bool {
     s.failed.as_ref().is_some_and(|f| f.code.is_empty())
 }
 
-/// The change on its way, or lost on it, that no other may cross; a comment crosses none.
+/// A comment crosses none.
 pub(super) fn pending(t: &WorkCache) -> Option<&Change> {
     t.sending.iter().find(|s| (s.failed.is_none() || lost(s)) && !matches!(s.change, Change::Comment { .. })).map(|s| &s.change)
 }
 
-/// Whether the task as read again shows `s` was made; none where nothing in it tells.
+/// None where nothing in the task tells.
 fn made(s: &Sending, seen: &Seen, t: &WorkCache) -> Option<bool> {
     let page = t.page.as_ref()?;
     let state = page.row.state.as_str();
@@ -248,7 +219,6 @@ pub(super) fn refusal(s: &Sending, seen: Option<&Seen>, t: &WorkCache) -> String
 }
 
 impl Desktop {
-    /// Sends `change` for task `key`, and does `then` once pocketd took it.
     pub(super) fn act_on_task(&mut self, key: &TaskKey, change: Change, then: Then, cx: &mut Context<Self>) {
         let seen = self.agents.work.tasks.get(key).map(Seen::of).unwrap_or_default();
         let request = self.agents.work.change(&self.outbox.local, key, change);
@@ -275,7 +245,6 @@ impl Desktop {
         cx.notify();
     }
 
-    /// Whether nothing can be done to the task now: its computer, or this one's pocketd, can't be reached.
     pub(super) fn task_away(&self, key: &TaskKey) -> bool {
         self.bot_screens.writes.down() || self.agents.work.tasks.get(key).and_then(|t| t.page.as_ref()).is_some_and(|p| p.copy)
     }
@@ -286,7 +255,6 @@ impl Desktop {
         cx.notify();
     }
 
-    /// Settles the changes whose answer was lost, once their task was read again: made after all, or not.
     fn reconcile_acts(&mut self) {
         let mut settled = Vec::new();
         for s in &self.bot_screens.tasks.sent {
@@ -308,7 +276,6 @@ impl Desktop {
         }
     }
 
-    /// Puts the focus on what the page says of a decision pocketd refused because the task had moved on.
     fn tell_of_refusals(&mut self, cx: &mut Context<Self>) {
         let mut told = false;
         for s in self.bot_screens.tasks.sent.iter_mut().filter(|s| !s.told && self.bot_screens.tasks.picked.as_ref() == Some(&s.key)) {
@@ -321,7 +288,6 @@ impl Desktop {
         }
     }
 
-    /// Follows up on the changes pocketd took since the last look. One it refused waits to be sent again or dropped.
     pub(super) fn settle_acts(&mut self, cx: &mut Context<Self>) {
         self.reconcile_acts();
         self.tell_of_refusals(cx);
@@ -384,7 +350,6 @@ impl Desktop {
         }
     }
 
-    /// Shows the next waiting task in place of `done`, if the page never left that one since.
     fn go_on(&mut self, done: &TaskKey, after: &[TaskKey], visit: usize, cx: &mut Context<Self>) {
         let t = &self.bot_screens.tasks;
         if !self.on_tasks() || t.picked.as_ref() != Some(done) || t.visit != visit {

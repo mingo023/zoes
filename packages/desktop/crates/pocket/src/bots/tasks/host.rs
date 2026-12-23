@@ -10,10 +10,8 @@ use std::time::Duration;
 use theme::*;
 use ui::Variant;
 
-/// How long an attempt may take before the page says it failed.
 const PATIENCE: Duration = Duration::from_secs(10);
 
-/// The computers the owner asked to reconnect, by host, and how that goes.
 #[derive(Default)]
 pub(super) struct Retries {
     asked: HashMap<String, Retry>,
@@ -34,7 +32,6 @@ impl Retries {
         self.n
     }
 
-    /// Follows pocketd's word on each computer: back, still trying, or given up.
     pub(super) fn settle(&mut self, hosts: &HashMap<String, WorkHost>) {
         self.asked.retain(|host, r| {
             let state = hosts.get(host).map_or("", |h| h.state.as_str());
@@ -47,7 +44,6 @@ impl Retries {
         });
     }
 
-    /// Attempt `n` took too long.
     fn expire(&mut self, host: &str, n: usize) {
         if let Some(r) = self.asked.get_mut(host).filter(|r| matches!(r, Retry::Asked(m, _) if *m == n)) {
             *r = Retry::Failed;
@@ -91,7 +87,6 @@ impl Desktop {
             || self.agents.work.heard.get(host).is_some_and(|h| h.state == "connecting")
     }
 
-    /// Why nothing can be done on `host`.
     pub(super) fn host_said(&self, host: &str) -> String {
         let name = self.task_machine(host);
         match self.bot_screens.tasks.retries.asked.get(host) {
@@ -100,7 +95,6 @@ impl Desktop {
         }
     }
 
-    /// Reconnects the computer, and does nothing else.
     pub(super) fn host_retry_button(&self, id: &'static str, host: &str, cx: &mut Context<Self>) -> Stateful<Div> {
         let trying = self.host_connecting(host);
         let b = small(id, Variant::Secondary, None, if trying { "Reconnecting…" } else { "Retry" }).flex_none();
@@ -124,7 +118,6 @@ impl Desktop {
         }))
     }
 
-    /// Says over the page that it is what its offline computer last said, and when.
     pub(super) fn copy_note(&self, page: &WorkTask, cx: &mut Context<Self>) -> Div {
         let host = &page.row.host;
         let time = div().id("task-copy-time").flex_none().whitespace_nowrap().child(format!("Last updated {}", clock(page.updated_at)));
@@ -145,19 +138,16 @@ impl Desktop {
         div().child(strip)
     }
 
-    /// What stands in for a "file" or "diff" that only the task's offline computer has.
     pub(super) fn needs_online(&self, page: &WorkTask, what: &'static str) -> Stateful<Div> {
         let id = if what == "diff" { "task-copy-missing-diff" } else { "task-copy-missing-file" };
         note(format!("{} needs to be online to show this {what}.", self.task_machine(&page.row.host))).id(id)
     }
 
-    /// When the offline computer of `row` was last heard from.
     pub(crate) fn row_updated(&self, row: &WorkRow) -> Option<String> {
         let at = self.agents.work.heard.get(&row.host)?.updated_at;
         (row.copy && at > 0).then(|| format!("Last updated {}", clock(at)))
     }
 
-    /// Reads the open task afresh once its computer is back.
     pub(super) fn heed_reconnected(&mut self, key: &TaskKey, cx: &mut Context<Self>) {
         let Some(t) = self.agents.work.tasks.get_mut(key) else { return };
         let Some(page) = &t.page else { return };

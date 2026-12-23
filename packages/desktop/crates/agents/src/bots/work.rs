@@ -12,12 +12,10 @@ use std::collections::{HashMap, HashSet};
 use std::sync::Arc;
 
 pub(crate) const CAP: &str = "bot.tasks.v2";
-/// pocketd's code for a change against a revision the task has moved past.
 pub const STALE: &str = "stale";
 const GONE: &str = "not_found";
 /// Why a change a reconnect lost has failed; sending it again is safe.
 const UNSENT: &str = "Not sent";
-/// The most rows one read asks for, and events or comments.
 pub const ROWS: u32 = 200;
 pub const PAGE: u32 = 50;
 
@@ -40,7 +38,7 @@ pub struct WorkQueue {
     pub of: u32,
 }
 
-/// A task in the list. `state`, `reason` and `origin` are pocketd's words; show one this app doesn't know as it is.
+/// `state`, `reason` and `origin` are pocketd's words; show one this app doesn't know as it is.
 #[derive(Deserialize, Default, Clone, Debug, PartialEq)]
 #[serde(default, rename_all = "camelCase")]
 pub struct WorkRow {
@@ -76,8 +74,7 @@ impl WorkRow {
     }
 }
 
-/// pocketd's list order: needs and review oldest first, then working, planned, approved and closed newest first. In a
-/// list of `one_bot`, planned tasks follow that bot's queue.
+/// pocketd's list order (`compareRows` in bottask/read.go).
 pub fn order(a: &WorkRow, b: &WorkRow, one_bot: bool) -> Ordering {
     let rank = |r: &WorkRow| ["needs", "review", "working", "planned", "approved", "closed"].iter().position(|s| *s == r.state).unwrap_or(6);
     rank(a)
@@ -195,7 +192,6 @@ pub struct WorkProof {
     pub at: i64,
 }
 
-/// A session's open question or permission, drawn from that session's own request.
 #[derive(Deserialize, Default, Clone, Debug, PartialEq)]
 #[serde(default, rename_all = "camelCase")]
 pub struct WorkAsk {
@@ -227,7 +223,6 @@ pub struct WorkRun {
     /// 0 while it runs.
     pub ended_at: i64,
     pub worked_ms: u64,
-    /// None when its agent reported none.
     pub usage: Option<Usage>,
     pub report: String,
     pub error: String,
@@ -290,7 +285,6 @@ pub struct WorkUnmerged {
     pub unmerged: u32,
 }
 
-/// A task's page, as `bottask.get` answers.
 #[derive(Deserialize, Default, Clone, Debug, PartialEq)]
 #[serde(default, rename_all = "camelCase")]
 pub struct WorkTask {
@@ -315,7 +309,7 @@ pub struct WorkTask {
     pub comment_count: u32,
     pub unmerged: u32,
     pub unmerged_branches: Vec<WorkUnmerged>,
-    /// What may be offered now; empty for a copy.
+    /// Empty for a copy.
     pub actions: Vec<String>,
     pub copy: bool,
     pub updated_at: i64,
@@ -327,7 +321,7 @@ impl WorkTask {
     }
 }
 
-/// Whether `page` was read since its task became `row`. Until then its actions, step and runs are an older revision's.
+/// Until the page is read again, its actions, step and runs are an older revision's.
 fn shows(page: &WorkTask, row: &WorkRow) -> bool {
     page.row == *row
 }
@@ -343,7 +337,7 @@ pub struct WorkCommit {
     pub subject: String,
 }
 
-/// A file a branch changed; an uncommitted one has no line counts.
+/// An uncommitted file has no line counts.
 #[derive(Deserialize, Default, Clone, Debug, PartialEq)]
 #[serde(default)]
 pub struct WorkFileChange {
@@ -422,7 +416,6 @@ pub struct WorkTruncated {
     pub total: u32,
 }
 
-/// One file's diff, as `bottask.diff` answers.
 #[derive(Deserialize, Default, Clone, Debug, PartialEq)]
 #[serde(default, rename_all = "camelCase")]
 pub struct WorkPatch {
@@ -461,7 +454,6 @@ pub struct WorkEvent {
     pub request_id: String,
 }
 
-/// A comment on one line of the diff.
 #[derive(Serialize, Deserialize, Default, Clone, Debug, PartialEq)]
 #[serde(default, rename_all = "camelCase")]
 pub struct WorkNote {
@@ -499,7 +491,7 @@ pub struct WorkStarter {
     pub schedule: String,
 }
 
-/// What the list is narrowed to; each empty field narrows nothing.
+/// Each empty field narrows nothing.
 #[derive(Serialize, Default, Clone, Debug, PartialEq)]
 pub struct WorkFilter {
     #[serde(rename = "botIds", skip_serializing_if = "Vec::is_empty")]
@@ -519,7 +511,6 @@ impl WorkFilter {
     }
 }
 
-/// A task the owner gives a bot.
 #[derive(Serialize, Default, Clone, Debug, PartialEq)]
 #[serde(rename_all = "camelCase")]
 pub struct NewTask {
@@ -530,7 +521,6 @@ pub struct NewTask {
     pub criteria: Vec<String>,
     #[serde(skip_serializing_if = "Vec::is_empty")]
     pub file_ids: Vec<String>,
-    /// The suggestion this accepts.
     #[serde(skip_serializing_if = "String::is_empty")]
     pub suggestion_id: String,
 }
@@ -595,14 +585,12 @@ pub enum Change {
     },
 }
 
-/// Why pocketd didn't do something; `message` is ready to show.
 #[derive(Default, Clone, Debug, PartialEq)]
 pub struct Refused {
     pub code: String,
     pub message: String,
 }
 
-/// A change on its way, or refused and kept to send again under the same request id.
 #[derive(Clone, Debug, PartialEq)]
 pub struct Sending {
     pub request: String,
@@ -612,7 +600,6 @@ pub struct Sending {
     pub taken: bool,
 }
 
-/// The new task on its way; `made` once pocketd has it.
 #[derive(Clone, Debug, PartialEq)]
 pub struct Creating {
     pub bot: String,
@@ -630,7 +617,6 @@ pub struct PatchKey {
     pub uncommitted: bool,
 }
 
-/// What of a task is read on its own, and fails on its own.
 #[derive(Clone, Debug, PartialEq, Eq, Hash)]
 pub enum Part {
     Page,
@@ -642,15 +628,13 @@ pub enum Part {
     Pr(String),
 }
 
-/// One task as far as it was read.
 #[derive(Default, Clone, Debug, PartialEq)]
 pub struct WorkCache {
     pub row: Option<WorkRow>,
     pub page: Option<WorkTask>,
-    /// The earlier round whose hand-in the page shows; 0 is the current one.
+    /// 0 is the current one.
     pub round: u32,
     pub changes: Option<WorkChanges>,
-    /// The round and scope `changes` is of.
     pub changes_of: (u32, Scope),
     pub patches: HashMap<PatchKey, WorkPatch>,
     /// Newest first.
@@ -663,10 +647,8 @@ pub struct WorkCache {
     pub prs: HashMap<String, Proof>,
     /// Oldest first.
     pub sending: Vec<Sending>,
-    /// pocketd no longer has the task.
     pub gone: bool,
     pub failed: HashMap<Part, Refused>,
-    /// The read of its row for a chat card was refused.
     pub card_failed: Option<Refused>,
 }
 
@@ -677,11 +659,8 @@ pub struct WorkList {
     pub rows: Vec<WorkRow>,
     pub counts: WorkCounts,
     pub hosts: Vec<WorkHost>,
-    /// Some while more rows can be read.
     pub cursor: Option<String>,
-    /// The first page for `filter` came.
     pub listed: bool,
-    /// The last read failed: what is shown may be old.
     pub failed: Option<Refused>,
 }
 
@@ -708,7 +687,6 @@ impl WorkList {
     }
 }
 
-/// A bot.tasks.v2 reply, or pocketd's word that something a client may show changed.
 #[derive(Clone, Debug, PartialEq)]
 pub enum Reply {
     List {
@@ -822,19 +800,14 @@ pub(crate) fn decode(kind: &str, raw: &str) -> Option<Reply> {
     })
 }
 
-/// What a request in flight asked for.
 #[derive(Clone, Debug, PartialEq)]
 enum Ask {
     List,
-    /// The page after the list read by request `base`.
     More {
         base: u64,
     },
-    /// Single rows, to re-place in the list.
     Rows(Vec<TaskKey>),
-    /// Single rows for chat cards, whatever the list shows.
     Cards(Vec<TaskKey>),
-    /// One bot's counts.
     Count(String),
     Part {
         key: TaskKey,
@@ -851,19 +824,16 @@ enum Ask {
     Starters,
 }
 
-/// What a reply fills, to tell an older reply from a newer one.
 #[derive(Clone, Debug, PartialEq, Eq, Hash)]
 enum Slot {
     Rows,
     Part(TaskKey, Part),
 }
 
-/// Every task read so far, the list on screen and the task open.
 #[derive(Default, Debug)]
 pub struct Work {
     pub list: WorkList,
     pub tasks: HashMap<TaskKey, WorkCache>,
-    /// The task whose page is kept current.
     pub open: Option<TaskKey>,
     pub creating: Option<Creating>,
     pub starters: Vec<WorkStarter>,
@@ -871,15 +841,12 @@ pub struct Work {
     pub heard: HashMap<String, WorkHost>,
     /// The bot a new task is being written for: its host is kept heard of even when the list leaves it out.
     pub writing_for: Option<String>,
-    /// `bot.starters` has answered.
     pub starters_listed: bool,
     pub starters_failed: Option<Refused>,
-    /// Lost with the link, so `refresh` asks again.
     due_starters: bool,
-    /// Each bot's tasks by state, whatever the list's filter leaves. None while loading or never asked.
+    /// Absent while loading or never asked.
     pub counts: HashMap<String, Result<WorkCounts, Refused>>,
     watching: bool,
-    /// Tasks a chat card shows.
     cards: HashSet<TaskKey>,
     /// Each request in flight, by id, with the order it was sent in.
     sent: HashMap<String, (u64, Ask)>,
@@ -896,7 +863,6 @@ impl Work {
         self.tasks.get(key)?.row.as_ref()
     }
 
-    /// Reads the first page of the list `filter` leaves and keeps it current; a new filter starts it over.
     pub fn show(&mut self, o: &Outbox, filter: WorkFilter) {
         self.watching = true;
         if self.list.filter != filter {
@@ -906,7 +872,6 @@ impl Work {
         self.send(o, Ask::List);
     }
 
-    /// Reads the next page of rows, unless there is none or it is on its way.
     pub fn more(&mut self, o: &Outbox) {
         if self.list.cursor.is_some() {
             let base = self.shown.get(&Slot::Rows).copied().unwrap_or_default();
@@ -914,7 +879,6 @@ impl Work {
         }
     }
 
-    /// Stops pocketd telling this client of changes.
     pub fn leave(&mut self, o: &Outbox) {
         if std::mem::take(&mut self.watching) {
             o.work_unwatch();
@@ -925,14 +889,12 @@ impl Work {
         (self.due_rows, self.due_cards, self.due_parts) = Default::default();
     }
 
-    /// Reads task `key`'s row for a chat card, once, and keeps it current.
     pub fn card(&mut self, o: &Outbox, key: &TaskKey) {
         if self.cards.insert(key.clone()) {
             self.send(o, Ask::Cards(vec![key.clone()]));
         }
     }
 
-    /// Reads a card's row again after it was refused.
     pub fn retry_card(&mut self, o: &Outbox, key: &TaskKey) {
         if self.tasks.get_mut(key).is_some_and(|t| t.card_failed.take().is_some()) {
             self.cards.insert(key.clone());
@@ -940,7 +902,6 @@ impl Work {
         }
     }
 
-    /// Reads task `key`'s page, changes and newest history, and keeps them current.
     pub fn select(&mut self, o: &Outbox, key: &TaskKey) {
         if self.open.as_ref() != Some(key) {
             self.let_go();
@@ -957,14 +918,12 @@ impl Work {
         self.due_parts.clear();
     }
 
-    /// Drops the open task's changes that only its page still had to show.
     fn let_go(&mut self) {
         if let Some(t) = self.open.as_ref().and_then(|key| self.tasks.get_mut(key)) {
             t.sending.retain(|s| !s.taken);
         }
     }
 
-    /// Shows round `round`'s hand-in and proof; 0 is the current one.
     pub fn round(&mut self, o: &Outbox, key: &TaskKey, round: u32) {
         self.tasks.entry(key.clone()).or_default().round = round;
         self.read(o, key, Part::Page);
@@ -978,7 +937,6 @@ impl Work {
         self.read(o, key, Part::Changes);
     }
 
-    /// Reads a file's diff, a proof file or a branch's pull request, unless it is on its way.
     pub fn read(&mut self, o: &Outbox, key: &TaskKey, part: Part) {
         self.send_once(o, self.part(key.clone(), part, false));
     }
@@ -1013,7 +971,6 @@ impl Work {
         })
     }
 
-    /// Whether `part` is still to be read or on its way, an older page aside.
     pub fn reading(&self, key: &TaskKey, part: &Part) -> bool {
         self.due_parts.iter().any(|(k, p)| k == key && p == part)
             || self.sent.values().any(|(_, ask)| matches!(ask, Ask::Part { key: k, part: p, older: false, .. } if k == key && p == part))
@@ -1024,7 +981,6 @@ impl Work {
         self.send_once(o, Ask::Starters);
     }
 
-    /// Reads how many tasks `bot` has in each state, those that ended quietly too.
     pub fn count(&mut self, o: &Outbox, bot: &str) {
         self.counts.remove(bot);
         self.send_once(o, Ask::Count(bot.into()));
@@ -1041,14 +997,12 @@ impl Work {
         self.send(o, Ask::Create);
     }
 
-    /// Sends the new task that failed again, under the same request id.
     pub fn retry_create(&mut self, o: &Outbox) {
         if self.creating.as_mut().is_some_and(|c| c.failed.take().is_some()) {
             self.send(o, Ask::Create);
         }
     }
 
-    /// Sends `change`, and returns its request id.
     pub fn change(&mut self, o: &Outbox, key: &TaskKey, change: Change) -> String {
         let request = crate::ids::request_id();
         self.tasks.entry(key.clone()).or_default().sending.push(Sending { request: request.clone(), change, failed: None, taken: false });
@@ -1056,7 +1010,6 @@ impl Work {
         request
     }
 
-    /// Sends a change that failed again, under the same request id.
     pub fn retry(&mut self, o: &Outbox, key: &TaskKey, request: &str) {
         let Some(s) = self.sending(key, request) else { return };
         if s.failed.take().is_some() {
@@ -1064,14 +1017,12 @@ impl Work {
         }
     }
 
-    /// Drops a change that failed, giving it back so its text can be kept.
     pub fn discard(&mut self, key: &TaskKey, request: &str) -> Option<Change> {
         let sending = &mut self.tasks.get_mut(key)?.sending;
         let i = sending.iter().position(|s| s.request == request && s.failed.is_some())?;
         Some(sending.remove(i).change)
     }
 
-    /// Sends what changes, replies and a reconnect left to read again.
     pub fn refresh(&mut self, o: &Outbox) {
         let mut rows = std::mem::take(&mut self.due_rows);
         // A filtered list leaves rows out, and what they come to is still the owner's to hear.
@@ -1126,7 +1077,6 @@ impl Work {
         self.changed("", "", &[]);
     }
 
-    /// Takes a refusal of one of its requests; false when the request was none of them.
     pub fn refused(&mut self, e: &BotError) -> bool {
         let Some((seq, ask)) = self.sent.remove(&e.request) else { return false };
         if self.moved_off(&ask) {
@@ -1352,7 +1302,6 @@ impl Work {
         }
     }
 
-    /// Notes what a change makes worth reading again: rows of the list and cards, and the open task's named sections.
     fn changed(&mut self, bot: &str, task: &str, sections: &[String]) {
         let has = |s: &str| sections.is_empty() || sections.iter().any(|x| x == s);
         let everything = bot.is_empty() || task.is_empty();
@@ -1457,8 +1406,7 @@ fn push_new<T: PartialEq>(list: &mut Vec<T>, item: T) {
     }
 }
 
-/// Takes a page into a newest-first list, keeping pocketd's order. A newest page that shares nothing with what was held
-/// starts the list over; one that overlaps it keeps the older pages and their cursor.
+/// A newest page that shares nothing with what was held starts the list over; one that overlaps it keeps the older pages and their cursor.
 fn merge<T>(have: &mut Vec<T>, cursor: &mut Option<String>, mut page: Vec<T>, next: Option<String>, older: bool, id: impl Fn(&T) -> &String) {
     if older {
         page.retain(|p| !have.iter().any(|x| id(x) == id(p)));
@@ -1497,7 +1445,6 @@ mod tests {
         (Outbox::from(tx), rx)
     }
 
-    /// The frames sent since the last call, as type and id.
     fn sent(rx: &Receiver<Value>) -> Vec<Value> {
         rx.try_iter().collect()
     }
@@ -1522,7 +1469,6 @@ mod tests {
         w.list.rows.iter().map(|r| r.task_id.as_str()).collect()
     }
 
-    /// A list on screen holding `rows`.
     fn shown(rows: Vec<WorkRow>, cursor: Option<&str>) -> (Work, Outbox, Receiver<Value>) {
         let (o, rx) = outbox();
         let mut w = Work::default();
@@ -1795,7 +1741,6 @@ mod tests {
         assert!(!w.refused(&refusal("someone-elses", "conflict")));
     }
 
-    /// Task `a` open in `state`, offering `approve`, with `change` sent and taken by pocketd, which made it `next`.
     fn taken(state: &str, change: Change, next: &str) -> (Work, Outbox, Receiver<Value>, TaskKey) {
         let (o, rx) = outbox();
         let (mut w, key) = (Work::default(), TaskKey::new("b", "a"));

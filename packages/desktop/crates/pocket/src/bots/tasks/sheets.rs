@@ -28,13 +28,11 @@ pub(crate) enum Sheet {
         /// The changes weren't read when it opened: it keeps a line for how that goes, so its buttons stay still.
         waits: bool,
     },
-    /// `branch` is the id of the branch whose pull request it merges.
     Merge {
         of: Held,
         branch: String,
         after: Vec<TaskKey>,
     },
-    /// `leaves` is what the owner was told stays.
     Close {
         of: Held,
         title: String,
@@ -47,10 +45,8 @@ pub(crate) enum Sheet {
     Review {
         of: Held,
         branch: String,
-        /// The agent that did the work, and the one the owner chose instead of the default; "" for none.
         did: String,
         agent: String,
-        /// The focus of the chosen agent's row.
         row: FocusHandle,
         rows: ScrollHandle,
         body: ScrollHandle,
@@ -63,7 +59,6 @@ pub(crate) enum Sheet {
 }
 
 impl Sheet {
-    /// The task it asks about and what it would do to it, by pocketd's name; none for a new one.
     fn asks(&self) -> Option<(&Held, &'static str)> {
         Some(match self {
             Sheet::New | Sheet::Goal { .. } => return None,
@@ -85,7 +80,6 @@ fn moved_under(open: bool, sheet: &Sheet, t: &WorkCache) -> Option<Moved> {
     Some(Moved { key: held.key.clone(), id: format!("{action}-stale"), said })
 }
 
-/// A sheet `width` wide: its title, its body and its buttons. Only the body scrolls in a short window.
 pub(crate) fn task_sheet(title: String, width: f32, body: impl IntoElement, buttons: Vec<Stateful<Div>>, window: &Window, cx: &mut Context<Desktop>) -> Div {
     sheet_frame(title.into_any_element(), width, body, in_a_row(buttons), None, window, cx)
 }
@@ -94,7 +88,6 @@ pub(super) fn in_a_row(buttons: Vec<Stateful<Div>>) -> Div {
     div().flex().justify_end().gap(px(8.)).children(buttons)
 }
 
-/// The same, with a body scrolled by `over`'s handle under its layer.
 pub(super) fn sheet_frame(
     title: AnyElement,
     width: f32,
@@ -127,7 +120,6 @@ pub(super) fn sheet_frame(
     div().absolute().inset_0().flex().items_center().justify_center().child(sheet)
 }
 
-/// The branch a second opinion reads.
 pub(super) fn reviewed(t: &WorkCache) -> Option<&WorkBranch> {
     t.changes.as_ref()?.branches.iter().find(|b| !b.files.is_empty())
 }
@@ -153,7 +145,6 @@ fn column() -> Div {
     div().flex().flex_col().gap(px(8.))
 }
 
-/// How far a scrolled row moves to be whole inside `view`.
 fn into_view(row: (Pixels, Pixels), view: (Pixels, Pixels)) -> Pixels {
     (view.0 - row.0).max(px(0.)) + (view.1 - row.1).min(px(0.))
 }
@@ -167,7 +158,6 @@ fn wrong(check: &WorkCheck) -> Option<&'static str> {
     }
 }
 
-/// Every check of the hand-in that didn't pass on the latest commit.
 fn exceptions(page: &WorkTask) -> Vec<Stateful<Div>> {
     let checks = page.handin.iter().flat_map(|h| &h.checks);
     checks
@@ -204,19 +194,16 @@ fn leaves(page: &WorkTask) -> String {
     }
 }
 
-/// The agents that can give a second opinion: pocketd starts one as it starts a bot's run.
 fn reviewers(offered: &[Harness]) -> Vec<&'static str> {
     offered.iter().filter(|h| h.pickable()).map(|h| h.id).collect()
 }
 
-/// The agent whose run last wrote `branch`, or the task's last where no run says.
 fn author<'a>(runs: &'a [WorkRun], branch: &str) -> &'a str {
     let mut wrote = runs.iter().rev().filter(|r| r.kind != "review");
     let last = wrote.clone().next();
     wrote.find(|r| r.branch == branch).or(last).map_or("", |r| &r.agent)
 }
 
-/// The one of `all` to ask: the owner's `pick`, else another agent than `did`, which did the work, where there is one.
 fn reviewer(all: &[&'static str], pick: &str, did: &str) -> &'static str {
     all.iter().find(|a| **a == pick).or(all.iter().find(|a| **a != did)).or(all.first()).copied().unwrap_or_default()
 }
@@ -250,7 +237,6 @@ impl Desktop {
         self.open_sheet(sheet, window, cx);
     }
 
-    /// Asks before merging branch `branch`'s pull request, reading it anew.
     pub(super) fn ask_merge(&mut self, branch: &str, window: &mut Window, cx: &mut Context<Self>) {
         let Some((key, t)) = self.picked_task() else { return };
         if !t.page.as_ref().is_some_and(|p| p.offers("merge") && t.round == 0) {
@@ -273,7 +259,6 @@ impl Desktop {
         cx.notify();
     }
 
-    /// Reads the pull request the open sheet would merge anew.
     pub(super) fn recheck_merge(&mut self, cx: &mut Context<Self>) {
         if let Some(Sheet::Merge { of, branch, .. }) = &self.bot_screens.tasks.sheet {
             let (key, branch) = (of.key.clone(), branch.clone());
@@ -281,7 +266,6 @@ impl Desktop {
         }
     }
 
-    /// Closes the task, asking first when that leaves commits nobody merged.
     pub(super) fn ask_close_task(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         let Some((key, t)) = self.picked_task() else { return };
         let Some(page) = t.page.as_ref().filter(|p| p.offers("close")) else { return };
@@ -301,12 +285,11 @@ impl Desktop {
         self.open_sheet(sheet, window, cx);
     }
 
-    /// The agents on the task's own computer that can give a second opinion.
     fn reviewers_of(&self, key: &TaskKey) -> Vec<&'static str> {
         self.agents.work.row(key).map(|r| reviewers(self.bot_choices().available(&r.host))).unwrap_or_default()
     }
 
-    /// Asks a linked computer which agents it has, unless it said: nothing else does once it is set up.
+    /// Nothing else asks a linked computer for its agents once it is set up.
     pub(super) fn read_agents_of(&self, key: &TaskKey) {
         if let Some(row) = self.agents.work.row(key).filter(|r| !r.host.is_empty() && !self.agents.host_providers.contains_key(&r.host)) {
             self.outbox.host_providers_fresh(&row.host);
@@ -335,7 +318,6 @@ impl Desktop {
         }
     }
 
-    /// What moved on under the open sheet, and the action that no longer fits: the task itself, or what its owner was told.
     fn sheet_moved(&self) -> Option<Moved> {
         let sheet = self.bot_screens.tasks.sheet.as_ref()?;
         let (held, _) = sheet.asks()?;
@@ -343,7 +325,6 @@ impl Desktop {
         moved_under(self.overlay == Some(Overlay::BotTask), sheet, t)
     }
 
-    /// Shuts a sheet whose task moved on, and says on the page what did.
     pub(super) fn drop_moved_sheet(&mut self, cx: &mut Context<Self>) {
         let Some(moved) = self.sheet_moved() else { return };
         (self.bot_screens.tasks.sheet, self.bot_screens.tasks.moved) = (None, Some(moved));
@@ -355,7 +336,6 @@ impl Desktop {
         });
     }
 
-    /// Moves the focus off a button that went dim with its computer, onto the line that says so.
     pub(super) fn heed_offline_sheet(&mut self, cx: &mut Context<Self>) {
         if self.bot_screens.tasks.sheet.as_ref().is_none_or(|s| self.sheet_offline(s).is_none()) {
             return;
@@ -368,13 +348,11 @@ impl Desktop {
         });
     }
 
-    /// The task of `sheet` while only its computer's last word on it is here.
     fn sheet_offline(&self, sheet: &Sheet) -> Option<&WorkTask> {
         let (held, _) = sheet.asks()?;
         self.agents.work.tasks.get(&held.key)?.page.as_ref().filter(|p| p.copy)
     }
 
-    /// Does what the open sheet asked about, unless the task moved on under it.
     fn confirm_task(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         let Some((held, action)) = self.bot_screens.tasks.sheet.as_ref().and_then(Sheet::asks) else { return };
         if self.sheet_moved().is_some() {
@@ -501,7 +479,6 @@ impl Desktop {
         }
     }
 
-    /// The agents to choose from: one stop, where the arrows choose the one beside.
     fn reviewer_rows(
         &self,
         all: &[&'static str],
@@ -559,7 +536,6 @@ impl Desktop {
         task_sheet("This task was removed.".into(), 440., div(), vec![self.cancel_sheet(window, cx)], window, cx)
     }
 
-    /// Why the sheet can't go on while the task's computer is away, and what reconnects it.
     fn sheet_offline_note(&self, page: &WorkTask, cx: &mut Context<Self>) -> Stateful<Div> {
         let updated = (page.updated_at > 0).then(|| note(format!("Last updated {}", clock(page.updated_at))));
         let text = div().flex_1().min_w_0().child(note(self.host_said(&page.row.host)).text_color(TEXT_BODY)).children(updated);

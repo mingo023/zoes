@@ -19,8 +19,6 @@ const ASK_IN: Duration = Duration::from_millis(220);
 const STEP_IN: Duration = Duration::from_millis(240);
 const HAND_IN: Duration = Duration::from_millis(250);
 
-/// What came to the shown chat's cards while it was on screen, and when, so each comes in once. A step is what a card
-/// says of live work, or of what was handed in.
 #[derive(Default)]
 pub(super) struct Arrivals {
     bot: String,
@@ -29,7 +27,7 @@ pub(super) struct Arrivals {
 }
 
 impl Arrivals {
-    /// Takes the asks and the latest steps `bot`'s cards show now; what a chat just opened holds has already arrived.
+    /// What a chat just opened holds has already arrived.
     pub(super) fn note(&mut self, bot: &str, asks: impl Iterator<Item = String>, steps: impl Iterator<Item = (TaskKey, String)>, now: Instant) {
         let here = self.bot == bot;
         if !here {
@@ -58,7 +56,6 @@ impl Arrivals {
     }
 }
 
-/// What a task waits on its owner to answer.
 #[derive(Clone)]
 enum Ask {
     Question { request: String, questions: Vec<Question> },
@@ -73,7 +70,7 @@ impl Ask {
     }
 }
 
-/// What the card says under its title. The queue leaves out what was handed in, for its page to say; here it is the news.
+/// The queue leaves out what was handed in, for its page to say; here it is the news.
 fn said(row: &WorkRow, bot: &str) -> String {
     if row.state == "review" { row.preview.trim().to_string() } else { tasks::preview(row, bot) }
 }
@@ -98,7 +95,6 @@ impl Desktop {
         out
     }
 
-    /// Notes what the chat's cards show, before they are drawn.
     pub(super) fn note_cards(&mut self, bot: &BotInfo) {
         let keys: Vec<TaskKey> = self.bot_screens.chat.tasks.values().map(|t| TaskKey::new(&bot.id, t)).collect();
         let asks: Vec<String> = keys.iter().flat_map(|k| self.task_asks(bot, &k.task)).map(|a| a.request().to_string()).collect();
@@ -187,7 +183,6 @@ impl Desktop {
         shell().child(top).children(asks).into_any_element()
     }
 
-    /// One thing the task asks, under a rule on its card.
     fn task_ask(&mut self, bot: &BotInfo, ask: Ask, cx: &mut Context<Self>) -> AnyElement {
         let request = ask.request().to_string();
         let body = match ask {

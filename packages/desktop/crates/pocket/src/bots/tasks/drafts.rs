@@ -10,7 +10,6 @@ pub(crate) const MOST_NOTES: usize = 100;
 
 pub(crate) type Drafts = BTreeMap<String, TaskDraft>;
 
-/// The task as the page shows it: its round, and pocketd's revision of it.
 #[derive(Clone, Copy)]
 pub(crate) struct At<'a> {
     pub round: u32,
@@ -25,7 +24,6 @@ pub(crate) fn same_line(a: &WorkNote, b: &WorkNote) -> bool {
     (&a.branch_id, &a.path, &a.side, a.line) == (&b.branch_id, &b.path, &b.side, b.line)
 }
 
-/// Changes `key`'s draft; an empty one isn't kept.
 pub(crate) fn change(drafts: &mut Drafts, key: &TaskKey, change: impl FnOnce(&mut TaskDraft)) {
     let mut d = drafts.remove(&id(key)).unwrap_or_default();
     change(&mut d);
@@ -37,19 +35,17 @@ pub(crate) fn change(drafts: &mut Drafts, key: &TaskKey, change: impl FnOnce(&mu
     }
 }
 
-/// Ties what goes back to the task as it stands when its first word or note is written.
 fn begin(d: &mut TaskDraft, at: At) {
     if !unsent(d) {
         review(d, at);
     }
 }
 
-/// The owner read what the task came to; what they wrote is about that now. Its notes still wait, each on its line.
+/// Its notes still wait, each on its line.
 pub(crate) fn review(d: &mut TaskDraft, at: At) {
     (d.round, d.revision) = (at.round, at.revision.to_string());
 }
 
-/// What happened to the task since the draft was begun, for its owner to look at before it goes.
 pub(crate) fn overtaken(d: &TaskDraft, at: At) -> Option<String> {
     let what = if d.round == at.round { "The work changed.".to_string() } else { format!("Round {} arrived.", at.round) };
     (unsent(d) && d.revision != at.revision).then(|| format!("{what} Review your feedback before sending."))
@@ -59,12 +55,10 @@ fn find<'a>(d: &'a TaskDraft, at: &WorkNote) -> Option<&'a DraftNote> {
     d.notes.iter().find(|n| same_line(&n.note, at))
 }
 
-/// The notes that go with a send back.
 pub(crate) fn added(d: &TaskDraft) -> impl Iterator<Item = &DraftNote> {
     d.notes.iter().filter(|n| !n.note.text.is_empty())
 }
 
-/// What the editor on `at` holds.
 pub(crate) fn text(d: &TaskDraft, at: &WorkNote) -> String {
     find(d, at).map(|n| n.typed.clone().unwrap_or_else(|| n.note.text.clone())).unwrap_or_default()
 }
@@ -82,7 +76,6 @@ pub(crate) fn write(d: &mut TaskDraft, text: String, at: At) {
     d.back = text;
 }
 
-/// Keeps what is typed on `line` until it is added.
 pub(crate) fn typed(d: &mut TaskDraft, line: &WorkNote, text: &str, at: At) {
     begin(d, at);
     match d.notes.iter_mut().find(|n| same_line(&n.note, line)) {
@@ -96,7 +89,6 @@ pub(crate) fn typed(d: &mut TaskDraft, line: &WorkNote, text: &str, at: At) {
     d.notes.retain(|n| !n.note.text.is_empty() || n.typed.as_ref().is_some_and(|t| !t.is_empty()));
 }
 
-/// Puts the note on `line` as it now stands there.
 pub(crate) fn add(d: &mut TaskDraft, line: &WorkNote, text: &str, at: At) {
     begin(d, at);
     let made = DraftNote { note: WorkNote { text: text.trim().to_string(), ..line.clone() }, typed: None, revision: at.revision.into() };
@@ -110,7 +102,6 @@ pub(crate) fn remove(d: &mut TaskDraft, line: &WorkNote) {
     d.notes.retain(|n| !same_line(&n.note, line));
 }
 
-/// Takes out what pocketd took, and keeps what was written since.
 pub(crate) fn sent(d: &mut TaskDraft, text: &str, notes: &[WorkNote]) {
     if d.back.trim() == text {
         d.back.clear();
@@ -121,22 +112,18 @@ pub(crate) fn sent(d: &mut TaskDraft, text: &str, notes: &[WorkNote]) {
     d.notes.retain(|n| !n.note.text.is_empty() || n.typed.is_some());
 }
 
-/// Whether the note's line is in code the task has since moved past.
 pub(crate) fn earlier(n: &DraftNote, at: At) -> bool {
     n.revision != at.revision
 }
 
-/// Whether the note on `line` waits for its owner to say where it belongs now.
 pub(crate) fn astray(d: &TaskDraft, line: &WorkNote, at: At) -> bool {
     find(d, line).is_some_and(|n| earlier(n, at))
 }
 
-/// Whether the draft can go: words or a note, read against the task as it is now, and every note on its line there.
 pub(crate) fn sendable(d: &TaskDraft, at: At) -> bool {
     (!d.back.trim().is_empty() || added(d).next().is_some()) && overtaken(d, at).is_none() && !added(d).any(|n| earlier(n, at))
 }
 
-/// Whether anything written would be left behind by an approval.
 pub(crate) fn unsent(d: &TaskDraft) -> bool {
     !d.back.trim().is_empty() || !d.notes.is_empty()
 }

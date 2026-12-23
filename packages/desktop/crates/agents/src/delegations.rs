@@ -41,7 +41,6 @@ pub struct Delegation {
     pub ask: Option<WorkerAsk>,
     /// The goal it works toward, shared by every task of it.
     pub goal: Option<Box<crate::goals::Goal>>,
-    /// The bot task it is a run of; empty for none.
     pub bot_task: String,
 }
 

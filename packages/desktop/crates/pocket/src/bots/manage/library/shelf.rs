@@ -2,7 +2,6 @@
 
 use agents::bots::{LibraryEntry, LibraryPage};
 
-/// The Library's segmented control: everything, or only its images, links or files.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub(crate) enum Filter {
     #[default]
@@ -58,7 +57,6 @@ impl Search {
     }
 }
 
-/// What the Library asks for: one bot's entries of one filter and search, in one order.
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub(crate) struct Query {
     pub(crate) bot: String,
@@ -73,26 +71,21 @@ impl Query {
     }
 }
 
-/// The Library as pocketd paged it in: the entries of `query` so far, and the request whose page it waits on.
 #[derive(Clone, Debug, Default, PartialEq)]
 pub(crate) struct Shelf {
     pub(crate) query: Query,
     pub(crate) entries: Vec<LibraryEntry>,
     pub(crate) more: bool,
     asked: Option<String>,
-    /// Whether `entries` answer `query` yet; until then the Library shows the last answer's, or nothing.
     pub(crate) loaded: bool,
-    /// pocketd refused the last request.
     pub(crate) failed: bool,
 }
 
 impl Shelf {
-    /// Whether the Library must ask afresh to show `query`: it shows another bot, filter, search or order.
     pub(crate) fn stale(&self, query: &Query) -> bool {
         self.query != *query || (!self.loaded && !self.failed && self.asked.is_none())
     }
 
-    /// Starts over on `query`, waiting on request `asked` for its first page.
     pub(crate) fn restart(&mut self, query: Query, asked: String) {
         if query.bot != self.query.bot {
             self.entries.clear();
@@ -100,7 +93,6 @@ impl Shelf {
         *self = Self { query, entries: std::mem::take(&mut self.entries), more: false, asked: Some(asked), loaded: false, failed: false };
     }
 
-    /// The entry the next page starts after, while more follow and no page is asked for.
     pub(crate) fn next_after(&self) -> Option<i64> {
         (self.loaded && self.more && !self.failed && self.asked.is_none()).then(|| self.entries.last().map(|e| e.id)).flatten()
     }
@@ -109,7 +101,6 @@ impl Shelf {
         self.asked = Some(request);
     }
 
-    /// Takes a page if it answers the request the shelf waits on; an older one, for a query since changed, is dropped.
     pub(crate) fn apply(&mut self, page: &LibraryPage) -> bool {
         if self.asked.as_deref() != Some(page.id.as_str()) {
             return false;
@@ -123,12 +114,11 @@ impl Shelf {
         true
     }
 
-    /// Asks afresh next time the Library shows, as pocketd keeps what the chat adds without saying so.
+    /// pocketd keeps what the chat adds without saying so.
     pub(crate) fn forget(&mut self) {
         (self.asked, self.loaded, self.failed) = (None, false, false);
     }
 
-    /// The entries it lists: all but pinned messages.
     pub(crate) fn shown(&self) -> Vec<&LibraryEntry> {
         self.entries.iter().filter(|e| e.kind != "pin").collect()
     }

@@ -284,7 +284,6 @@ pub enum Event {
         bot: String,
         text: String,
     },
-    /// A bot.tasks.v2 reply, or pocketd's word that a task changed.
     BotWork(crate::bots::work::Reply),
     /// pocketd did the bot request with this id.
     BotDone(String),
@@ -315,7 +314,6 @@ pub enum Event {
         agent: String,
         reason: String,
     },
-    /// pocketd refused the answer to the permission or question `request`, or it was lost with the link.
     AnswerFailed {
         request: String,
         reason: String,

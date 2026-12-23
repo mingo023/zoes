@@ -49,17 +49,13 @@ pub(crate) enum Menu {
     More,
     /// A run's worktree, by run id.
     Tree(String),
-    /// The New task sheet's bot and its project.
     NewBot,
     NewProject,
 }
 
-/// How a task's page comes in.
 #[derive(Clone, Copy, Debug, PartialEq)]
 enum Enter {
-    /// Pressed in the list, or its first load done: it fades.
     Fade,
-    /// After an answer or an approval, or from chat: it fades and slides in.
     Slide,
 }
 
@@ -80,38 +76,28 @@ pub(crate) struct Tasks {
     lines: Vec<Line>,
     list: ListState,
     moves: Moves,
-    /// The task its owner last acted on, whose row is kept in view when it changes groups.
     followed: Option<TaskKey>,
-    /// The task whose row was last drawn as the chosen one.
     drawn: Option<TaskKey>,
-    /// The task on the page.
     picked: Option<TaskKey>,
     /// The task just decided, and when the page went on from it.
     decided: Option<(TaskKey, Instant)>,
     /// The page opened without naming a task: the first one waiting is picked once the rows are here.
     seek: bool,
-    /// The task takes the list's place while the page is narrow.
     reading: bool,
     /// The last decision left nothing to read, which a narrow page says in the task's place.
     ended: bool,
     reader: Reader,
-    /// pocketd was asked for the list on this pocketd.
     watching: bool,
     wanted: Option<evidence::WantedFile>,
-    /// The page moves to a task the new filter leaves, once its rows are here.
     refiltered: bool,
-    /// The task to bring into view once the list has its row.
     revealing: Option<TaskKey>,
-    /// The bot and the page of it these tasks were opened from.
     from: Option<(String, Tab)>,
-    /// That page led straight to the open task, past the list.
     direct: bool,
     footer: footer::Foot,
     sheet: Option<sheets::Sheet>,
     form: new_task::NewForm,
     /// Counts each time the page goes to another task or another list, so an answer that comes late moves nothing.
     visit: usize,
-    /// Why the last decision was called off, and the focus of whatever says so.
     moved: Option<acts::Moved>,
     notice: FocusHandle,
     retries: host::Retries,
@@ -128,44 +114,35 @@ pub(crate) struct Tasks {
     said: Entity<Region>,
 }
 
-/// The rows that just changed place in the list.
 #[derive(Default)]
 struct Moves {
     came: HashMap<TaskKey, Instant>,
     left: Option<Left>,
-    /// How the list was scrolled when they came.
     top: (usize, f32),
 }
 
-/// A row that left its group, as it stood.
 struct Left {
     row: WorkRow,
     picked: bool,
-    /// Below the top of the list.
     y: f32,
-    /// The lines now where it was.
     under: Range<usize>,
     /// How the list was scrolled; once it isn't, nothing stands there anymore.
     top: (usize, f32),
     at: Instant,
 }
 
-/// The task's page: its blocks, what is open on it and the diff it shows.
 struct Reader {
     blocks: Vec<Block>,
     list: ListState,
     views: HashMap<TaskKey, View>,
-    /// Where each task's page was left.
     tops: HashMap<TaskKey, ListOffset>,
     diffs: HashMap<(TaskKey, PatchKey), Shown>,
     diff: UniformListScrollHandle,
     diff_wheel: Wheeled,
     wheel: Wheeled,
-    /// How the task just opened comes in once there is something to show; none for one stepped to with the keys.
+    /// None for one stepped to with the keys.
     wanted: Option<Enter>,
-    /// When the open task was turned to.
     turned: Instant,
-    /// How the page came in last and when, and how many did before it.
     entered: Option<(Enter, Instant)>,
     entries: usize,
     /// The round each task was last shown at, so a new one opens on what changed since the last.
@@ -173,9 +150,7 @@ struct Reader {
     arrivals: arrivals::Arrivals,
     /// When the open task was last sent back.
     returned: Option<Instant>,
-    /// The task shown was its offline computer's last word.
     was_copy: bool,
-    /// The diff's lines by key: the gutter, the one it is on, and the header of the file.
     gutter: FocusHandle,
     line: Option<usize>,
     file: FocusHandle,
@@ -262,7 +237,6 @@ impl Tasks {
         (tasks, subs)
     }
 
-    /// Takes the rows pocketd sent, laying out again only the lines that changed.
     fn set_rows(&mut self, rows: &[WorkRow]) {
         if self.rows == rows {
             return;
@@ -313,12 +287,10 @@ impl Tasks {
         self.moves.top == self.top()
     }
 
-    /// The row that is on its way out, until the list scrolls or it is gone.
     fn leaving(&self) -> Option<&Left> {
         self.moves.left.as_ref().filter(|l| l.at.elapsed() < list::LEAVES && l.top == self.top())
     }
 
-    /// Brings `key`'s row into view; false while the list lacks it.
     fn reveal(&self, key: &TaskKey) -> bool {
         let Some(i) = self.lines.iter().position(|l| matches!(l, Line::Row(i) if self.rows[*i].key() == *key)) else { return false };
         let ids = logic::line_ids(&self.lines, &self.rows);
@@ -328,12 +300,10 @@ impl Tasks {
         true
     }
 
-    /// Whether the task, or that none is left, is what a narrow page shows.
     pub(super) fn reading(&self) -> bool {
         self.reading && (self.picked.is_some() || self.ended)
     }
 
-    /// The way back to the bot these tasks came from goes once the roster is asked for.
     pub(super) fn forget_origin(&mut self) {
         self.from = None;
     }
@@ -342,7 +312,6 @@ impl Tasks {
         self.reading = false;
     }
 
-    /// The page is left or come back to.
     pub(super) fn turn(&mut self) {
         self.visit += 1;
     }
@@ -357,7 +326,6 @@ impl Reader {
         self.views.get(key).cloned().unwrap_or_default()
     }
 
-    /// Lays the page out again where its blocks changed; a page just opened starts where it was left.
     fn lay_out(&mut self, key: &TaskKey, cache: &WorkCache, view: &View, fresh: bool) {
         let blocks = blocks::blocks(cache, view);
         if fresh {
@@ -376,13 +344,11 @@ impl Reader {
     }
 }
 
-/// A small New button at the end of the column's header.
 pub(super) fn new_button(id: &'static str, label: &'static str) -> Stateful<Div> {
     ui::button(id, ui::Variant::Secondary, Some("plus"), label).h(px(28.)).px(px(12.)).rounded(px(14.))
 }
 
-/// Measures again only what changed, keeping what is at the top of the view where it is. A list at its very top stays
-/// there, so what comes above its first item is seen.
+/// A list at its very top stays there, so what comes above its first item is seen.
 pub(super) fn lay_again<T: PartialEq>(list: &ListState, old: &[T], new: &[T], same: impl Fn(&T, &T) -> bool) {
     let Some((gone, came)) = logic::splice(old, new) else { return };
     let top = list.logical_scroll_top();
@@ -405,7 +371,6 @@ impl Desktop {
         self.screen == Screen::Bots && self.bot_screens.tab == Tab::Tasks
     }
 
-    /// Lists the tasks in the column as they were left.
     pub(super) fn show_tasks(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         if self.tasks_available() && !self.on_tasks() {
             self.close_menus(cx);
@@ -416,7 +381,6 @@ impl Desktop {
         }
     }
 
-    /// The bot and its page on screen, to go back to from its tasks.
     fn bot_on_screen(&self) -> Option<(String, Tab)> {
         let tab = self.bot_screens.tab;
         (self.screen == Screen::Bots && matches!(tab, Tab::Chat | Tab::Manage)).then(|| self.bot_screens.selected.clone()).flatten().map(|b| (b, tab))
@@ -426,13 +390,11 @@ impl Desktop {
         self.bot_screens.tasks.from.as_ref().filter(|(b, _)| self.agents.bots.bot(b).is_some())
     }
 
-    /// Where Back goes from what is on screen.
     fn way_back(&self) -> Option<Way> {
         let t = &self.bot_screens.tasks;
         logic::way_back(Came { from_bot: self.tasks_origin().is_some(), direct: t.direct, narrow: self.bots_narrow(), reading: t.reading() })
     }
 
-    /// Goes back to the bot these tasks were opened from.
     fn leave_for_bot(&mut self, window: &mut Window, cx: &mut Context<Self>) -> bool {
         let Some((bot, tab)) = self.tasks_origin().cloned() else { return false };
         (self.bot_screens.tasks.from, self.bot_screens.tasks.reading) = (None, false);
@@ -440,7 +402,6 @@ impl Desktop {
         true
     }
 
-    /// Opens Tasks over every bot, or over `bot` alone, on the first task that waits.
     pub(crate) fn open_tasks(&mut self, bot: Option<&str>, window: &mut Window, cx: &mut Context<Self>) {
         if !self.tasks_available() {
             return;
@@ -460,7 +421,6 @@ impl Desktop {
         self.tasks_changed(cx);
     }
 
-    /// Opens task `key` wherever the app is, dropping a filter that would hide it.
     pub(crate) fn open_task_at(&mut self, key: TaskKey, window: &mut Window, cx: &mut Context<Self>) {
         if !self.tasks_available() {
             return;
@@ -498,7 +458,6 @@ impl Desktop {
         }
     }
 
-    /// Opens the task that bot `bot`'s worker `worker` works on.
     pub(crate) fn open_task_of(&mut self, bot: &str, worker: &str, window: &mut Window, cx: &mut Context<Self>) {
         let Some(task) = self.task_of_worker(bot, worker) else { return };
         self.open_task_from_chat(TaskKey::new(bot, task), window, cx);
@@ -509,8 +468,7 @@ impl Desktop {
         self.agents.delegations.of(&home).iter().find(|d| d.task_id == worker).map(|d| d.bot_task.clone()).filter(|t| !t.is_empty())
     }
 
-    /// Asks pocketd for the list once it can keep tasks; its pushes and `refresh` keep it current after that, on every
-    /// page, for the notifications.
+    /// Watched on every page, for the notifications.
     pub(crate) fn watch_tasks(&mut self) {
         if !self.tasks_available() {
             return self.leave_tasks();
@@ -526,7 +484,6 @@ impl Desktop {
         }
     }
 
-    /// After pocketd sent tasks, refused a change or came back: reads what is due, and settles the page on it.
     pub(crate) fn tasks_changed(&mut self, cx: &mut Context<Self>) {
         self.watch_tasks();
         if !self.tasks_available() {
@@ -569,7 +526,6 @@ impl Desktop {
         cx.notify();
     }
 
-    /// Changes what the list is narrowed to.
     fn filter_tasks(&mut self, change: impl FnOnce(&mut WorkFilter), cx: &mut Context<Self>) {
         let t = &mut self.bot_screens.tasks;
         t.menu = None;
@@ -600,7 +556,6 @@ impl Desktop {
         self.agents.work.close();
     }
 
-    /// Shows task `key` on the page.
     fn show_task(&mut self, key: TaskKey, how: Option<Enter>, cx: &mut Context<Self>) {
         (self.bot_screens.tasks.menu, self.bot_screens.tasks.decided) = (None, None);
         if self.bot_screens.tasks.picked.as_ref() == Some(&key) {
@@ -632,7 +587,6 @@ impl Desktop {
         cx.notify();
     }
 
-    /// Lays the open task's page out from what was read of it, and asks for what it shows but lacks.
     fn settle_task_page(&mut self, fresh: bool, cx: &mut Context<Self>) {
         let Some(key) = self.bot_screens.tasks.picked.clone() else { return };
         self.heed_reconnected(&key, cx);
@@ -667,7 +621,6 @@ impl Desktop {
         self.read_shown_proof(&key, cx);
     }
 
-    /// Changes what is open on the task's page.
     fn turn_page(&mut self, change: impl FnOnce(&mut View), cx: &mut Context<Self>) {
         let Some(key) = self.bot_screens.tasks.picked.clone() else { return };
         change(self.bot_screens.tasks.reader.views.entry(key).or_default());
@@ -690,7 +643,6 @@ impl Desktop {
         }
     }
 
-    /// Reads the picked task; when that is out of the list, Back returns to the list.
     fn read_from_queue(&mut self) {
         let through = self.bots_narrow() && !self.bot_screens.tasks.reading();
         let t = &mut self.bot_screens.tasks;
@@ -707,7 +659,6 @@ impl Desktop {
         true
     }
 
-    /// The page's own keys, while no field, menu or sheet has them.
     pub(crate) fn tasks_key(&mut self, ev: &KeyDownEvent, window: &mut Window, cx: &mut Context<Self>) -> bool {
         let key = &ev.keystroke;
         if self.first_launch() && self.overlay.is_none() && key.key == "enter" && !key.modifiers.modified() {
@@ -755,7 +706,6 @@ impl Desktop {
         }
     }
 
-    /// Esc shuts the editor or leaves the search, then goes back to the list on a narrow page, then to the bot the tasks were opened from.
     pub(crate) fn escape_tasks(&mut self, window: &mut Window, cx: &mut Context<Self>) -> bool {
         if !self.on_tasks() {
             return false;

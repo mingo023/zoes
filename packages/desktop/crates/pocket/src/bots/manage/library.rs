@@ -23,7 +23,6 @@ use theme::*;
 use ui::Variant;
 
 const SEARCH_AFTER: Duration = Duration::from_millis(250);
-/// How many rows from its end the list asks for the next page.
 const NEXT_PAGE_WITHIN: usize = 4;
 
 pub(super) struct Library {

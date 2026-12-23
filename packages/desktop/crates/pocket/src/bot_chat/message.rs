@@ -29,13 +29,11 @@ pub(super) fn send_shift(text: &str, joined: bool, freed: f32) -> f32 {
     (text.lines().count() as f32 * LINE + padding - freed).clamp(0., LINE + padding)
 }
 
-/// The room over the chat's first row.
 pub(super) const TOP: f32 = 20.;
 
 const INSET: f32 = 32.;
 const TIGHT_INSET: f32 = 14.;
 
-/// The bot's face beside what it says.
 const FACE: f32 = 32.;
 
 /// A row's place in the centred column.
@@ -206,7 +204,6 @@ impl Desktop {
         self.home_width() < logic::TIGHT
     }
 
-    /// The room beside the chat's column.
     pub(super) fn chat_inset(&self) -> f32 {
         if self.chat_tight() { TIGHT_INSET } else { INSET }
     }
@@ -498,7 +495,6 @@ impl Desktop {
         self.bot_frame(&id, col, run, cx)
     }
 
-    /// The menu open over a message.
     pub(super) fn bot_chat_menu(&self, cx: &mut Context<Self>) -> Option<AnyElement> {
         let Some(Menu::Message { id, at }) = self.bot_screens.chat.menu.clone() else { return None };
         let chat = &self.bot_screens.chat;
@@ -529,7 +525,6 @@ impl Desktop {
         })
     }
 
-    /// The composer's +, over its button.
     pub(super) fn bot_plus_menu(&self, cx: &mut Context<Self>) -> Div {
         let insert = |ch: &'static str| {
             cx.listener(move |this, _: &ClickEvent, window, cx| {

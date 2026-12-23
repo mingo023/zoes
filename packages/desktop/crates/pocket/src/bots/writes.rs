@@ -17,7 +17,7 @@ pub(crate) const CHECKING: &str = "Connection lost. Checking whether the change 
 type Done = Rc<dyn Fn(&mut Desktop, &mut Window, &mut Context<Desktop>)>;
 type Landed = Rc<dyn Fn(&Agents) -> bool>;
 
-/// One change: what it is of, as "wake-au1/delete", what it does in "Couldn’t {what}", and how to send it.
+/// `of` reads as "wake-au1/delete"; `what` completes "Couldn’t {what}".
 #[derive(Clone)]
 pub(crate) struct Write {
     key: String,
@@ -38,7 +38,6 @@ impl Write {
         &self.key
     }
 
-    /// Made on `sheet`, which shuts once pocketd took it.
     pub(crate) fn on(mut self, sheet: Overlay) -> Self {
         self.sheet = Some(sheet);
         self
@@ -50,13 +49,11 @@ impl Write {
         self
     }
 
-    /// Does `done` once pocketd took it.
     pub(crate) fn then(mut self, done: impl Fn(&mut Desktop, &mut Window, &mut Context<Desktop>) + 'static) -> Self {
         self.done = Some(Rc::new(done));
         self
     }
 
-    /// Tells from what pocketd holds whether it took this, when the connection dropped before it answered.
     pub(crate) fn landed(mut self, landed: impl Fn(&Agents) -> bool + 'static) -> Self {
         self.landed = Some(Rc::new(landed));
         self
@@ -65,12 +62,11 @@ impl Write {
 
 enum State {
     Sent(String),
-    /// The connection dropped before the answer.
     Unsure,
     Failed(String),
 }
 
-/// What pocketd sends whole once it is back, in no fixed order.
+/// pocketd sends these in no fixed order once it is back.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub(crate) enum Fresh {
     Bots,
@@ -80,11 +76,9 @@ pub(crate) enum Fresh {
 #[derive(Default)]
 struct Log {
     all: Vec<(Write, State)>,
-    /// What is still to come since the connection dropped.
     owed: Vec<Fresh>,
 }
 
-/// Whether `key` is `of`, or part of it.
 fn within(key: &str, of: &str) -> bool {
     key.strip_prefix(of).is_some_and(|rest| rest.is_empty() || rest.starts_with('/'))
 }
@@ -95,7 +89,6 @@ impl Log {
         self.all.push((write, State::Sent(request)));
     }
 
-    /// Takes pocketd's answer to `request`, giving back the change it was for.
     fn answered(&mut self, request: &str, error: Option<String>) -> Option<Write> {
         let at = self.all.iter().position(|(_, s)| matches!(s, State::Sent(id) if id == request))?;
         let (write, _) = self.all.remove(at);
@@ -116,15 +109,12 @@ impl Log {
         }
     }
 
-    /// Whether `came` was the last thing owed.
     fn caught_up(&mut self, came: Fresh) -> bool {
         let down = self.down();
         self.owed.retain(|o| *o != came);
         down && !self.down()
     }
 
-    /// What pocketd holds came afresh. Gives back the changes `landed` finds there; one it doesn't, or can't tell of while
-    /// a form still waits on it, failed. The rest show as they are.
     fn settle(&mut self, landed: impl Fn(&Write) -> Option<bool>) -> Vec<Write> {
         let mut done = Vec::new();
         for (write, state) in std::mem::take(&mut self.all) {
@@ -158,7 +148,6 @@ impl Log {
     }
 }
 
-/// The changes under way, for Desktop and the views that show them.
 #[derive(Clone)]
 pub(crate) struct Writes {
     log: Rc<RefCell<Log>>,
@@ -170,7 +159,7 @@ impl Writes {
         Self { log: Rc::default(), desktop: cx.weak_entity() }
     }
 
-    /// Whether this computer's pocketd can't be reached: what is sent then waits and goes out later, unasked.
+    /// What is sent while it is down waits and goes out later, unasked.
     pub(crate) fn down(&self) -> bool {
         self.log.borrow().down()
     }
@@ -183,7 +172,6 @@ impl Writes {
         self.log.borrow().failure(of).is_some()
     }
 
-    /// Sends `write` from a view of its own.
     pub(crate) fn send(&self, write: Write, cx: &mut App) {
         _ = self.desktop.update(cx, |d, cx| d.write_bot(write, cx));
     }
@@ -192,17 +180,14 @@ impl Writes {
         self.log.borrow_mut().forget(of);
     }
 
-    /// `button`, taking a press unless pocketd can't be reached or a change of `of` is on its way.
     pub(crate) fn press(&self, of: &str, button: Stateful<Div>, on: impl Fn(&ClickEvent, &mut Window, &mut App) + 'static) -> Stateful<Div> {
         if self.down() || self.pending(of) { off(button) } else { button.on_click(on) }
     }
 
-    /// What the button for `key` says: `doing` while it is on its way.
     pub(crate) fn label(&self, key: &str, rest: &'static str, doing: &'static str) -> &'static str {
         if self.pending(key) { doing } else { rest }
     }
 
-    /// Why the last change of `of` didn't happen, or that it isn't known yet.
     pub(crate) fn said(&self, of: &str) -> Option<Div> {
         let log = self.log.borrow();
         let line = |text: String, color: Token| div().text_size(px(13.)).line_height(px(19.)).text_color(color).child(text);
@@ -212,19 +197,16 @@ impl Writes {
         log.failure(of).map(|(_, said)| line(said, FAILED_TEXT))
     }
 
-    /// What a sheet says over its buttons: that nothing can be sent, or what became of `key`.
     pub(crate) fn sheet_note(&self, key: &str) -> Option<Div> {
         let away = self.down() && !self.pending(key);
         if away { Some(offline(channel::this_machine!())) } else { self.said(key) }
     }
 
-    /// What `said` says, for a row that gives it its own line.
     pub(crate) fn refusal(&self, of: &str) -> Option<String> {
         let log = self.log.borrow();
         if log.unsure(of) { Some(CHECKING.into()) } else { log.failure(of).map(|(_, said)| said) }
     }
 
-    /// The same as a line of its own, with Retry.
     pub(crate) fn note(&self, of: &str) -> Option<Div> {
         let said = self.said(of)?.flex_1().min_w_0();
         let again = self.log.borrow().failure(of).map(|(w, _)| w.clone()).map(|write| {
@@ -236,13 +218,11 @@ impl Writes {
     }
 }
 
-/// Why nothing that needs `machine` can be done.
 pub(super) fn offline(machine: &str) -> Div {
     div().text_size(px(13.)).line_height(px(19.)).text_color(TEXT_2).child(format!("{machine} is offline. Reconnect to make changes."))
 }
 
 impl Desktop {
-    /// Sends `write`, unless pocketd can't be reached or the same one is on its way.
     pub(crate) fn write_bot(&mut self, write: Write, cx: &mut Context<Self>) {
         let writes = &self.bot_screens.writes;
         if writes.down() || writes.pending(&write.key) {
@@ -253,7 +233,6 @@ impl Desktop {
         cx.notify();
     }
 
-    /// Takes pocketd's answer to a change sent here; false when it answers something else.
     pub(super) fn write_answered(&mut self, request: &str, error: Option<String>, window: &mut Window, cx: &mut Context<Self>) -> bool {
         let answered = self.bot_screens.writes.log.borrow_mut().answered(request, error.clone());
         let Some(write) = answered else { return false };
@@ -278,7 +257,6 @@ impl Desktop {
         }
     }
 
-    /// pocketd went away, and with it the answers to what was asked.
     pub(crate) fn bots_disconnected(&mut self, cx: &mut Context<Self>) {
         let automations = self.agents.automations_offered().then_some(Fresh::Automations);
         self.bot_screens.writes.log.borrow_mut().disconnected([Fresh::Bots].into_iter().chain(automations).collect());
@@ -286,7 +264,6 @@ impl Desktop {
         cx.notify();
     }
 
-    /// Settles what a drop left unsure once all it hangs on came afresh.
     pub(crate) fn settle_writes(&mut self, came: Fresh, window: &mut Window, cx: &mut Context<Self>) {
         if !self.bot_screens.writes.log.borrow_mut().caught_up(came) {
             return;

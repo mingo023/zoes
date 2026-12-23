@@ -8,7 +8,7 @@ use std::collections::{HashMap, HashSet};
 use theme::{GOAL_TEXT, TEXT_2, Token, WAITING_TEXT, WORKING};
 use ui::Mood;
 
-/// How a bot stands, the most pressing first.
+/// Variant order is the ranking, most pressing first.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord)]
 pub(crate) enum Standing {
     Needs,
@@ -63,7 +63,6 @@ impl Standing {
         }
     }
 
-    /// Whether its word carries a dot: something is happening or waits.
     pub(crate) fn dotted(self) -> bool {
         self <= Self::Working
     }
@@ -86,7 +85,6 @@ impl Standing {
     }
 }
 
-/// Every bot's tasks that wait or run, by bot, the ones that changed last first.
 pub(crate) fn by_bot<'a>(tasks: impl Iterator<Item = &'a WorkRow>) -> HashMap<&'a str, Vec<&'a WorkRow>> {
     let mut out: HashMap<&str, Vec<&WorkRow>> = HashMap::new();
     for t in tasks.filter(|t| matches!(t.state.as_str(), "needs" | "review" | "working")) {
@@ -96,7 +94,6 @@ pub(crate) fn by_bot<'a>(tasks: impl Iterator<Item = &'a WorkRow>) -> HashMap<&'
     out
 }
 
-/// The line under a bot's name: the task it stands on, what it needs, what it is for, else its computer.
 pub(crate) fn line(bot: &BotInfo, standing: Standing, tasks: &[&WorkRow], machine: &str) -> String {
     let task = standing.state().and_then(|s| tasks.iter().find(|t| t.state == s)).map(|t| t.title.as_str());
     let needs = (standing == Standing::Needs).then_some(bot.needs.as_str());
@@ -104,7 +101,6 @@ pub(crate) fn line(bot: &BotInfo, standing: Standing, tasks: &[&WorkRow], machin
     said.split_whitespace().collect::<Vec<_>>().join(" ")
 }
 
-/// The names more than one bot has, which then show their computers.
 pub(crate) fn shared_names(bots: &[BotInfo]) -> HashSet<String> {
     let mut seen = HashSet::new();
     bots.iter().filter(|b| !seen.insert(b.name.to_lowercase())).map(|b| b.name.to_lowercase()).collect()

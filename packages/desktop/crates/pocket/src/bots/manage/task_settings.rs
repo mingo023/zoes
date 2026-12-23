@@ -83,7 +83,6 @@ impl Desktop {
         move |_, _, cx| _ = desktop.update(cx, |d, cx| d.change_setting(&bot, Group::Tasks, change.clone(), cx))
     }
 
-    /// The bot's work on the Board, which its tasks leave as it was.
     fn ticket_settings(&self, bot: &BotInfo, cx: &mut Context<Self>) -> Div {
         let to = |change: Change, cx: &mut Context<Self>| Self::set_ticket(&bot.id, change, cx);
         let writes = &self.bot_screens.writes;

@@ -21,7 +21,6 @@ use ui::{Mood, Variant};
 
 pub(super) const LEAVES: Duration = Duration::from_millis(200);
 const ARRIVES: Duration = Duration::from_millis(250);
-/// Where a row's lines start, centred in it.
 const TOP: f32 = 8.;
 
 impl Desktop {
@@ -163,7 +162,6 @@ impl Desktop {
         div().relative().child(button).children(menu)
     }
 
-    /// What holds the list back: an offline or outdated computer, or a read that failed over rows already here.
     fn tasks_banner(&self, cx: &mut Context<Self>) -> Option<Stateful<Div>> {
         let list = &self.agents.work.list;
         let t = &self.bot_screens.tasks;
@@ -248,7 +246,6 @@ impl Desktop {
         t.rows.is_empty() && t.picked.is_none() && t.filter == WorkFilter::default() && !t.reading()
     }
 
-    /// Whether no bot has a task, rather than none that match.
     pub(in crate::bots) fn tasks_none(&self) -> bool {
         let list = &self.agents.work.list;
         list.listed && list.failed.is_none() && list.rows.is_empty() && self.bot_screens.tasks.filter == WorkFilter::default()
@@ -282,7 +279,6 @@ impl Desktop {
         div().relative().flex_1().min_h_0().overflow_hidden().child(rows).children(self.leaving_row(cx)).vertical_scrollbar(&state)
     }
 
-    /// The row that just left, over where it stood, as it looked there.
     fn leaving_row(&self, cx: &App) -> Option<AnyElement> {
         let left = self.bot_screens.tasks.leaving().filter(|_| !cx.reduce_motion())?;
         let id = SharedString::from(format!("task-left-{}-{}", left.row.bot_id, left.row.task_id));
@@ -334,7 +330,6 @@ impl Desktop {
         div().id(SharedString::from(format!("tasks-host-{}", ids::host_id(&row.host)))).w_full().px(px(8.)).child(body)
     }
 
-    /// How a row looks; one that isn't `live` has nothing in it to hover.
     fn row_look(&self, row: &WorkRow, picked: bool, live: bool) -> Div {
         let (bot, look) = self.bot_named(&row.bot_id);
         let quiet = if picked { TEXT_BODY } else { TEXT_2 };

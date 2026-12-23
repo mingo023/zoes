@@ -4,7 +4,6 @@
 pub(crate) enum Tab {
     #[default]
     Chat,
-    /// Every bot's tasks, listed in the bots' place.
     Tasks,
     Manage,
 }

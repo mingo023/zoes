@@ -447,7 +447,7 @@ impl Desktop {
         lead_width(self.sidebar.read(cx).lead.at(), RAIL + self.lead_aside())
     }
 
-    /// How wide the sidebar in the lead column is: Bots has a column of its own in its place.
+    /// Bots has a column of its own in its place.
     fn lead_aside(&self) -> f32 {
         if self.bots_listed() { 0. } else { self.aside_width() }
     }

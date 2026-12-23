@@ -94,7 +94,6 @@ impl Row<'_> {
     }
 }
 
-/// The rows of `threads`, newest first.
 fn rows<'a>(threads: &[&'a Delegation], stacked: bool) -> Vec<Row<'a>> {
     let mut out = Vec::new();
     for entry in by_goal(threads).into_iter().rev() {
@@ -116,12 +115,12 @@ fn rows<'a>(threads: &[&'a Delegation], stacked: bool) -> Vec<Row<'a>> {
     out
 }
 
-/// The task of `d` while its goal is open: only that task's state says whether the goal is still reachable there.
+/// Only that task's state says whether the goal is still reachable there.
 fn goal_task(d: &Delegation) -> Option<&str> {
     (!d.bot_task.is_empty() && d.goal.as_ref().is_some_and(|g| g.open())).then_some(d.bot_task.as_str())
 }
 
-/// Whether a bot with tasks shows thread `d` here. An old goal stays open when its task is imported as closed.
+/// An old goal stays open when its task is imported as closed.
 fn without_task(d: &Delegation, closed: impl Fn(&str) -> bool) -> bool {
     d.bot_task.is_empty() || goal_task(d).is_some_and(closed)
 }
@@ -184,7 +183,6 @@ fn state_parts(goal: &Goal) -> Vec<String> {
     parts
 }
 
-/// The bot a goal was handed to, by name, when another bot than the one shown answers for it.
 fn handed_to(goal: &Goal, shown: &str, name_of: impl Fn(&str) -> Option<String>) -> Option<String> {
     (!goal.owner.is_empty() && goal.owner != shown).then(|| name_of(&goal.owner).unwrap_or_else(|| goal.owner.clone()))
 }

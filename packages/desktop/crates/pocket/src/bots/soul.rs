@@ -25,17 +25,8 @@ const SOUL: &str = "SOUL.md";
 /// What the owner did, each naming its bot: an event is handled after the view may have moved on.
 #[derive(Clone, Debug, PartialEq)]
 pub(crate) enum SoulEvent {
-    Read {
-        bot: String,
-        path: String,
-    },
-    Write {
-        bot: String,
-        path: String,
-        content: String,
-        base: String,
-    },
-    /// The instructions were saved, or their edits dropped.
+    Read { bot: String, path: String },
+    Write { bot: String, path: String, content: String, base: String },
     Close,
 }
 
@@ -46,7 +37,6 @@ pub(crate) struct Frame {
     pub drafts: Vec<Draft>,
 }
 
-/// Which of the two the view draws.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub(crate) enum Part {
     #[default]
@@ -57,17 +47,12 @@ pub(crate) enum Part {
 pub(crate) struct SoulView {
     frame: Frame,
     part: Part,
-    /// Each bot's SOUL.md, kept with its unsaved text while another bot shows.
     docs: HashMap<String, FileDoc>,
     text: Entity<TextareaState>,
-    /// The bot whose text the field holds.
     holds: String,
-    /// The skill whose file shows.
     skill: Option<FileDoc>,
-    /// The proposed skill whose text shows.
     draft: Option<String>,
     writes: Writes,
-    /// Holds the focus while the instructions are edited.
     form: FocusHandle,
     _sub: Subscription,
 }
@@ -109,7 +94,7 @@ impl SoulView {
         self.form.contains_focused(window, cx)
     }
 
-    /// Reads again what the connection took the answer to; it tells whether a save made it.
+    /// The read tells whether a save cut off by the drop made it.
     pub(crate) fn reconnected(&mut self, cx: &mut Context<Self>) {
         let cut_off: Vec<_> = self.open_docs().filter(|d| d.in_flight()).map(|d| (d.bot_id.clone(), d.path.clone())).collect();
         for (bot, path) in cut_off {
@@ -133,14 +118,13 @@ impl SoulView {
         }
     }
 
-    /// Reads SOUL.md again, as the bot may have rewritten it while it was hidden, unless the owner's text isn't saved.
+    /// The bot may have rewritten SOUL.md while it was hidden.
     pub(crate) fn reread(&mut self, cx: &mut Context<Self>) {
         if self.docs.get(&self.frame.bot.id).is_some_and(|d| d.status() == DocStatus::Saved) {
             cx.emit(SoulEvent::Read { bot: self.bot(), path: SOUL.into() });
         }
     }
 
-    /// Leaving the bot: only text not yet saved is kept.
     pub(crate) fn leave(&mut self) {
         self.docs.retain(|_, d| d.status() != DocStatus::Saved);
         (self.skill, self.draft) = (None, None);
@@ -208,7 +192,6 @@ impl SoulView {
         cx.notify();
     }
 
-    /// Puts back the text the file has.
     fn replace(&mut self, text: impl FnOnce(&mut FileDoc) -> Option<String>, window: &mut Window, cx: &mut Context<Self>) {
         if let Some(text) = self.docs.get_mut(&self.frame.bot.id).and_then(text) {
             self.fill(text, window, cx);
@@ -221,7 +204,6 @@ impl SoulView {
         cx.notify();
     }
 
-    /// Shows the row's text, or hides it when shown.
     fn toggle_skill(&mut self, row: &SkillRow, cx: &mut Context<Self>) {
         let shown = self.shows(row);
         (self.skill, self.draft) = (None, None);
@@ -398,7 +380,6 @@ impl SoulView {
         named(record(super::manage::logic::Group::Skills, "skill-", &r.name), head).children(self.writes.note(&of)).children(text)
     }
 
-    /// What Approve and Dismiss send for a skill that asks for them.
     fn skill_answers(&self, of: &str, r: &SkillRow) -> Option<(Write, Write)> {
         let yes = |send: Box<dyn Fn(&agents::Outbox) -> String>| Write::new(format!("{of}/approve"), "approve this skill", send);
         let no = |send: Box<dyn Fn(&agents::Outbox) -> String>| Write::new(format!("{of}/dismiss"), "dismiss this skill", send);

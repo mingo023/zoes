@@ -22,7 +22,6 @@ use gpui_kit::*;
 use theme::*;
 use ui::Variant;
 
-/// How many of a wake's runs show under it.
 const RUNS: usize = 10;
 
 #[derive(Clone, Debug, PartialEq)]
@@ -33,7 +32,6 @@ pub(crate) enum Wake {
     Bot(String),
 }
 
-/// One wake: its mark, its lines, which `press` may open, and what follows them.
 fn row(id: impl Into<ElementId>, glyph: &str, lines: Stateful<Div>) -> Stateful<Div> {
     div()
         .id(id)
@@ -57,13 +55,11 @@ fn lines(id: impl Into<ElementId>, title: String, under: impl IntoIterator<Item 
         .children(under.map(|l| div().text_size(px(12.)).line_height(px(17.)).text_color(TEXT_2).child(l)))
 }
 
-/// Turns a wake on or off by `write`.
 fn switch(id: impl Into<ElementId>, on: bool, of: &str, writes: &Writes, write: Write) -> Stateful<Div> {
     let sends = writes.clone();
     writes.press(of, filled_stop(ui::switch(id, on)), move |_, _, cx| sends.send(write.clone(), cx))
 }
 
-/// What a wake's changes are of.
 fn key_of(bot: &str, wake: &Wake) -> String {
     match wake {
         Wake::Automation(id) => format!("wake-{id}"),
@@ -144,7 +140,6 @@ impl Desktop {
         named(record(Group::Automations, "", &a.id), row).children(self.bot_screens.writes.note(&of)).children(runs)
     }
 
-    /// A firing: when, how it went, and the way to its task.
     fn wake_run(&self, bot: &BotInfo, r: &Run, cx: &mut Context<Self>) -> Stateful<Div> {
         let at = crate::automations::logic::stamp(r.started_at, now_ms(), &Local);
         let task = (self.tasks_available() && !r.bot_task.is_empty()).then(|| {

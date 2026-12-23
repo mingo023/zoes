@@ -21,7 +21,6 @@ use theme::*;
 use ui::{Mood, Variant};
 
 const MOST_TEXT: usize = 8_000;
-/// The sheet, as its drop cue names it.
 pub(super) const SHEET: &str = "task-sheet";
 
 pub(super) struct NewForm {
@@ -29,11 +28,9 @@ pub(super) struct NewForm {
     criteria: Entity<TextareaState>,
     criteria_open: bool,
     pub(super) files: Uploads,
-    /// Each file's Remove, by the file's key.
     removes: HashMap<usize, FocusHandle>,
     add: FocusHandle,
     scroll: ScrollHandle,
-    /// What still has to be filled in shows once Create was pressed.
     tried: bool,
     window: AnyWindowHandle,
 }
@@ -76,7 +73,6 @@ fn checks(text: &str) -> Vec<String> {
     text.lines().map(str::trim).filter(|l| !l.is_empty()).map(str::to_string).collect()
 }
 
-/// What stops the task from being created, the first field first.
 fn missing(bot: Option<&BotInfo>, project: &str, text: &str, criteria: usize) -> Option<&'static str> {
     if text.trim().is_empty() {
         return Some("Describe the task.");
@@ -91,7 +87,6 @@ fn missing(bot: Option<&BotInfo>, project: &str, text: &str, criteria: usize) ->
     (criteria > MOST).then_some("Use up to 20 criteria.")
 }
 
-/// Reads `file` whole, unless it is more than one may hold.
 fn read(file: DraftFile) -> Result<(String, Vec<u8>), Upload> {
     let failed = |why: String| Upload::Failed { bot: String::new(), why };
     if let DraftFile::Path(path) = &file
@@ -110,13 +105,12 @@ fn stem_and_ending(name: &str) -> (&str, &str) {
     }
 }
 
-/// The project a bot starts on: the one asked for while it works there, else its first.
 fn project_for(bot: &BotInfo, wanted: &str) -> String {
     if bot.projects.iter().any(|p| p == wanted) { wanted.to_string() } else { bot.projects.first().cloned().unwrap_or_default() }
 }
 
 impl NewForm {
-    /// Does `f` in the app's window once what runs now is done; pocketd's answers come without one.
+    /// pocketd's answers come without a window.
     pub(super) fn in_window(&self, cx: &mut Context<Desktop>, f: impl FnOnce(&mut Desktop, &mut Window, &mut Context<Desktop>) + 'static) {
         let (this, handle) = (cx.weak_entity(), self.window);
         cx.defer(move |cx| _ = handle.update(cx, |_, window, cx| this.update(cx, |d, cx| f(d, window, cx))));
@@ -124,7 +118,6 @@ impl NewForm {
 }
 
 impl Desktop {
-    /// Opens the sheet as it was left, for the bot on screen when there is one.
     pub(crate) fn open_new_task(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         if !self.tasks_available() {
             return;
@@ -208,7 +201,6 @@ impl Desktop {
         .detach();
     }
 
-    /// Takes files picked or dropped into the draft, and brings the first of them into view.
     fn add_new_files(&mut self, paths: Vec<std::path::PathBuf>, cx: &mut Context<Self>) {
         let f = &mut self.bot_screens.tasks.form;
         f.files.add(paths.into_iter().map(DraftFile::Path));
@@ -228,7 +220,6 @@ impl Desktop {
         cx.notify();
     }
 
-    /// Puts every file not there yet where the chosen bot runs.
     fn send_new_files(&mut self, cx: &mut Context<Self>) {
         let bot = self.store.bots.new_task.bot.clone();
         if bot.is_empty() {
@@ -266,7 +257,6 @@ impl Desktop {
         .detach();
     }
 
-    /// Takes pocketd's answer to a file of the new task; false when `request` was none.
     pub(crate) fn new_file_answered(&mut self, request: &str, error: Option<&agents::bots::BotError>, cx: &mut Context<Self>) -> bool {
         let took = self.bot_screens.tasks.form.files.answered(request, error.map(|e| e.message.trim()));
         if took {
@@ -295,14 +285,12 @@ impl Desktop {
         cx.notify();
     }
 
-    /// Follows a create pocketd took, in the window it was made in.
     pub(super) fn show_created(&mut self, cx: &mut Context<Self>) {
         if self.agents.work.creating.as_ref().is_some_and(|c| c.made.is_some()) {
             self.bot_screens.tasks.form.in_window(cx, |d, window, cx| d.settle_created(window, cx));
         }
     }
 
-    /// Shows the task just made, and starts the sheet over.
     fn settle_created(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         let Some(key) = self.agents.work.creating.as_ref().and_then(|c| c.made.clone()) else { return };
         let suggested = self.agents.work.creating.take().is_some_and(|c| !c.new.suggestion_id.is_empty());
@@ -448,7 +436,6 @@ impl Desktop {
         sheet_frame(title.into_any_element(), 520., body, foot, Some((&f.scroll, zone)), window, cx)
     }
 
-    /// A file, how its upload goes under its name, and what can be done about it.
     fn new_file_row(&self, i: usize, cx: &mut Context<Self>) -> Stateful<Div> {
         let f = &self.bot_screens.tasks.form.files.files[i];
         let (key, name) = (f.key, SharedString::from(f.file.name()));

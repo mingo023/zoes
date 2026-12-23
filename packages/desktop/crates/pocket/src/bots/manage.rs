@@ -32,10 +32,8 @@ use ui::{Look, Mood, Variant};
 
 pub(super) const FADE: Duration = Duration::from_millis(140);
 const WIDTH: f32 = 720.;
-/// Below this width a value goes under its label.
 pub(super) const STACKED: f32 = 520.;
 
-/// The picker whose choices show.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(crate) enum Menu {
     Agent,
@@ -62,12 +60,10 @@ fn settings() -> Vec<Item> {
 
 const ENTRY: f32 = 48.;
 
-/// The name of the record `key` in `group`, for a capture to find it by.
 pub(super) fn record(group: Group, kind: &str, key: &str) -> SharedString {
     format!("manage-{group:?}-{kind}{}", segment(key)).into()
 }
 
-/// A row of such a list: its mark, a title and a line under it.
 fn entry(id: impl Into<ElementId>, lead: impl IntoElement, title: String, sub: String) -> Stateful<Div> {
     let text = div()
         .flex_1()
@@ -87,7 +83,6 @@ fn entry(id: impl Into<ElementId>, lead: impl IntoElement, title: String, sub: S
         .child(text)
 }
 
-/// What was typed for one bot and not saved yet; none is as pocketd has it.
 #[derive(Clone, Default)]
 struct Drafts {
     limit: Option<String>,
@@ -95,7 +90,6 @@ struct Drafts {
     folder: Option<String>,
 }
 
-/// What a change to `field` of the bot is called, shown in `group`; none names the page's top.
 pub(super) fn save_key(bot: &str, group: Option<Group>, field: &str) -> String {
     format!("{}/{field}", group_key(bot, group))
 }
@@ -105,7 +99,6 @@ fn group_key(bot: &str, group: Option<Group>) -> String {
     format!("manage-{bot}-{group}")
 }
 
-/// A change of `patch` alone, which what it is `of` shows.
 fn save_of(bot: &str, group: Option<Group>, patch: BotPatch) -> Write {
     let fields = serde_json::to_value(&patch).ok().and_then(|v| v.as_object().map(|o| o.keys().cloned().collect::<Vec<_>>().join("+")));
     let (key, bot) = (save_key(bot, group, &fields.unwrap_or_default()), bot.to_string());
@@ -114,20 +107,16 @@ fn save_of(bot: &str, group: Option<Group>, patch: BotPatch) -> Write {
 
 pub(crate) struct Manage {
     pub(super) paper: Entity<Region>,
-    /// The bot and page last drawn, when they came in, and how many did before them.
     shown: Option<(String, Tab, Option<pages::Page>)>,
     entered: Option<Instant>,
     entries: usize,
     /// The next page to come in was reached with the keyboard, so it shows at once.
     pub(super) still: bool,
-    /// The bot the page was last drawn for, the group open on it, when it opened and how many did before it.
     bot: String,
     open: Option<Group>,
     opened: Option<Instant>,
     openings: usize,
-    /// The group a link opened, scrolled to once drawn.
     reveal: Option<Group>,
-    /// The group just pressed open, whose first value must end up in view.
     peek: Option<Group>,
     rows: Rows<Item>,
     /// What of each setting holds the focus, so that it stays drawn out of view.
@@ -142,7 +131,6 @@ pub(crate) struct Manage {
     projects: UniformListScrollHandle,
     project: Roving,
     purpose: FocusHandle,
-    /// The automation whose runs show.
     pub(super) runs_of: Option<String>,
     pub(crate) pages: pages::Pages,
     threads: Rows<threads::RowId>,
@@ -200,7 +188,6 @@ impl Manage {
         self.reads.came(chat);
     }
 
-    /// Which entrance is under way for the page about to be drawn, if one is.
     pub(super) fn entering(&mut self, bot: &str, tab: Tab, reduced: bool) -> Option<usize> {
         let now = (bot.to_string(), tab, self.pages.route.page().filter(|_| tab == Tab::Manage));
         let still = std::mem::take(&mut self.still) || reduced;
@@ -226,7 +213,6 @@ impl Manage {
     }
 }
 
-/// A setting: what it is, a note under it when it needs one, and its control at the end.
 fn setting(label: impl Into<SharedString>, note: Option<SharedString>, control: impl IntoElement) -> Div {
     div()
         .min_h(px(48.))
@@ -247,23 +233,19 @@ fn setting(label: impl Into<SharedString>, note: Option<SharedString>, control: 
         .child(control)
 }
 
-/// A named part of an open group.
 pub(super) fn part(label: &'static str) -> Div {
     div().px(px(10.)).pt(px(12.)).pb(px(4.)).text_size(px(12.)).line_height(px(17.)).font_weight(FontWeight::MEDIUM).text_color(TEXT_2).child(label)
 }
 
-/// A line of plain text in an open group.
 pub(super) fn line(text: impl Into<SharedString>) -> Div {
     div().px(px(10.)).py(px(6.)).text_size(px(13.)).line_height(px(19.)).text_color(TEXT_2).child(text.into())
 }
 
-/// Something here that couldn't be loaded, and what tries again.
 fn failed_line(text: &'static str, retry: Stateful<Div>) -> Div {
     line(text).flex().items_center().justify_between().text_color(FAILED_TEXT).child(retry)
 }
 
 impl Desktop {
-    /// Opens the shown bot's Manage page, on `group` when one is named.
     pub(crate) fn open_manage(&mut self, group: Option<Group>, cx: &mut Context<Self>) {
         if let Some(bot) = self.shown_bot() {
             self.bot_screens.manage.bot = bot.id;
@@ -275,7 +257,6 @@ impl Desktop {
         self.change_tab(Tab::Manage, cx);
     }
 
-    /// ⌘,: Manage of the shown bot on the Bots page, the app's settings anywhere else.
     pub(crate) fn settings_key(&mut self, a: &crate::actions::OpenSettings, window: &mut Window, cx: &mut Context<Self>) {
         let open = self.bot_screens.home_shown || !self.bots_narrow();
         if open && !self.on_tasks() && self.shown_bot().is_some() {
@@ -293,7 +274,6 @@ impl Desktop {
         cx.notify();
     }
 
-    /// Shuts the instructions, giving Edit the focus if they had it.
     pub(super) fn shut_purpose(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         if self.bot_screens.manage.open != Some(Group::Purpose) {
             return;
@@ -320,7 +300,6 @@ impl Desktop {
         }
     }
 
-    /// Sends a change to `bot`, saying in its group while it is on its way and when pocketd refused it.
     pub(super) fn manage_save(&mut self, bot: &str, group: Option<Group>, patch: BotPatch, cx: &mut Context<Self>) {
         // pocketd opens the home chat of a bot it moves; asking too would race it.
         if patch.host.is_some() && !self.bot_screens.writes.down() {
@@ -329,7 +308,6 @@ impl Desktop {
         self.write_bot(save_of(bot, group, patch), cx);
     }
 
-    /// Takes pocketd's refusal of a page shown here; false when it answers something else.
     pub(super) fn manage_reply(&mut self, request: &str, error: Option<&BotError>, cx: &mut Context<Self>) -> bool {
         let screens = &mut self.bot_screens;
         let refused = error.is_some()
@@ -350,8 +328,6 @@ impl Desktop {
         writes.note(&of).or_else(|| writes.pending(&of).then(|| line("Saving…")))
     }
 
-    /// Escape on Manage: leaves the page or the form that is open, giving what opened it the focus; false when none is.
-    /// In a chat opened from a page it goes back there.
     pub(super) fn escape_manage(&mut self, window: &mut Window, cx: &mut Context<Self>) -> bool {
         if self.source_page().is_some() {
             self.back_to_page(window, cx);
@@ -519,27 +495,22 @@ impl Desktop {
         self.bot_screens.writes.down().then(|| self.offline_line("").px(px(10.)).py(px(6.)).mb(px(8.)).rounded(px(8.)).bg(FILL_2))
     }
 
-    /// Says `bot`'s machine is away, in a group with something that needs it.
     pub(super) fn machine_note(&self, bot: &BotInfo) -> Option<Div> {
         (!self.bot_reachable(bot) && !self.bot_screens.writes.down()).then(|| self.offline_line(&bot.host).px(px(10.)).py(px(6.)))
     }
 
-    /// Whether the bot's work is kept as tasks: not where it runs on a computer whose Zoes is from before them.
     pub(crate) fn has_tasks(&self, bot: &BotInfo) -> bool {
         self.tasks_available() && self.agents.work.heard.get(&bot.host).is_none_or(|h| h.state != "outdated")
     }
 
-    /// Whether the machine the bot runs on answers.
     pub(crate) fn bot_reachable(&self, bot: &BotInfo) -> bool {
         bot.host_error.is_empty() && (bot.host.is_empty() || super::soul::settings::link_word(self.fleet.hosts.links.get(&bot.host)) == "Online")
     }
 
-    /// Whether something that needs the bot's machine can be done now.
     pub(crate) fn bot_here(&self, bot: &BotInfo) -> bool {
         !self.bot_screens.writes.down() && self.bot_reachable(bot)
     }
 
-    /// What changes the bot itself: its purpose, whether it notifies and whether it takes new work.
     fn manage_controls(&mut self, bot: &BotInfo, cx: &mut Context<Self>) -> Div {
         let muted = self.bot_muted(&bot.id);
         let id = bot.id.clone();
@@ -573,7 +544,6 @@ impl Desktop {
             .children(self.bot_screens.writes.note(&group_key(&bot.id, None)))
     }
 
-    /// A body just opened fades in; one already open stays as it is.
     fn fade_in(&self, body: Div, cx: &App) -> AnyElement {
         let m = &self.bot_screens.manage;
         if cx.reduce_motion() || !m.opened.is_some_and(|t| t.elapsed() < FADE) {
@@ -654,7 +624,6 @@ impl Desktop {
         }
     }
 
-    /// What the bot suggests remembering, still open.
     fn lessons(&self, bot: &BotInfo) -> Vec<super::memory::logic::Lesson> {
         use crate::bot_chat::proposal::{Shown, shown};
         let scopes = super::memory::logic::scopes(&bot.projects, &self.store.ids);

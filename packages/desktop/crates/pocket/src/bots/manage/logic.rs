@@ -5,7 +5,6 @@ use agents::bots::{Fact, Skill};
 use gpui_kit::{Pixels, px};
 use std::time::Instant;
 
-/// What opens on the page, one at a time.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(crate) enum Group {
     Purpose,
@@ -18,7 +17,6 @@ pub(crate) enum Group {
 }
 
 impl Group {
-    /// The rows under the bot's own controls: each with its icon and name.
     pub(super) const ROWS: [(Group, &'static str, &'static str); 6] = [
         (Group::Automations, "bolt", "Automations"),
         (Group::Memory, "file", "Memory"),
@@ -28,7 +26,6 @@ impl Group {
         (Group::Activity, "activity", "Activity"),
     ];
 
-    /// What a change to the group is, in "Couldn’t save {it}."
     pub(super) fn what(self) -> &'static str {
         match self {
             Group::Purpose => "the instructions",
@@ -42,7 +39,6 @@ impl Group {
     }
 }
 
-/// The linked computer Manage waits on for its agents: asked once each time it is reached.
 #[derive(Default)]
 pub(super) struct Asked {
     host: Option<String>,
@@ -51,7 +47,6 @@ pub(super) struct Asked {
 }
 
 impl Asked {
-    /// Waits on `host`, or on nothing once it said or dropped; true when a wait starts.
     pub(super) fn wait_on(&mut self, host: Option<&str>, now: Instant) -> bool {
         if host == self.host.as_deref() {
             return false;
@@ -60,7 +55,7 @@ impl Asked {
         host.is_some()
     }
 
-    /// Asks unless it did; `ask` is false while the computer's channel isn't open yet.
+    /// `ask` is false while the computer's channel isn't open yet.
     pub(super) fn send(&mut self, ask: impl FnOnce(&str) -> bool) {
         if let Some(host) = self.host.as_deref().filter(|_| !self.sent) {
             self.sent = ask(host);
@@ -68,7 +63,6 @@ impl Asked {
     }
 }
 
-/// What the page knows of the agents on a bot's computer.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(super) enum Known {
     Listed,
@@ -96,7 +90,6 @@ pub(super) fn automations(wakes: &[&Automation], rules: usize) -> String {
     }
 }
 
-/// Memory at a glance: what waits on the owner first, then how much is kept.
 pub(super) fn memory(facts: Option<&[Fact]>, suggested: usize) -> String {
     let Some(facts) = facts else { return String::new() };
     let live = facts.iter().filter(|f| f.state != "archived").count();
@@ -126,18 +119,16 @@ pub(super) fn activity(suggested: usize, threads: bool) -> &'static str {
     }
 }
 
-/// How many tasks at once `text` asks for, when it is a number pocketd takes.
+/// 1..=20 is the range pocketd takes.
 pub(super) fn at_once(text: &str) -> Option<u32> {
     text.trim().parse().ok().filter(|n| (1..=20).contains(n))
 }
 
-/// `list` with what was typed at its end; none when it is blank or already there.
 pub(super) fn with_new(list: &[String], typed: &str) -> Option<Vec<String>> {
     let typed = typed.trim();
     (!typed.is_empty() && !list.iter().any(|l| l == typed)).then(|| list.iter().cloned().chain([typed.to_string()]).collect())
 }
 
-/// What deleting a bot takes with it, from pocketd's count of its tasks.
 pub(crate) fn delete_text(bot: &str, tasks: usize, active: usize) -> String {
     let owns = match tasks {
         0 => format!("This deletes {bot}’s chats, memory, skills and automations."),
@@ -152,10 +143,8 @@ pub(crate) fn delete_text(bot: &str, tasks: usize, active: usize) -> String {
     format!("{owns}{working} Branches with commits and worktrees with unsaved changes stay. You can’t undo this.")
 }
 
-/// A group's heading and the first value under it.
 const FIRST_VALUE: Pixels = px(120.);
 
-/// How far to scroll so a group `height` tall, now at `top`, shows its first value above `bottom`.
 pub(super) fn peek(top: Pixels, height: Pixels, bottom: Pixels) -> Pixels {
     (top + height.min(FIRST_VALUE) - bottom).max(px(0.))
 }

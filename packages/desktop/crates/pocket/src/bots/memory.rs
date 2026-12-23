@@ -23,7 +23,6 @@ use theme::*;
 use ui::Variant;
 use ui::nested_scroll::{Wheeled, inner_wheel};
 
-/// Past this many rows the list scrolls on its own.
 const FLAT: usize = 8;
 const HEIGHT: f32 = 420.;
 
@@ -54,15 +53,12 @@ pub(crate) struct MemoryView {
     rows: Vec<Row>,
     list: ListState,
     wheel: Wheeled,
-    /// The page's own scrolling, which the list hands the wheel to at its ends.
     page: Wheeled,
     writes: Writes,
     keys: MenuKeys,
     at: Roving,
-    /// The button of what was last edited, which has the focus back after.
     opener: FocusHandle,
     edited: String,
-    /// Holds the focus while a row is edited.
     form: FocusHandle,
 }
 
@@ -135,7 +131,6 @@ impl MemoryView {
         cx.notify();
     }
 
-    /// Puts the row back once pocketd took its new text.
     fn edit_done(&self, id: &str, cx: &mut Context<Self>) -> impl Fn(&mut Desktop, &mut Window, &mut Context<Desktop>) + 'static {
         let (view, id) = (cx.entity(), id.to_string());
         move |_, window, cx| {
@@ -147,7 +142,6 @@ impl MemoryView {
         }
     }
 
-    /// Leaves the edit that is open, giving what opened it the focus.
     pub(crate) fn escape(&mut self, window: &mut Window, cx: &mut Context<Self>) -> bool {
         let Some(id) = self.editing.take() else { return false };
         self.writes.forget(&format!("fact-{id}"));
@@ -159,7 +153,6 @@ impl MemoryView {
         true
     }
 
-    /// `button`, tracked when it is what `id` was last edited from.
     fn opens(&self, id: &str, button: Stateful<Div>) -> Stateful<Div> {
         if self.edited == id { button.track_focus(&self.opener) } else { button }
     }
@@ -203,7 +196,6 @@ impl MemoryView {
         self.change(&fact, FactChange::Text(text), cx);
     }
 
-    /// The rows as they are now; the list keeps its place when some of them change.
     fn place_rows(&mut self, memory: &Memory) {
         let rows = logic::rows(memory, &self.frame.lessons, self.history, self.archived_open);
         if let Some((gone, came)) = super::tasks::logic::splice(&self.rows, &rows) {
@@ -273,7 +265,6 @@ impl MemoryView {
         }
     }
 
-    /// The field in a row's place while its text is edited.
     fn edit_row(&self, key: &str, save: &'static str, cx: &mut Context<Self>) -> AnyElement {
         let field = ui::field_box()
             .id("field-text")

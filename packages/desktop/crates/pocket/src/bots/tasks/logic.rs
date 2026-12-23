@@ -8,7 +8,7 @@ use std::ops::Range;
 use std::time::{Duration, Instant};
 use theme::{GOAL_TEXT, SUCCESS_TEXT, TEXT_2, Token, WAITING_TEXT, WORKING};
 
-/// A state's word and mark. A state this app doesn't know reads as pocketd sent it.
+/// A state this app doesn't know reads as pocketd sent it.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub(crate) struct Look {
     pub icon: &'static str,
@@ -53,7 +53,6 @@ pub(crate) fn count(counts: &WorkCounts, state: &str) -> u32 {
     }
 }
 
-/// Whether the task waits on its owner.
 pub(crate) fn waits(row: &WorkRow) -> bool {
     matches!(row.state.as_str(), "needs" | "review")
 }
@@ -66,16 +65,14 @@ fn join(said: &str, more: &str) -> String {
     }
 }
 
-/// What has the focus when a key is pressed on Tasks.
 #[derive(Clone, Copy, PartialEq)]
 pub(super) enum On {
     Page,
     Gutter,
-    /// A field, a button or anything else with keys of its own.
     Other,
 }
 
-/// Whether the page takes `key`. From the diff's gutter, where a new note leaves the focus, it takes only Send back's.
+/// From the diff's gutter, where a new note leaves the focus, it takes only Send back's.
 pub(super) fn hears(key: &str, modified: bool, on: On) -> bool {
     !modified && (on == On::Page || on == On::Gutter && key == "s")
 }
@@ -85,7 +82,6 @@ pub(super) fn acts_once(key: &str) -> bool {
     matches!(key, "a" | "s" | "c" | "/" | "enter")
 }
 
-/// Why a planned task waits.
 pub(crate) fn waiting_for(row: &WorkRow, bot: &str) -> String {
     match (row.reason.as_str(), row.queue) {
         ("start", _) => "Starts when you say so".into(),
@@ -95,7 +91,6 @@ pub(crate) fn waiting_for(row: &WorkRow, bot: &str) -> String {
     }
 }
 
-/// The heading over a planned task's queue box and the line under it.
 pub(super) fn planned(row: &WorkRow, bot: &str, paused: bool) -> (String, String) {
     if !paused {
         let said = if row.reason == "start" { format!("{bot} suggested this task.") } else { format!("Starts when {bot} has a free slot.") };
@@ -109,7 +104,6 @@ pub(super) fn planned(row: &WorkRow, bot: &str, paused: bool) -> (String, String
     }
 }
 
-/// What failed and why, without the why where it says both already.
 pub(crate) fn failure(said: &str, why: &str) -> (String, Option<String>) {
     match why.trim() {
         "" => (said.into(), None),
@@ -118,7 +112,6 @@ pub(crate) fn failure(said: &str, why: &str) -> (String, Option<String>) {
     }
 }
 
-/// Why the task needs its owner when no question does, or how it closed.
 pub(crate) fn reason(row: &WorkRow) -> String {
     let text = row.reason_text.as_str();
     match row.reason.as_str() {
@@ -141,7 +134,7 @@ fn code(text: &str) -> String {
     if text.contains('`') { format!("`` {text} ``") } else { format!("`{text}`") }
 }
 
-/// The reason in full, as markdown. A blocked branch's `reason_text` is only its folder, or its name when it is gone.
+/// A blocked branch's `reason_text` is only its folder, or its name when it is gone.
 pub(crate) fn reason_said(row: &WorkRow) -> String {
     let (text, branch) = (row.reason_text.as_str(), row.reason_branch.as_str());
     match row.reason.as_str() {
@@ -153,7 +146,6 @@ pub(crate) fn reason_said(row: &WorkRow) -> String {
     }
 }
 
-/// A row's third line, where it can change what to open next: its question, reason or latest step. Else empty.
 pub(crate) fn preview(row: &WorkRow, bot: &str) -> String {
     let said = match row.state.as_str() {
         "planned" => waiting_for(row, bot),
@@ -172,17 +164,14 @@ pub(crate) fn preview(row: &WorkRow, bot: &str) -> String {
     plain(&said)
 }
 
-/// Whether the row has a third line, known before it is laid out.
 pub(crate) fn tall(row: &WorkRow) -> bool {
     row.copy || !preview(row, "").is_empty()
 }
 
-/// One line of a summary without its Markdown marks.
 fn plain(text: &str) -> String {
     text.split_whitespace().collect::<Vec<_>>().join(" ").replace("**", "").replace('`', "")
 }
 
-/// Who asked for the task: "You", the bot, or what fired.
 pub(crate) fn requester(row: &WorkRow, bot: &str) -> String {
     match row.origin.as_str() {
         "owner" => "You".into(),
@@ -201,7 +190,6 @@ pub(crate) enum Line {
     Row(usize),
 }
 
-/// The list's lines: each state's heading over its rows, in the order pocketd sent them.
 pub(crate) fn lines(rows: &[WorkRow]) -> Vec<Line> {
     let mut out = Vec::new();
     for (i, r) in rows.iter().enumerate() {
@@ -213,7 +201,7 @@ pub(crate) fn lines(rows: &[WorkRow]) -> Vec<Line> {
     out
 }
 
-/// What names a line whatever its place, to tell which moved; a row also by its height, to measure it again.
+/// A row is also named by its height, so a change of it measures the row again.
 #[derive(Clone, Debug, PartialEq)]
 pub(crate) enum LineId {
     Heading(String),
@@ -244,14 +232,13 @@ pub(crate) fn row_height(tall: bool) -> f32 {
     if tall { TALL } else { SHORT }
 }
 
-/// How far below the view's top line `ix` starts, with the list scrolled to `top`: a line and how much of it is above.
+/// `top` is a line and how much of it is above the view.
 pub(crate) fn place(lines: &[LineId], top: (usize, f32), ix: usize) -> f32 {
     let sum = |r: Range<usize>| lines.get(r).unwrap_or_default().iter().map(LineId::height).sum::<f32>();
     if ix >= top.0 { sum(top.0..ix) - top.1 } else { -sum(ix..top.0) - top.1 }
 }
 
-/// Where the view starts so that line `ix` is in it, and its heading when it is the first under one; none when they
-/// are. The list knows only the heights it has drawn, so it can't tell for a line that just came.
+/// The list knows only the heights it has drawn, so it can't tell for a line that just came.
 pub(crate) fn shown_from(lines: &[LineId], top: (usize, f32), view: f32, ix: usize) -> Option<(usize, f32)> {
     let head = if ix > 0 && matches!(lines[ix - 1], LineId::Heading(_)) { ix - 1 } else { ix };
     if view <= 0. || place(lines, top, head) < 0. {
@@ -269,7 +256,6 @@ pub(crate) fn shown_from(lines: &[LineId], top: (usize, f32), view: f32, ix: usi
     Some((from, offset))
 }
 
-/// The lines that stand anywhere in the `h` below `y`.
 pub(crate) fn within(lines: &[LineId], top: (usize, f32), y: f32, h: f32) -> Range<usize> {
     let mut at = place(lines, top, 0);
     let (mut from, mut to) = (lines.len(), lines.len());
@@ -294,7 +280,6 @@ pub(crate) fn line_ids(lines: &[Line], rows: &[WorkRow]) -> Vec<LineId> {
     lines.iter().map(id).collect()
 }
 
-/// The one run of `old` that `new` replaces, and how many take its place; none when they are the same.
 pub(crate) fn splice<T: PartialEq>(old: &[T], new: &[T]) -> Option<(Range<usize>, usize)> {
     let head = old.iter().zip(new).take_while(|(a, b)| a == b).count();
     let tail = old[head..].iter().rev().zip(new[head..].iter().rev()).take_while(|(a, b)| a == b).count();
@@ -302,7 +287,6 @@ pub(crate) fn splice<T: PartialEq>(old: &[T], new: &[T]) -> Option<(Range<usize>
     (!gone.is_empty() || came > 0).then_some((gone, came))
 }
 
-/// Where the line at the top of the view went, or the first under it that is still there.
 pub(crate) fn kept<T>(old: &[T], new: &[T], top: usize, same: impl Fn(&T, &T) -> bool) -> Option<(usize, bool)> {
     old[top..].iter().enumerate().find_map(|(n, was)| Some((new.iter().position(|is| same(was, is))?, n == 0)))
 }
@@ -320,10 +304,8 @@ pub(crate) fn projects<'a>(rows: impl Iterator<Item = &'a WorkRow>) -> Vec<(Stri
     out
 }
 
-/// Past this many at once the list changes without motion.
 const MOVES: usize = 3;
 
-/// The tasks that came to a group, and the place of the one that left its own.
 pub(crate) fn moved(before: &[WorkRow], now: &[WorkRow]) -> (Vec<TaskKey>, Option<usize>) {
     fn place(r: &WorkRow) -> (&str, &str, &str) {
         (&r.bot_id, &r.task_id, &r.state)
@@ -337,15 +319,12 @@ pub(crate) fn moved(before: &[WorkRow], now: &[WorkRow]) -> (Vec<TaskKey>, Optio
     (came, if let [one] = left[..] { Some(one) } else { None })
 }
 
-/// Where the one Back arrow of what is on screen goes, and Escape with it.
 #[derive(Clone, Copy, PartialEq, Debug)]
 pub(crate) enum Way {
     Queue,
     Bot,
 }
 
-/// How the owner came to what is on screen: `from_bot` when a bot's page led here, `direct` when it led straight to the
-/// task, `reading` when a narrow page shows the task and not the queue.
 #[derive(Clone, Copy)]
 pub(crate) struct Came {
     pub from_bot: bool,
@@ -359,10 +338,8 @@ pub(crate) fn way_back(came: Came) -> Option<Way> {
     if came.narrow && came.reading && !(came.from_bot && came.direct) { Some(Way::Queue) } else { to_bot }
 }
 
-/// Below this width the list and the task take turns, with Back between them.
 pub(crate) const NARROW: f32 = 700.;
 
-/// The list's width beside the task, in a page `width` wide.
 pub(crate) fn list_width(width: f32) -> f32 {
     match width {
         w if w <= 880. => 270.,
@@ -371,7 +348,6 @@ pub(crate) fn list_width(width: f32) -> f32 {
     }
 }
 
-/// The paper's side inset at that page width.
 pub(crate) fn inset(width: f32) -> f32 {
     match width {
         w if w <= 880. => 14.,
@@ -384,8 +360,6 @@ pub(crate) fn title_size(width: f32) -> f32 {
     (width * 0.02).clamp(22., 26.)
 }
 
-/// The rounds to pick from, newest first: each one's number, who handed it in and when. A round still open says how it
-/// stands instead.
 pub(crate) fn round_picks(row: &WorkRow, rounds: &[WorkRound]) -> Vec<(u32, String, String)> {
     let mut picks: Vec<_> = rounds.iter().map(|r| (r.round, r.by.clone(), super::page::clock(r.at))).collect();
     picks.sort_by_key(|p| std::cmp::Reverse(p.0));
@@ -395,18 +369,15 @@ pub(crate) fn round_picks(row: &WorkRow, rounds: &[WorkRound]) -> Vec<(u32, Stri
     picks
 }
 
-/// The first task waiting on its owner whose computer can be reached.
 pub(crate) fn first_waiting(rows: &[WorkRow]) -> Option<TaskKey> {
     rows.iter().find(|r| waits(r) && !r.copy).map(WorkRow::key)
 }
 
-/// The waiting tasks in the order the owner would take them after `open`: down the list, wrapping once.
 pub(crate) fn queue_after(rows: &[WorkRow], open: &TaskKey) -> Vec<TaskKey> {
     let at = rows.iter().position(|r| r.key() == *open).map_or(0, |i| i + 1);
     rows[at..].iter().chain(&rows[..at]).filter(|r| waits(r) && !r.copy && r.key() != *open).map(WorkRow::key).collect()
 }
 
-/// The task to show once `done` is decided: the first of `saved` still waiting, else the first waiting now.
 pub(crate) fn advance(saved: &[TaskKey], rows: &[WorkRow], done: &TaskKey) -> Option<TaskKey> {
     let open = |k: &TaskKey| k != done && rows.iter().any(|r| r.key() == *k && waits(r) && !r.copy);
     saved.iter().find(|k| open(k)).cloned().or_else(|| rows.iter().map(WorkRow::key).find(open))
@@ -441,7 +412,6 @@ pub(crate) fn loading(since: Duration) -> Option<&'static str> {
     (since >= SLOW).then_some("Loading task…")
 }
 
-/// The row before or after `open`, with no wrap; the first when none is open.
 pub(crate) fn beside(rows: &[WorkRow], open: Option<&TaskKey>, forward: bool) -> Option<TaskKey> {
     let at = open.and_then(|k| rows.iter().position(|r| r.key() == *k));
     let to = match at {
@@ -452,14 +422,12 @@ pub(crate) fn beside(rows: &[WorkRow], open: Option<&TaskKey>, forward: bool) ->
     rows.get(to).map(WorkRow::key)
 }
 
-/// Whether the row of `key` covers some of the `h` below `y`, where it stood before.
 pub(crate) fn still_there(lines: &[LineId], top: (usize, f32), key: &TaskKey, y: f32, h: f32) -> bool {
     let at = lines.iter().position(|l| matches!(l, LineId::Row(k, _) if k == key));
     at.is_some_and(|at| within(lines, top, y, h).contains(&at))
 }
 
-/// What a planned task steps in front of to move one place in its bot's queue; "" is behind the last. `None` where it
-/// can't move, or its neighbour isn't known here.
+/// "" is behind the last. None where it can't move, or its neighbour isn't known here.
 pub(crate) fn step_before<'a>(row: &WorkRow, known: impl Iterator<Item = &'a WorkRow>, up: bool) -> Option<String> {
     let q = row.queue?;
     let at = if up { q.position.checked_sub(1)? } else { q.position + 2 };
@@ -519,7 +487,6 @@ pub(crate) fn size(bytes: u64) -> String {
     }
 }
 
-/// `text` cut in the middle to `most` characters, so a path keeps its file name.
 pub(crate) fn middle(text: &str, most: usize) -> String {
     let n = text.chars().count();
     if n <= most {
@@ -783,7 +750,6 @@ mod tests {
         let end = |i: usize| tops[i] + ids[i].height();
         assert_eq!(shown_from(&ids, (0, 0.), end(4), 4), None);
         assert_eq!(shown_from(&ids, (0, 0.), end(4) - 10., 4), Some((0, 10.)));
-        // The first of its group, above the view or in a list not drawn yet, comes with its heading.
         assert_eq!(shown_from(&ids, (4, 0.), 100., 4), Some((3, 0.)));
         assert_eq!(shown_from(&ids, (0, 0.), 0., 4), Some((3, 0.)));
         assert_eq!(shown_from(&ids, (5, 0.), 300., 2), Some((2, 0.)));
@@ -792,14 +758,11 @@ mod tests {
     #[test]
     fn the_way_back_is_the_way_the_owner_came() {
         let back = |from_bot, direct, narrow, reading| way_back(Came { from_bot, direct, narrow, reading });
-        // Straight from a card, Manage or a new task.
         assert_eq!(back(true, true, true, true), Some(Way::Bot));
         assert_eq!(back(true, true, false, true), Some(Way::Bot));
-        // Through the bot's queue: the task goes to the queue, the queue to the bot.
         assert_eq!(back(true, false, true, true), Some(Way::Queue));
         assert_eq!(back(true, false, true, false), Some(Way::Bot));
         assert_eq!(back(true, false, false, true), Some(Way::Bot));
-        // From the rail or a notification, or from a bot that is gone.
         assert_eq!(back(false, false, true, true), Some(Way::Queue));
         assert_eq!(back(false, true, true, true), Some(Way::Queue));
         assert_eq!(back(false, false, true, false), None);
