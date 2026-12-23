@@ -103,6 +103,9 @@ func TestALinkedHostsRowsAreCountedFilteredAndPagedWithThisComputers(t *testing.
 	if got, _, _ := ids(proto.BotTaskRequest{States: []string{proto.WorkStateClosed}}); !slices.Contains(got, "3") {
 		t.Fatalf("closed = %v", got)
 	}
+	if got, _, _ := ids(proto.BotTaskRequest{TaskIDs: []string{"3"}}); !slices.Contains(got, "3") {
+		t.Fatalf("a quiet one by its id = %v", got)
+	}
 	if got, _, _ := ids(proto.BotTaskRequest{Query: "LOGIN"}); !slices.Contains(got, "2") {
 		t.Fatalf("searched = %v", got)
 	}

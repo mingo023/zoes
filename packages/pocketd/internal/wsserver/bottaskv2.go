@@ -786,7 +786,7 @@ func mergeWork(local proto.WorkList, away []proto.WorkRow, r proto.BotTaskReques
 	quiet := slices.Equal(r.States, []string{proto.WorkStateClosed})
 	for _, row := range away {
 		key := [2]string{row.BotID, row.TaskID}
-		if here[key] || row.Quiet && !quiet || len(r.Projects) > 0 && !slices.Contains(r.Projects, row.Project) ||
+		if here[key] || row.Quiet && !quiet && len(r.TaskIDs) == 0 || len(r.Projects) > 0 && !slices.Contains(r.Projects, row.Project) ||
 			r.Query != "" && !matched[key] && !strings.Contains(strings.ToLower(row.Title), strings.ToLower(r.Query)) {
 			continue
 		}
