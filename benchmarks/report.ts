@@ -10,7 +10,7 @@ export type Report = {
   /** When measuring began, ISO 8601 in UTC. */
   at: string;
   commit: string;
-  /** Whether the app or the fixture had uncommitted changes. */
+  /** Whether the app, the fixture or the suite had uncommitted changes. */
   dirty: boolean;
   /** `cached` draws a frame as a user gets one; `refresh` draws every view again. */
   mode: "cached" | "refresh";

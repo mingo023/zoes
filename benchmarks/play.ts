@@ -39,6 +39,13 @@ async function ctl(env: Env, out: string, line: string, patience: number, gone: 
   return answer;
 }
 
+/** Waits for `ended`, `ms` at most. A timer left to run would keep the runner alive after its last round. */
+async function waitFor(ended: Promise<unknown>, ms: number): Promise<void> {
+  let timer: Timer | undefined;
+  await Promise.race([ended, new Promise((resolve) => (timer = setTimeout(resolve, ms)))]);
+  clearTimeout(timer);
+}
+
 type Element = { id: string; x: number; y: number; w: number; h: number };
 
 /**
@@ -102,13 +109,13 @@ export async function play(scenario: Scenario, out: string, env: Env): Promise<{
     const root = await element("root");
     // The app may be gone before its answer to `quit` is written, and drive.sh may end before that answer is read.
     await say("quit").catch(() => {});
-    await Promise.race([drive.exited, Bun.sleep(60_000)]);
+    await waitFor(drive.exited, 60_000);
     return { measures, window: `${root.w}x${root.h}` };
   } finally {
     devices?.stop();
     // After a failure the app and the fixture are still up; with them gone drive.sh ends by itself.
     Bun.spawnSync(["sh", join(helpers, "cleanup.sh"), out], { env });
-    await Promise.race([drive.exited, Bun.sleep(10_000)]);
+    await waitFor(drive.exited, 10_000);
     drive.kill();
     closeSync(log);
   }
