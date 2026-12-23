@@ -18,7 +18,7 @@ The built-in browser is the Zoes tab beside the chat. Browser tools are listed a
 
 ## Usage
 
-1. Keep the requesting chat visible. Ask the agent to test a local web app in the Zoes browser. There is no browser approval dialog. An open made while the chat is off screen is refused, and so is a read or an act made while its browser tab is off screen, in words that tell the agent to stop retrying and ask its user: only they can bring it back.
+1. Keep the requesting chat visible. Ask the agent to test a local web app in the Zoes browser. There is no browser approval dialog. An open made while no desktop shows the chat is refused, and so is a read, an act or another open made while its browser tab is off screen, in words that tell the agent to stop retrying and ask its user: only they can bring it back.
 2. The agent opens the page using `browser_open` with a URL such as `http://localhost:5173/`. A private tab appears beside the chat if space allows.
 3. In a snapshot each control's line starts with its `ref`. Pass it to `browser_act`, for example `{"action":"fill","ref":"<ref>","value":"Ada"}`. A unique CSS selector also works. A ref works until the next snapshot, open or page load: after a navigation, obtain a fresh snapshot.
 4. For mobile layout, use `browser_resize` with `{"width":390,"height":844}`. Send `{}` to restore the pane size. This tests CSS layout without changing the user agent or turning on touch emulation.
