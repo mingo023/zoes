@@ -658,7 +658,7 @@ Shared files have one owner. Nobody else edits them; ask the owner.
 
 ## Known gaps and not checked yet
 
-- A bot's worker started on another linked computer keeps that computer's 10 minutes: its pocketd knows no task.
+- **A bot's worker started on another linked computer keeps that computer's 10 minutes** (against R18.4). That pocketd gets a launch that names no task, and `delegation.botTask` goes only to clients. When the request ends there, this computer isn't told why, so the task shows no `expired` event or request. Closing it needs a new launch field behind a capability, kept with the session there, and the answer sent back.
 - A bot shipped while paused by a pocketd from before the task list stays held on the host after a resume, since that pocketd never sends `bot.update`. A task made for it on the host would wait; its owner has no task list to see it.
 - Claude's turn usage is summed per message from the transcript and its sub-agents'. Compaction, title and side-question calls aren't in it, so they aren't counted: they aren't the task's turns. A background sub-agent's tokens count in the next turn that ends.
 - Codex's turn usage is what each thread's running total grew by. A turn joined under way reports none.
