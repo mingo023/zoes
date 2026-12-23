@@ -43,7 +43,7 @@ struct WorkTasksTests {
 
     @Test("a row in a state this build doesn't know still decodes")
     func unknownState() throws {
-        let raw = #"{"type":"bottask.done","id":"1","botId":"b","taskId":"t","row":{"botId":"b","taskId":"t","title":"x","state":"parked","reason":"later","reasonText":"","stateAt":1,"createdAt":1,"origin":"owner","originName":"","project":"","projectName":"","round":1,"preview":"","changedSince":false,"quiet":false,"host":"","copy":false}}"#
+        let raw = #"{"type":"bottask.done","id":"1","botId":"b","taskId":"t","row":{"botId":"b","taskId":"t","title":"x","state":"parked","reason":"later","reasonText":"","reasonBranch":"","stateAt":1,"createdAt":1,"origin":"owner","originName":"","project":"","projectName":"","round":1,"preview":"","changedSince":false,"quiet":false,"host":"","copy":false}}"#
         guard case .workDone(let done) = try ServerFrame.decode(Data(raw.utf8)).message else {
             Issue.record("not a done")
             return
