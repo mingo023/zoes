@@ -30,7 +30,6 @@ use std::sync::Arc;
 use std::time::{Duration, Instant};
 use workspace::{Doc, Tab};
 
-mod bot_home;
 mod bots;
 mod script;
 mod serve;
@@ -2281,7 +2280,7 @@ fn glob(pattern: &str, text: &str) -> bool {
 
 /// Every named step: the screens', the input ones and the bots.v2 screens'.
 fn steps() -> impl Iterator<Item = &'static (&'static str, Step)> {
-    STEPS.iter().chain(INPUT_STEPS).chain(bots::STEPS).chain(bot_home::STEPS)
+    STEPS.iter().chain(INPUT_STEPS).chain(bots::STEPS)
 }
 
 fn step_names() -> impl Iterator<Item = &'static str> {

@@ -67,7 +67,6 @@ impl Frame {
         match self {
             Frame { listed: false, failed: true, .. } => "bots-failed",
             Frame { listed: false, .. } => "bots-loading",
-            Frame { any: false, .. } => "bots-empty",
             Frame { rows, threads, .. } if rows.is_empty() && threads.is_empty() => "bots-no-match",
             _ => "bots-ready",
         }
@@ -81,7 +80,6 @@ pub(crate) enum BotListEvent {
     /// A bot reached with the arrow keys, which shows at once.
     Step(String),
     OpenThread(Found),
-    New,
     Manage(String),
     MarkUnread(String),
     Pause(String, bool),
@@ -386,16 +384,6 @@ impl BotList {
                 .on_click(cx.listener(|this, _: &ClickEvent, _, cx| this.emit(BotListEvent::Retry, cx)));
             return rest().child(note("Couldn’t load bots.").text_color(TEXT_BODY)).child(retry).into_any_element();
         }
-        if !f.any {
-            let new = small("bot-list-empty-new", Variant::Secondary, Some("plus"), "New bot")
-                .on_click(cx.listener(|this, _: &ClickEvent, _, cx| this.emit(BotListEvent::New, cx)));
-            return rest()
-                .child(ui::mascot(Look::default(), 48., ui::Mood::Idle))
-                .child(note("Make your first bot").text_size(px(14.)).font_weight(FontWeight::SEMIBOLD).text_color(TEXT))
-                .child(note("Give a bot a task and review its work here."))
-                .child(new)
-                .into_any_element();
-        }
         if f.rows.is_empty() && f.threads.is_empty() {
             let clear = small("bot-list-clear", Variant::Secondary, None, "Clear search").on_click(cx.listener(Self::clear_search));
             return rest().child(note("No matches")).child(clear).into_any_element();
@@ -516,7 +504,6 @@ impl Desktop {
                 self.open_bot(bot, window, cx);
             }
             BotListEvent::OpenThread(t) => self.open_bot_thread(&t.bot, &t.task, window, cx),
-            BotListEvent::New => self.open_new_bot_in(None, window, cx),
             BotListEvent::Manage(bot) => {
                 self.open_bot(bot, window, cx);
                 self.change_tab(super::tab::Tab::Manage, cx);
