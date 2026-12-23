@@ -24,6 +24,8 @@ const SCROLLBAR: f32 = 16.;
 const STAGED: f32 = 26.;
 /// Below 520 a note has its own line under where it goes.
 const STAGED_NARROW: f32 = 48.;
+/// How the receipt of an approval starts, before the task's title.
+pub(super) const APPROVED: &str = "Approved · ";
 
 #[derive(Clone, Debug, PartialEq)]
 pub(super) enum Editing {
@@ -631,6 +633,7 @@ impl Desktop {
     }
 
     pub(super) fn task_receipt(&mut self) -> AnyElement {
+        let narrow = self.paper_width() < 520.;
         let Some(r) = &self.bot_screens.tasks.receipt else { return Empty.into_any_element() };
         let check = r.check.then(|| {
             div().size(px(22.)).flex().flex_none().items_center().justify_center().child(div().with_animation(
@@ -654,7 +657,15 @@ impl Desktop {
             .line_height(px(19.))
             .text_color(TEXT)
             .children(check)
-            .child(div().id(SharedString::from(format!("task-receipt-{}", r.of))).min_w_0().truncate().text_ellipsis_middle().child(r.text.clone()));
+            .child(div().id(SharedString::from(format!("task-receipt-{}", r.of))).min_w_0().map(|d| {
+                match r.text.strip_prefix(APPROVED) {
+                    Some(title) if narrow => d
+                        .flex()
+                        .child(div().flex_none().whitespace_nowrap().child(APPROVED))
+                        .child(div().min_w_0().text_ellipsis_start().whitespace_nowrap().overflow_hidden().child(title.to_string())),
+                    _ => d.truncate().text_ellipsis_middle().child(r.text.clone()),
+                }
+            }));
         // Kept for the receipt's whole life: taking it off would give the check a new identity and replay its pop.
         let line = line.with_animation(("task-receipt", r.n), Animation::new(OPENS).with_easing(ease_out_quint()), |d, t| d.opacity(t).top(px(8. * (1. - t))));
         div().size_full().px(px(16.)).pb(px(12.)).flex().items_end().justify_center().child(line).into_any_element()

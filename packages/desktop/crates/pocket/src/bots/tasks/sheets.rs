@@ -4,7 +4,7 @@
 use super::acts::{self, CHECK_STAYS, Held, Moved, Then};
 use super::new_task::SHEET;
 use super::page::{clock, note, off};
-use super::{drafts, ids, logic};
+use super::{drafts, footer, ids, logic};
 use crate::bot_chat::proof::{checklist, merge_label, problem_line};
 use crate::bots::keys::arrow;
 use crate::bots::soul::settings::Harness;
@@ -367,7 +367,7 @@ impl Desktop {
         match sheet {
             Sheet::New | Sheet::Goal { .. } => {}
             Sheet::Approve { of: Held { key, revision, .. }, title, after, .. } => {
-                self.act_on_task(&key, Change::Approve { revision }, Then::Approved { said: format!("Approved · {title}"), after }, cx);
+                self.act_on_task(&key, Change::Approve { revision }, Then::Approved { said: format!("{}{title}", footer::APPROVED), after }, cx);
             }
             Sheet::Merge { of: Held { key, revision, .. }, branch, after } => {
                 let Some(t) = self.agents.work.tasks.get(&key) else { return };
