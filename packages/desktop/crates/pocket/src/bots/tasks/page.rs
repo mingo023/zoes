@@ -118,7 +118,7 @@ pub(crate) fn state_tag(state: &str) -> Div {
         .bg(Hsla::from(look.color).opacity(0.11))
         .text_size(px(12.))
         .font_weight(FontWeight::SEMIBOLD)
-        .text_color(look.color)
+        .text_color(TEXT)
         .child(icon(look.icon, 13., look.color))
         .child(logic::word(state).to_string())
 }
