@@ -5,6 +5,7 @@ import (
 	"slices"
 
 	"pocketd/internal/orch"
+	"pocketd/internal/proto"
 )
 
 const (
@@ -40,6 +41,25 @@ func (s *Tasks) Mirror(host, botID, taskID, part string) (Mirrored, bool, error)
 
 func (s *Tasks) MirrorRows(botID string) ([]Mirrored, error) {
 	return s.mirrored(`bot_id = ? AND part = ?`, botID, MirrorRow)
+}
+
+// AtWorkAway is each host's bots with a task that was at work or asking there when last heard of.
+func (s *Tasks) AtWorkAway() (map[string][]string, error) {
+	rows, err := s.store.DB().Query(`SELECT DISTINCT host, bot_id FROM bot_task_mirror
+		WHERE part = ? AND (body ->> 'state' = ? OR body ->> 'reason' IN (?, ?))`, MirrorRow, proto.WorkStateWorking, proto.WorkReasonQuestion, proto.WorkReasonPermission)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	out := map[string][]string{}
+	for rows.Next() {
+		var host, bot string
+		if err := rows.Scan(&host, &bot); err != nil {
+			return nil, err
+		}
+		out[host] = append(out[host], bot)
+	}
+	return out, rows.Err()
 }
 
 // No taskID: all of the bot's. No host: every host's.

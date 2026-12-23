@@ -116,3 +116,35 @@ func TestAFiringOfABotOnALinkedHostOpensItsTaskThere(t *testing.T) {
 	}
 	in(second, proto.WorkStateClosed, proto.WorkReasonReplaced)
 }
+
+func TestABotMovedOffALinkedHostEndsTheRunOfItsFiringThere(t *testing.T) {
+	mac, _ := linkedHost(t)
+	phone := mac.Owner(proto.CapBotsV2, proto.CapAutomations, proto.CapOrchestrator, proto.CapBotTasksV2)
+	bot := createBot(phone, mac, "Scout")
+	moveBot(phone, bot, "devbox", func(b proto.BotInfo) bool { return strings.HasPrefix(b.HomeAgentID, "devbox/") })
+	auto := saveHomeAutomation(mac, phone, bot, "", "await never")
+	runNow(phone, auto)
+	var task string
+	phone.WaitFor("the firing at work", runsAre(func(runs []proto.Run) bool {
+		if len(runs) == 1 {
+			task = runs[0].BotTask
+		}
+		return task != "" && runs[0].Status == "running"
+	}))
+	mac.eventually("its task at work there", func() bool {
+		g := work[proto.WorkGet](phone, "bottask.get", bot, map[string]any{"taskId": task})
+		return g.Row.State == proto.WorkStateWorking && len(g.Runs) == 1 && g.Runs[0].State == proto.WorkRunWorking
+	})
+
+	moveBot(phone, bot, "", func(proto.BotInfo) bool { return true })
+	phone.WaitFor("its run cancelled", runsAre(func(runs []proto.Run) bool { return len(runs) == 1 && runs[0].Status == "cancelled" }))
+	mac.eventually("its task stopped in the list", func() bool {
+		l := work[proto.WorkList](phone, "bottask.list", "", map[string]any{"taskIds": []string{task}})
+		return len(l.Rows) == 1 && l.Rows[0].State == proto.WorkStateNeeds && l.Rows[0].Reason == proto.WorkReasonStopped
+	})
+	saveHomeAutomation(mac, phone, bot, auto, "nightly check")
+	runNow(phone, auto)
+	phone.WaitFor("the next firing here", runsAre(func(runs []proto.Run) bool {
+		return len(runs) == 2 && runs[0].Status == "succeeded" && runs[0].BotTask != task
+	}))
+}

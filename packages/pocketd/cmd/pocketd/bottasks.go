@@ -4,6 +4,7 @@ import (
 	"cmp"
 	"context"
 	"log"
+	"slices"
 
 	"pocketd/internal/automation"
 	"pocketd/internal/botstore"
@@ -30,7 +31,7 @@ func wireBotTasks(ctx context.Context, o *orchestrator, ws *wsserver.Server, tas
 		closed(req, answer, choices)
 	}
 	if ws.Hosts != nil {
-		keeper := hosts.NewTaskKeeper(ws.Hosts.Manager, tasks, botsByHost(bots), ws.BotTasksChanged)
+		keeper := hosts.NewTaskKeeper(ws.Hosts.Manager, tasks, botsByHost(bots, tasks), ws.BotTasksChanged)
 		ws.TaskHosts = keeper
 		bots.Subscribe(keeper.Nudge)
 		go keeper.Run(ctx)
@@ -74,16 +75,27 @@ func followBotTasks(o *orchestrator, tasks bottask.Service) {
 	o.engine.Keep = tasks.Keep
 }
 
-func botsByHost(store *botstore.Store) func() map[string][]hosts.Hosted {
+// A bot that moved stays with its old host too until its work there is heard to have stopped.
+func botsByHost(store *botstore.Store, tasks *bottask.Tasks) func() map[string][]hosts.Hosted {
 	return func() map[string][]hosts.Hosted {
 		bots, err := store.Bots()
 		if err != nil {
 			log.Printf("bots: tasks: %v", err)
 		}
+		away, err := tasks.AtWorkAway()
+		if err != nil {
+			log.Printf("bots: tasks: %v", err)
+		}
 		on := map[string][]hosts.Hosted{}
 		for _, b := range bots {
+			h := hosts.Hosted{ID: b.ID, Paused: b.Paused, TasksAtOnce: cmp.Or(b.TasksAtOnce, 1)}
 			if b.RunsOn != "" {
-				on[b.RunsOn] = append(on[b.RunsOn], hosts.Hosted{ID: b.ID, Paused: b.Paused, TasksAtOnce: cmp.Or(b.TasksAtOnce, 1)})
+				on[b.RunsOn] = append(on[b.RunsOn], h)
+			}
+			for host, at := range away {
+				if host != b.RunsOn && slices.Contains(at, b.ID) {
+					on[host] = append(on[host], h)
+				}
 			}
 		}
 		return on

@@ -381,10 +381,21 @@ func (s *Server) FireThere(ctx context.Context, b botstore.Bot, a proto.Automati
 	return done.TaskID, done.Skipped, nil
 }
 
-// TaskThere is the last this computer heard of a task on another; ok is false once it is gone.
+// TaskThere is the last this computer heard of a task on another; ok is false once it is gone. A bot that moved off that
+// computer was stopped there, which it may be offline to say.
 func (s *Server) TaskThere(bot, task string) (row proto.WorkRow, ok bool) {
 	kept, ok, err := s.BotTasks.Mirror("", bot, task, bottask.MirrorRow)
-	return row, err == nil && ok && json.Unmarshal(kept.Body, &row) == nil
+	if err != nil || !ok || json.Unmarshal(kept.Body, &row) != nil {
+		return row, false
+	}
+	if b, err := s.Bots.Bot(bot); err == nil && b.RunsOn != kept.Host && unfinished(row) {
+		row.State, row.Reason = proto.WorkStateNeeds, proto.WorkReasonStopped
+	}
+	return row, true
+}
+
+func unfinished(r proto.WorkRow) bool {
+	return r.State == proto.WorkStatePlanned || r.State == proto.WorkStateWorking || r.Reason == proto.WorkReasonQuestion || r.Reason == proto.WorkReasonPermission
 }
 
 func isRead(verb string) bool {
