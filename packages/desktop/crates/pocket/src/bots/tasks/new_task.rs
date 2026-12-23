@@ -6,6 +6,7 @@ use super::sheets::{Sheet, cancel, in_a_row, sheet_frame};
 use super::uploads::{Job, MOST, Upload, Uploads};
 use crate::board::DraftFile;
 use crate::bot_chat::attach::{MAX_BYTES, read_files};
+use crate::bots::tab::Tab;
 use crate::chat::composer::drop_zone;
 use crate::desktop::Desktop;
 use crate::desktop::chrome::Overlay;
@@ -113,6 +114,11 @@ fn stem_and_ending(name: &str) -> (&str, &str) {
 fn asks(d: &NewTaskDraft, files: &Uploads, bot: &str, new: &NewTask) -> bool {
     let same = d.bot == bot && d.project == new.project && d.text.trim() == new.text && checks(&d.criteria) == new.criteria;
     same && files.ready(bot).as_ref() == Some(&new.file_ids)
+}
+
+/// A suggestion's task opens only over the page it was asked on.
+fn asked_from(bot: &str, on_screen: Option<(String, Tab)>) -> bool {
+    on_screen.is_some_and(|(b, tab)| b == bot && tab == Tab::Manage)
 }
 
 fn project_for(bot: &BotInfo, wanted: &str) -> String {
@@ -276,7 +282,7 @@ impl Desktop {
     }
 
     fn create_task(&mut self, cx: &mut Context<Self>) {
-        if self.agents.work.creating.as_ref().is_some_and(|c| c.failed.is_none() && c.made.is_none()) {
+        if self.agents.work.being_made() {
             return;
         }
         let d = self.store.bots.new_task.clone();
@@ -306,7 +312,10 @@ impl Desktop {
         let Some(key) = self.agents.work.creating.as_ref().and_then(|c| c.made.clone()) else { return };
         let Some(made) = self.agents.work.creating.take() else { return };
         if !made.new.suggestion_id.is_empty() {
-            return self.open_task_from_chat(key, window, cx);
+            if self.overlay.is_none() && asked_from(&made.bot, self.bot_on_screen()) {
+                self.open_task_from_chat(key, window, cx);
+            }
+            return cx.notify();
         }
         let shown = self.overlay == Some(Overlay::BotTask) && matches!(self.bot_screens.tasks.sheet, Some(Sheet::New));
         let (d, f) = (&mut self.store.bots.new_task, &mut self.bot_screens.tasks.form);
@@ -367,7 +376,7 @@ impl Desktop {
             let manage = small("new-task-manage", Variant::Secondary, None, "Manage").on_click(cx.listener(move |this, _: &ClickEvent, window, cx| {
                 this.bot_screens.tasks.menu = None;
                 this.close_overlay(window, cx);
-                this.return_to_bot(&id, crate::bots::tab::Tab::Manage, window, cx);
+                this.return_to_bot(&id, Tab::Manage, window, cx);
             }));
             let said = note(format!("No projects available for {}.", b.name));
             projects.push(div().p(px(8.)).flex().flex_col().items_start().gap(px(8.)).child(said).child(manage).into_any_element());
@@ -533,7 +542,9 @@ impl Desktop {
 
 #[cfg(test)]
 mod tests {
-    use super::{BotInfo, DraftFile, MAX_BYTES, NewTask, NewTaskDraft, Upload, Uploads, asks, checks, missing, project_for, read, stem_and_ending};
+    use super::{
+        BotInfo, DraftFile, MAX_BYTES, NewTask, NewTaskDraft, Tab, Upload, Uploads, asked_from, asks, checks, missing, project_for, read, stem_and_ending,
+    };
 
     fn bot(projects: &[&str]) -> BotInfo {
         BotInfo { projects: projects.iter().map(|p| p.to_string()).collect(), ..Default::default() }
@@ -554,6 +565,14 @@ mod tests {
         assert_eq!(missing(Some(&bot(&[])), "", "Fix it", 0), None);
         assert_eq!(missing(Some(&store), "/store", &"é".repeat(4_001), 0), Some("Use up to 8,000 bytes for the description."));
         assert_eq!(missing(Some(&store), "/store", "Fix it", 21), Some("Use up to 20 criteria."));
+    }
+
+    #[test]
+    fn a_suggestions_task_opens_only_while_its_page_is_on_screen() {
+        assert!(asked_from("b1", Some(("b1".into(), Tab::Manage))));
+        assert!(!asked_from("b1", Some(("b1".into(), Tab::Chat))));
+        assert!(!asked_from("b1", Some(("b2".into(), Tab::Manage))));
+        assert!(!asked_from("b1", None));
     }
 
     #[test]

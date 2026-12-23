@@ -995,7 +995,15 @@ impl Work {
         self.send_once(o, Ask::Count(bot.into()));
     }
 
+    /// A create whose reply isn't in: another now would lose what became of it.
+    pub fn being_made(&self) -> bool {
+        self.creating.as_ref().is_some_and(|c| c.failed.is_none() && c.made.is_none())
+    }
+
     pub fn create(&mut self, o: &Outbox, bot: &str, new: NewTask) {
+        if self.being_made() {
+            return;
+        }
         self.creating = Some(Creating { bot: bot.into(), request: crate::ids::request_id(), new, failed: None, made: None });
         self.send(o, Ask::Create);
     }
@@ -1949,6 +1957,19 @@ mod tests {
         w.read(&o, &key, Part::Page);
         w.refused(&refusal(&id(&sent(&rx)[0]), "not_found"));
         assert!(w.tasks[&key].gone);
+    }
+
+    #[test]
+    fn a_second_create_waits_for_the_first_to_be_answered() {
+        let (o, rx) = outbox();
+        let mut w = Work::default();
+        let asks = |text: &str| NewTask { text: text.into(), ..Default::default() };
+        w.create(&o, "b", asks("First"));
+        w.create(&o, "b", asks("Second"));
+        assert_eq!((sent(&rx).len(), w.creating.as_ref().unwrap().new.text.as_str()), (1, "First"));
+        w.creating.as_mut().unwrap().made = Some(TaskKey::new("b", "bt_1"));
+        w.create(&o, "b", asks("Second"));
+        assert_eq!((sent(&rx).len(), w.creating.unwrap().new.text.as_str()), (1, "Second"));
     }
 
     #[test]

@@ -184,7 +184,7 @@ impl Desktop {
             },
         );
         let (writes, key) = (&self.bot_screens.writes, format!("suggestion-{}", s.id));
-        let ask = if sending || !self.bot_reachable(bot) {
+        let ask = if self.agents.work.being_made() || !self.bot_reachable(bot) {
             off(ask)
         } else {
             writes.press(&key, ask, cx.listener(move |this, _: &ClickEvent, window, cx| this.ask_suggested(&id, &suggestion, window, cx)))
