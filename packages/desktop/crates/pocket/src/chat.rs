@@ -1,6 +1,7 @@
 mod agent_detail;
 mod agent_dock;
 mod agent_map;
+mod ask_scroll;
 pub(crate) mod composer;
 mod diff;
 pub(super) mod drafts;

@@ -15,6 +15,7 @@ pub(crate) mod suggest;
 mod switch_agent;
 pub(crate) mod voice;
 
+use super::ask_scroll::AskScroll;
 use super::question::{self, Wizard};
 use crate::composer::model_menu::focus_search;
 use crate::composer::{Draft, Held, Menu};
@@ -492,6 +493,7 @@ impl ComposerState {
         } = frame;
         let agent = &agent;
         let busy = busy && !moving.as_ref().is_some_and(|m| m.waiting());
+        let asking = matches!(mode, Mode::Permission { .. } | Mode::Question { .. });
         let dock = div().flex_none().flex().justify_center().px(px(32.)).pb(px(16.));
         let input = self.input.read(cx).focus_handle(cx);
         let handoff = match mode {
@@ -530,10 +532,12 @@ impl ComposerState {
         if self.placeholder.replace(placeholder.clone()) != placeholder {
             self.input.update(cx, |s, cx| s.set_placeholder(placeholder, window, cx));
         }
-        let prompting = face.is_some() && !matches!(mode, Mode::Permission { .. } | Mode::Question { .. });
+        let prompting = face.is_some() && !asking;
         let body = match (mode, ask, face) {
             (Mode::Permission { answerable }, Some((ask, feedback)), _) => {
-                let card = self.permission_card(&agent.id, &name, &ask, feedback, answerable, cx);
+                let scroll = window.use_keyed_state(id(format!("chat-permission-scroll:{}", ask.request_id)), cx, |_, _| AskScroll::default());
+                let scroll = scroll.read(cx).clone();
+                let card = self.permission_card(&agent.id, &name, (&ask, feedback), answerable, &scroll, cx);
                 fade_in(id(format!("chat-ask:{}", ask.request_id)), card).into_any_element()
             }
             (Mode::Question { answerable }, Some((ask, _)), _) => {
@@ -551,7 +555,6 @@ impl ComposerState {
             matches!(mode, Mode::Prompt | Mode::ViewOnly).then(|| transcript.as_ref().and_then(|t| self.background_tray(&agent.id, t, stop, cx))).flatten();
         let btw = matches!(mode, Mode::Prompt).then(|| self.btw_card(&agent.id, cx)).flatten();
         let context = (mode == Mode::Prompt).then(|| self.context_card(&agent.id, cx)).flatten();
-        let asking = matches!(mode, Mode::Permission { .. } | Mode::Question { .. });
         let machine_note = offline.as_ref().map(|n| self.offline_machine(hosts::split(&agent.cwd).0.unwrap_or_default(), n, cx));
         let heading = moving.as_ref().filter(|m| m.waiting() || m.moving()).map(|m| m.machine_name.clone());
         let host = host.map(|h| {

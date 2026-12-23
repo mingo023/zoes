@@ -1,3 +1,4 @@
+use super::ask_scroll::AskScroll;
 use super::composer::{ChatBoxEvent, ComposerState, RADIUS};
 use crate::desktop::chrome::id;
 use chat::{Ask, Command, ToolKind};
@@ -7,6 +8,10 @@ use gpui_kit::*;
 use theme::*;
 use ui::Variant;
 
+/// Past this what the tool acts on scrolls.
+const WELL_MAX_HEIGHT: f32 = 162.;
+/// With less width beside the verb, what the tool acts on goes under it.
+const BESIDE_VERB: f32 = 180.;
 const REPLY_PLACEHOLDER: &str = "Tell the agent what to do instead";
 
 /// The tool's icon, its verb and what it acts on.
@@ -77,7 +82,15 @@ impl ComposerState {
         cx.notify();
     }
 
-    pub(super) fn permission_card(&self, agent: &str, name: &str, ask: &Ask, feedback: bool, answerable: bool, cx: &mut Context<Self>) -> Div {
+    pub(super) fn permission_card(
+        &self,
+        agent: &str,
+        name: &str,
+        (ask, feedback): (&Ask, bool),
+        answerable: bool,
+        scroll: &AskScroll,
+        cx: &mut Context<Self>,
+    ) -> Div {
         let machine = ask.machine.as_ref();
         let name = if machine.is_some() && name == "Claude Code" { "Claude" } else { name };
         let machine_verb = machine.map(|m| match m.action.as_str() {
@@ -117,19 +130,14 @@ impl ComposerState {
                     .text_color(TEXT_3)
                     .child(format!("{name} is paused until you answer")),
             );
-        let body = div()
-            .flex()
-            .items_start()
-            .gap(px(8.))
-            .py(px(10.))
-            .px(px(12.))
-            .rounded(px(8.))
-            .bg(FILL_2)
-            .child(div().flex_none().pt(px(2.)).child(icon(glyph, 14., TEXT_2)))
-            .child(div().flex_none().text_size(px(13.)).font_weight(FontWeight::MEDIUM).text_color(TEXT_2).child(verb.to_string()))
-            .child(div().flex_1().min_w_0().max_h(px(120.)).overflow_hidden().font_family(MONO).text_size(px(13.)).text_color(TEXT).child(what.to_string()));
+        let verb = div().min_w_0().text_size(px(13.)).font_weight(FontWeight::MEDIUM).text_color(TEXT_2).child(verb.to_string());
+        let verb = div().max_w_full().flex().items_start().gap(px(8.)).child(div().flex_none().pt(px(2.)).child(icon(glyph, 14., TEXT_2))).child(verb);
+        let what = div().flex_grow(1.).flex_basis(px(BESIDE_VERB)).min_w_0().font_family(MONO).text_size(px(13.)).text_color(TEXT).child(what.to_string());
+        let what = div().py(px(10.)).px(px(12.)).flex().flex_wrap().items_start().gap_x(px(8.)).gap_y(px(4.)).child(verb).child(what);
+        let what = div().id(id(format!("chat-permission-what:{agent}"))).max_h(px(WELL_MAX_HEIGHT)).child(what);
+        let body = scroll.area(what).rounded(px(8.)).bg(FILL_2);
         let reply = replying.then(|| div().mx(px(-6.)).text_size(px(14.)).child(Textarea::new(&self.answer).appearance(false)));
-        let (keys, key_request) = (agent.to_string(), ask.request_id.clone());
+        let (keys, key_request, key_scroll) = (agent.to_string(), ask.request_id.clone(), scroll.clone());
         let footer = answerable.then(|| {
             let (deny, allow, send) = ((agent.to_string(), ask.request_id.clone()), (agent.to_string(), ask.request_id.clone()), agent.to_string());
             let request = ask.request_id.clone();
@@ -182,9 +190,15 @@ impl ComposerState {
         });
         div()
             .when(answerable, |el| {
-                el.track_focus(&self.ask_focus)
-                    .on_key_down(cx.listener(move |this, e: &KeyDownEvent, window, cx| this.permission_key(&keys, &key_request, feedback, e, window, cx)))
+                el.track_focus(&self.ask_focus).on_key_down(cx.listener(move |this, e: &KeyDownEvent, window, cx| {
+                    if this.replying.is_none() && key_scroll.key(&e.keystroke) {
+                        cx.notify();
+                        return cx.stop_propagation();
+                    }
+                    this.permission_key(&keys, &key_request, feedback, e, window, cx)
+                }))
             })
+            .min_h_0()
             .flex()
             .flex_col()
             .gap(px(12.))
