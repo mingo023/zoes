@@ -651,7 +651,7 @@ Shared files have one owner. Nobody else edits them; ask the owner.
 - **An idle task of a paused bot stays `working`, its row's reason `paused`, until the bot resumes** and only then gets the reminder, since a reminder is a turn and pausing starts nothing new (R3). R12's 60 seconds are about a run a restart killed: that task goes to `needs/failed` while paused too.
 - **`noPr` shows for a summary that speaks of a pull request, unless it says there is none** ("I opened no PR"). A plan to open one still counts as a claim: a line too many is better than a false claim passing.
 
-- **The Bots experiment is a setting of one desktop, and pocketd isn't told.** While it is off there, queues and schedules keep running, and bots work and ask as before. A question or permission stays open: nothing answers, dismisses or times it out because no screen lists it, so its run waits. It is listed again when Bots is turned on, on this desktop or another client meanwhile.
+- **The Bots experiment is a setting of one desktop, and pocketd isn't told.** While it is off there, queues and schedules keep running, and bots work and ask as before. No question or permission is answered or dismissed because this desktop hides it: another client can answer it meanwhile, and it is listed again here when Bots is turned on. It waits as long as any request does, 10 minutes, or 24 hours in an automation's run, and is then denied.
 
 ## Known gaps and not checked yet
 
