@@ -284,8 +284,6 @@ pub enum Event {
         bot: String,
         text: String,
     },
-    /// A Task Inbox reply, or pocketd's word that a bot's tasks changed.
-    BotTasks(crate::bots::tasks::Reply),
     /// A bot.tasks.v2 reply, or pocketd's word that a task changed.
     BotWork(crate::bots::work::Reply),
     /// pocketd did the bot request with this id.

@@ -1,7 +1,6 @@
 //! Generic bots as pocketd's bots.v2 sends them: the list, the drafts bots proposed, each bot's skills and the bot files a client read, and the replies to the bot requests this client sent.
 
 pub mod review;
-pub mod tasks;
 pub mod thread;
 pub mod work;
 
@@ -684,9 +683,6 @@ struct Frame {
 
 /// The event a bots.v2 frame of type `kind` makes, or none when it is no bots.v2 frame.
 pub(crate) fn decode(kind: &str, raw: &str) -> Option<Event> {
-    if let Some(reply) = tasks::decode(kind, raw) {
-        return Some(Event::BotTasks(reply));
-    }
     if let Some(reply) = work::decode(kind, raw) {
         return Some(Event::BotWork(reply));
     }

@@ -245,7 +245,6 @@ pub fn tag_event(host: &str, ev: &mut Event) -> bool {
         | Event::BotSkills { .. }
         | Event::BotMemory { .. }
         | Event::BotActivity { .. }
-        | Event::BotTasks(_)
         | Event::BotWork(_)
         | Event::BotFile { .. }
         | Event::BotTimeline { .. }

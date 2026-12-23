@@ -112,8 +112,6 @@ pub struct Agents {
     /// This Mac's generic bots, groups, drafts and templates, from its pocketd's bots.v2 lists.
     pub bots: Arc<bots::Roster>,
     pub delegations: Delegations,
-    /// The Task Inbox of the bots on this Mac's pocketd, as far as it was read.
-    pub tasks: bots::tasks::Tasks,
     pub work: bots::work::Work,
     pub queues: Queues,
     /// Each chat's turns, from its pocketd's `checkpoint.list` and `checkpoint.update`.
@@ -323,7 +321,6 @@ impl Agents {
                 self.names.retain(|path, _| !my_name(path));
                 self.locals.retain(|l| !mine(&l.id));
                 self.ports.remove(source.unwrap_or_default());
-                self.tasks.reconnected();
                 self.work.reconnected();
             }
             Event::Host(h) => self.host = Some(h),
@@ -377,7 +374,6 @@ impl Agents {
             }
             Event::BotTimeline { bot, chats, has_older } if source.is_none() => self.bot_page(bot, chats, has_older),
             Event::BotMarks { bot, marks } if source.is_none() => _ = Arc::make_mut(&mut self.bots).marks.insert(bot, marks),
-            Event::BotTasks(reply) if source.is_none() => self.tasks.apply(reply),
             Event::BotWork(reply) if source.is_none() => self.work.apply(reply),
             Event::Delegations { agent, items } => self.delegations.replace(&agent, items),
             Event::Delegated { agent, delegation } => self.delegations.update(&agent, delegation),
@@ -410,7 +406,6 @@ impl Agents {
             | Event::BotProof(_)
             | Event::BotLibrary(_)
             | Event::BotNotice { .. }
-            | Event::BotTasks(_)
             | Event::BotWork(_)
             | Event::BotDone(_)
             | Event::BotsStopped { .. }
@@ -787,13 +782,6 @@ impl Agents {
     /// This desktop opted in to Bots and pocketd supports them.
     pub fn bots_v2_offered(&self) -> bool {
         self.bots_enabled && self.caps.iter().any(|c| c == BOTS_V2_CAP)
-    }
-
-    /// pocketd lists bots' tasks with their activity and comments; else the worker log stands in.
-    pub fn bot_tasks_offered(&self, host: &str) -> bool {
-        self.bots_v2_offered()
-            && self.caps.iter().any(|c| c == bots::tasks::CAP)
-            && (host.is_empty() || !self.machine_caps.contains_key(host) || self.machine_can(host, bots::tasks::CAP))
     }
 
     /// pocketd keeps bot tasks. It answers for its linked hosts, and lists the ones too old to.
@@ -1275,18 +1263,6 @@ mod tests {
         a.forget("devbox");
         assert_eq!(ids(&a), ["l2"]);
         assert!(!a.locals_offered_on(Some("devbox")));
-    }
-
-    #[test]
-    fn task_inbox_requires_support_from_both_ends_of_a_link() {
-        let mut a = Agents { bots_enabled: true, caps: vec!["bots.v2".into()], ..Default::default() };
-        assert!(!a.bot_tasks_offered(""));
-        a.caps.push("bot.tasks.v1".into());
-        a.machine_caps.insert("devbox".into(), vec!["bots.v2".into()]);
-        assert!(a.bot_tasks_offered(""));
-        assert!(!a.bot_tasks_offered("devbox"));
-        a.machine_caps.insert("devbox".into(), a.caps.clone());
-        assert!(a.bot_tasks_offered("devbox"));
     }
 
     #[test]

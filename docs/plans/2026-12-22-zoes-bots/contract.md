@@ -14,7 +14,7 @@ Three corrections to PRD Draft 4 are assumed (sent to the Product designer, no a
 | Host side | `internal/orchhost/bottask.go` implements `bottask.Host` (sessions, projects, pull requests) |
 | Wire handlers | `internal/wsserver/bottaskv2.go`, `internal/proto/bottaskv2.go` |
 | Tables | `bot_tasks`, `bot_task_*` in `orchestrator.db`, migrations `021_bot_tasks.sql`, `022_bot_task_reason_branch.sql` |
-| Rust model | `agents/src/bots/work.rs` (`WorkTask`, `WorkRow`, …), beside v1's `tasks.rs` |
+| Rust model | `agents/src/bots/work.rs` (`WorkTask`, `WorkRow`, …). It replaces v1's `tasks.rs`, which nothing shows any more |
 | Rust views | `pocket/src/bots/tasks/*`, replaced in place |
 
 **Ids.** Task `bt_<16 hex>`, run `br_…`, hand-in `bh_…`, proof `bp_…`, finding `bf_…`, event `be_…`. On the wire `taskId` is always a bot task. A worker's delegation id, which v1 calls `taskId`, is `workerId` in v2. No file, table or verb may contain `board`.
