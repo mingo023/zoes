@@ -1144,6 +1144,36 @@ func TestTheWorkersFromBeforeBecomeTasksOnce(t *testing.T) {
 	}
 }
 
+func TestTheWorkersAnAutomationStartedInHomeBeforeStayInItsHistory(t *testing.T) {
+	b := newBench(t, func(b *bench) {
+		b.automated = []string{"Look at the  nightly build"}
+		home, _ := b.Home(b.bot.ID)
+		works := func(title string) {
+			b.sink.Flush()
+			b.dispatch(orch.CmdDelegate, home, orch.DelegatePayload{Agent: "claude", Brief: title, Title: title, Started: true})
+			ds, _ := b.store.Delegations(`title = ?`, title)
+			b.mu.Lock()
+			b.say(b.sessions[home], proto.Item{Kind: "assistant", Text: "Started " + ds[0].TaskID})
+			b.mu.Unlock()
+			w := b.prompted(1, title).session
+			b.end(w, title+" is done", "")
+			b.end(home, "", "")
+			b.wait("the bot to hear of it", func() bool { return b.count(ds[0].TaskID) == 1 })
+		}
+		b.take(prompt{session: home, text: "Look at the\nnightly build"})
+		works("Of a run")
+		works("After its report")
+		b.take(prompt{session: home, text: "Look at the nightly build of the cart"})
+		works("Asked by its owner")
+	})
+	b.wait("the owner's task", func() bool { ts, _ := tasks(b.store.DB(), `1`); return len(ts) > 0 })
+	b.settled()
+	ts, _ := tasks(b.store.DB(), `1`)
+	if len(ts) != 1 || ts[0].Title != "Asked by its owner" || where(ts[0]) != "closed/before" {
+		t.Fatal(b.dump())
+	}
+}
+
 func TestAWorkerFromBeforeThatWasGivenMoreIsATaskAtWork(t *testing.T) {
 	b := newBench(t, func(b *bench) {
 		home, _ := b.Home(b.bot.ID)

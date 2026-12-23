@@ -5,16 +5,19 @@ import (
 	"context"
 	"log"
 
+	"pocketd/internal/automation"
 	"pocketd/internal/botstore"
 	"pocketd/internal/bottask"
 	"pocketd/internal/hosts"
 	"pocketd/internal/orch"
+	"pocketd/internal/proto"
 	"pocketd/internal/wsserver"
 )
 
 // Call it before any agent is added: the tasks are fed from the sink and the engine.
-func wireBotTasks(ctx context.Context, o *orchestrator, ws *wsserver.Server, tasks *bottask.Tasks, bots *botstore.Store) {
+func wireBotTasks(ctx context.Context, o *orchestrator, ws *wsserver.Server, tasks *bottask.Tasks, bots *botstore.Store, autos *automation.Store) {
 	tasks.Notify = ws.BotTasksChanged
+	tasks.Automated = automated(autos, bots)
 	ws.BotTasks, o.tools.Tasks = tasks, tasks
 	followBotTasks(o, tasks)
 	if ws.Hosts != nil {
@@ -22,6 +25,26 @@ func wireBotTasks(ctx context.Context, o *orchestrator, ws *wsserver.Server, tas
 		ws.TaskHosts = keeper
 		bots.Subscribe(keeper.Nudge)
 		go keeper.Run(ctx)
+	}
+}
+
+// An automation keeps only its last runs; those before them are known by the prompt it has now.
+func automated(autos *automation.Store, bots *botstore.Store) func(string) []string {
+	return func(session string) []string {
+		run, _ := bots.RunOfAgent(session)
+		as, runs := autos.Snapshot()
+		var prompts []string
+		for _, r := range runs {
+			if r.AgentID == session && r.TurnPrompt != "" {
+				prompts = append(prompts, r.TurnPrompt)
+			}
+		}
+		for _, a := range as {
+			if a.BotID != "" && a.BotID == run.BotID && a.ResultsTo == proto.ResultsHome {
+				prompts = append(prompts, a.Prompt, a.Prompt+"\n\n"+automation.QuietAsk)
+			}
+		}
+		return prompts
 	}
 }
 

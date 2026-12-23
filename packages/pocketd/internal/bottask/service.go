@@ -39,6 +39,8 @@ const notifyWait = 150 * time.Millisecond
 type Tasks struct {
 	// At most once in notifyWait for each task; an empty id means everything. Set it before Run.
 	Notify func(botID, taskID string, sections ...string)
+	// The prompts automations put into a session. Set it before Run.
+	Automated func(session string) []string
 
 	store  *orch.Store
 	engine *orch.Engine

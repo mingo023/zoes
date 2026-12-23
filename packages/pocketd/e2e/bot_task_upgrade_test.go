@@ -29,7 +29,7 @@ func TestWorkAndGoalsAnOlderPocketdLeftAreReadInTheNewTaskList(t *testing.T) {
 		t.Skip("POCKETD_OLD names no pocketd from before bot tasks")
 	}
 	h := Start(t, launchReady(""), func(h *Harness) { h.exe, h.resume = old, true })
-	caps := []string{proto.CapBotsV2, proto.CapOrchestrator, proto.CapBotTasks}
+	caps := []string{proto.CapBotsV2, proto.CapAutomations, proto.CapOrchestrator, proto.CapBotTasks}
 	phone := h.Owner(caps...)
 	bot, home := startBot(phone, h, "Scout")
 	store := storeOf(h)
@@ -55,6 +55,12 @@ func TestWorkAndGoalsAnOlderPocketdLeftAreReadInTheNewTaskList(t *testing.T) {
 	phone.WaitFor("the wake turn's end", turnEnd(home))
 	fix := workOf(phone, home, "Fix").TaskID
 	upgradeAsk[proto.BotTaskComment](phone, map[string]any{"type": "bot.task.comment", "botId": bot, "taskId": fix, "commentId": "note-1", "text": "Keep it small"})
+
+	runNow(phone, saveHomeAutomation(h, phone, bot, "", `mcp delegate_task {"task":"say hello","title":"Checked","project":"`+h.Repo+`"}`))
+	h.eventually("the automation's worker done and the bot idle", func() bool {
+		ds, _ := store.Delegations(`title = 'Checked'`)
+		return len(ds) == 1 && ds[0].Status == "completed" && ds[0].Delivery == "delivered" && idle()
+	})
 
 	toolReply(phone, home, `delegate_task {"task":"await gate","title":"Slow","project":"`+h.Repo+`"}`)
 	h.eventually("the second worker at work", func() bool {
@@ -82,8 +88,8 @@ func TestWorkAndGoalsAnOlderPocketdLeftAreReadInTheNewTaskList(t *testing.T) {
 	if now := waitBot(phone, "the old bot still listed", bot, func(proto.BotInfo) bool { return true }); !reflect.DeepEqual(data(now), data(before)) {
 		t.Errorf("the bot reads %v, was %v", data(now), data(before))
 	}
-	if got := schedules(h); len(got) != 0 {
-		t.Errorf("the upgrade gave schedules %+v", got)
+	if got := schedules(h); len(got) != 1 || got[0].Name != "Nightly" || got[0].BotID != bot {
+		t.Errorf("the schedules after the upgrade: %+v", got)
 	}
 	listed := func() map[string]proto.WorkRow {
 		rows := map[string]proto.WorkRow{}
@@ -95,8 +101,11 @@ func TestWorkAndGoalsAnOlderPocketdLeftAreReadInTheNewTaskList(t *testing.T) {
 	var rows map[string]proto.WorkRow
 	h.eventually("the three old tasks in the new list", func() bool {
 		rows = listed()
-		return len(rows) == 3
+		return len(rows) >= 3
 	})
+	if r, ok := rows["Checked"]; ok || len(rows) != 3 {
+		t.Errorf("the automation's worker is a task: %+v", r)
+	}
 	if r := rows["Fix"]; r.BotID != bot || r.State != proto.WorkStateClosed || r.Reason != proto.WorkReasonBefore || r.ReasonText != "Done" {
 		t.Errorf("the finished worker's task: %+v", r)
 	}

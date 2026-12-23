@@ -120,6 +120,7 @@ func (b *bench) boot() {
 		b.pushes = append(b.pushes, task+" "+strings.Join(sections, ","))
 	}
 
+	tasks.Automated = func(string) []string { return b.automated }
 	b.tasks = tasks
 	b.at.Store(tasks)
 	ctx, stop := context.WithCancel(context.Background())

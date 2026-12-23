@@ -634,7 +634,7 @@ func serve(sock, handed string) error {
 	o.host.MergePR, o.host.ReadPRFiles = gh.MergeReviewed, gh.Files
 	botTasks := bottask.New(bottask.Options{Engine: o.engine, Bots: botStore, Git: git, Host: o.host})
 	o.host.Front = botTasks.Front
-	wireBotTasks(ctx, o, ws, botTasks, botStore)
+	wireBotTasks(ctx, o, ws, botTasks, botStore, autos)
 	scheduler.Task = func(a proto.Automation, start func(string) (string, error)) (string, bool, error) {
 		// A bot's tasks are where it runs. A host too old to open one gets the prompt alone.
 		if b, err := botStore.Bot(a.BotID); err == nil && b.RunsOn != "" {
