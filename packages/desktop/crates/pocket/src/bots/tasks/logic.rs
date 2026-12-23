@@ -2,7 +2,7 @@
 //! lines, and the task that comes next.
 
 use agents::Usage;
-use agents::bots::work::{TaskKey, WorkCounts, WorkRound, WorkRow, WorkRun, WorkTotals};
+use agents::bots::work::{Scope, TaskKey, WorkCounts, WorkRound, WorkRow, WorkRun, WorkTotals};
 use std::ops::Range;
 use theme::{GOAL_TEXT, SUCCESS_TEXT, TEXT_2, Token, WAITING_TEXT, WORKING};
 
@@ -404,6 +404,12 @@ pub(crate) fn goes_on(state: &str, saved: &[TaskKey], rows: &[WorkRow], done: &T
     state == "working" || state == "review" && advance(saved, rows, done).is_some()
 }
 
+/// Whether the changes, `of` a round and scope, go to what came since the owner sent the task back: at the first sight of
+/// a page past round 1, and at each new round. In a round already `seen` the owner's own choice stands.
+pub(crate) fn opens_on_round(seen: Option<u32>, round: u32, of: (u32, Scope)) -> bool {
+    of == (0, Scope::All) && round > 1 && seen.is_none_or(|s| s < round)
+}
+
 /// The row before or after `open`, with no wrap; the first when none is open.
 pub(crate) fn beside(rows: &[WorkRow], open: Option<&TaskKey>, forward: bool) -> Option<TaskKey> {
     let at = open.and_then(|k| rows.iter().position(|r| r.key() == *k));
@@ -491,6 +497,16 @@ pub(crate) fn short(sha: &str) -> String {
 mod tests {
     use super::*;
     use agents::bots::work::WorkQueue;
+
+    #[test]
+    fn a_page_past_round_1_opens_on_what_changed_since_and_keeps_the_owners_choice_in_a_round() {
+        let all = (0, Scope::All);
+        assert!(opens_on_round(None, 2, all), "opened before the list was read");
+        assert!(opens_on_round(Some(1), 2, all));
+        assert!(!opens_on_round(Some(2), 2, all), "the owner chose Everything");
+        assert!(!opens_on_round(None, 1, all));
+        assert!(!opens_on_round(None, 3, (0, Scope::Round)) && !opens_on_round(None, 3, (2, Scope::All)));
+    }
 
     #[test]
     fn a_round_with_no_hand_in_yet_leads_with_how_the_task_stands() {

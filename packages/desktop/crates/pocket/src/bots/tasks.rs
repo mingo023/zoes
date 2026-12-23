@@ -584,8 +584,9 @@ impl Desktop {
         self.put_task_away();
         let work = &mut self.agents.work;
         let round = work.row(&key).map_or(1, |r| r.round);
+        let seen = self.bot_screens.tasks.reader.rounds.get(&key).copied();
         let cache = work.tasks.entry(key.clone()).or_default();
-        if cache.changes.is_none() && round > 1 {
+        if cache.changes.is_none() && logic::opens_on_round(seen, round, cache.changes_of) {
             cache.changes_of = (0, Scope::Round);
         }
         work.select(&self.outbox.local, &key);
@@ -611,8 +612,8 @@ impl Desktop {
             reader.enter(how);
         }
         if let Some(round) = cache.page.as_ref().map(|p| p.row.round) {
-            let newer = reader.rounds.insert(key.clone(), round).is_some_and(|seen| seen < round);
-            if newer && cache.changes_of == (0, Scope::All) {
+            let seen = reader.rounds.insert(key.clone(), round);
+            if logic::opens_on_round(seen, round, cache.changes_of) {
                 self.agents.work.changes(&self.outbox.local, &key, 0, Scope::Round);
             }
         }
