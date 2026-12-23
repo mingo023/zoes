@@ -42,6 +42,8 @@ pub(crate) struct DelegatedState {
     crumbs: HashMap<String, Slot<child_view::Crumb>>,
     /// The chats whose delegations were asked for on this connection.
     asked: HashSet<String>,
+    /// Those of them that were answered.
+    answered: HashSet<String>,
     /// When each task the user cleared from a panel had settled: pocketd lists them again after a reconnect.
     cleared: HashMap<String, i64>,
     /// The delegated session each chat's tab shows in place of the chat itself, by the chat's agent id.
@@ -60,6 +62,7 @@ impl DelegatedState {
             legacy_remote: HashMap::new(),
             crumbs: HashMap::new(),
             asked: HashSet::new(),
+            answered: HashSet::new(),
             cleared: HashMap::new(),
             viewing: HashMap::new(),
             push: None,
@@ -107,6 +110,7 @@ impl DelegatedState {
     /// Drops pending requests and legacy replies from the previous connection.
     fn reconnected(&mut self, host: Option<&str>) {
         self.asked.clear();
+        self.answered.clear();
         self.remote_pending.retain(|id, _| hosts::session::untag(id).0 != host);
         self.legacy_remote.retain(|id, _| hosts::session::untag(id).0 != host);
     }
@@ -139,6 +143,15 @@ impl DelegatedState {
     /// The chats of `chats` not asked about on this connection, now taken as asked.
     fn ask(&mut self, chats: impl IntoIterator<Item = String>) -> Vec<String> {
         chats.into_iter().filter(|c| self.asked.insert(c.clone())).collect()
+    }
+
+    pub(crate) fn answered(&mut self, chat: &str) {
+        self.answered.insert(chat.to_string());
+    }
+
+    /// Whether what `a` was started for is still to come, as at launch, when its question can arrive first.
+    pub(crate) fn undecided(&self, a: &Summary) -> bool {
+        crate::status::is_child(a) && self.asked.contains(&a.parent) && !self.answered.contains(&a.parent)
     }
 }
 
@@ -287,6 +300,20 @@ mod tests {
         assert_eq!(session_link("anywhere://session/a2"), Some("a2"));
         assert_eq!(session_link("anywhere://session/host/a2/"), Some("host/a2"));
         assert_eq!([session_link("anywhere://session/"), session_link("anywhere://pair?v=1"), session_link("https://x.dev/session/a2")], [None, None, None]);
+    }
+
+    #[test]
+    fn a_delegated_session_is_undecided_until_its_chats_delegations_come() {
+        let mut state = DelegatedState::new();
+        let worker = child("w", "p", "subagent");
+        assert!(!state.undecided(&worker), "nobody asked, so nothing is to come");
+        state.ask(["p".to_string()]);
+        assert!(state.undecided(&worker) && !state.undecided(&child("f", "p", "fork")) && !state.undecided(&child("p", "", "")));
+        state.answered("p");
+        assert!(!state.undecided(&worker));
+        state.reconnected(None);
+        state.ask(["p".to_string()]);
+        assert!(state.undecided(&worker));
     }
 
     #[test]

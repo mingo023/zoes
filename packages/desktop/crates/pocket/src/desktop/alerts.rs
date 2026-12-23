@@ -82,11 +82,20 @@ impl Alerts {
     /// Takes the agents' new statuses and asks; returns the notifications to show, for the statuses `wanted` lets through.
     /// Sessions on screen get none unless `on_screen`.
     /// Shown ones stay until the user clears them or the agent's next one replaces them, as in Superset.
-    pub fn sync(&mut self, agents: &Agents, place: impl Fn(&Summary) -> String, wanted: impl Fn(Status) -> bool, on_screen: bool) -> Vec<Notice> {
+    /// What is new of an agent `held` holds stays new until it lets go.
+    pub fn sync(
+        &mut self,
+        agents: &Agents,
+        place: impl Fn(&Summary) -> String,
+        wanted: impl Fn(Status) -> bool,
+        held: impl Fn(&Summary) -> bool,
+        on_screen: bool,
+    ) -> Vec<Notice> {
         let ask = |id: &str| agents.pending.iter().find(|p| p.agent_id == id).map(|p| p.request_id.clone());
         let quiet = quiet_done(agents);
-        let now: HashMap<String, Alert> =
-            agents.shown().iter().filter_map(|a| Some((a.id.clone(), Alert { status: status::alert_status(a, &quiet)?, ask: ask(&a.id) }))).collect();
+        let latest = |a: &Summary| Some(Alert { status: status::alert_status(a, &quiet)?, ask: ask(&a.id) });
+        let told = |a: &Summary| self.statuses.get(&a.id).filter(|_| held(a)).cloned();
+        let now: HashMap<String, Alert> = agents.shown().iter().filter_map(|a| Some((a.id.clone(), told(a).or_else(|| latest(a))?))).collect();
         let viewing = if on_screen { &[] } else { self.viewing.as_deref().unwrap_or_default() };
         let show = status::alerts(&self.statuses, &now, viewing);
         let mut notices = Vec::new();
@@ -230,6 +239,7 @@ impl Desktop {
         };
         if let Event::Delegations { agent, .. } = &ev {
             self.bot_screens.manage.threads_came(agent);
+            self.delegated.answered(agent);
         }
         if connected {
             self.renames.connected(host);
@@ -516,7 +526,13 @@ impl Desktop {
     pub(crate) fn sync_alerts(&mut self, cx: &mut App) {
         let mut alerts = std::mem::replace(&mut self.alerts, Alerts::new());
         let n = self.store.notifications;
-        let mut show = alerts.sync(&self.agents, |a| self.alert_place(a, cx), |s| !self.capturing && wants_banner(n, s), n.on_screen);
+        let mut show = alerts.sync(
+            &self.agents,
+            |a| self.alert_place(a, cx),
+            |s| !self.capturing && wants_banner(n, s),
+            |a| self.tasks_available() && self.delegated.undecided(a),
+            n.on_screen,
+        );
         self.alerts = alerts;
         show.retain(|n| !self.told_as_task(&n.id));
         self.sync_island(&show, cx);
@@ -688,7 +704,7 @@ mod tests {
             .iter()
             .map(|(agent, q)| Permission { request_id: q.to_string(), agent_id: agent.to_string(), tool_name: "Bash".into(), ..Default::default() })
             .collect();
-        alerts.sync(&Agents { list: list.to_vec(), pending, ..Default::default() }, |a| format!("app · {}", a.id), |_| !quiet, false)
+        alerts.sync(&Agents { list: list.to_vec(), pending, ..Default::default() }, |a| format!("app · {}", a.id), |_| !quiet, |_| false, false)
     }
 
     fn notice(id: &str, line: &str, ask: Option<&str>) -> Notice {
@@ -699,7 +715,8 @@ mod tests {
     fn with_bots_off_only_my_sessions_alert_and_turning_it_on_replays_nothing() {
         let mut alerts = Alerts::new();
         let mut told = |on, status| {
-            let mut ids: Vec<String> = alerts.sync(&beside_a_bot(on, status), |_| String::new(), |_| true, false).into_iter().map(|n| n.id).collect();
+            let mut ids: Vec<String> =
+                alerts.sync(&beside_a_bot(on, status), |_| String::new(), |_| true, |_| false, false).into_iter().map(|n| n.id).collect();
             ids.sort();
             ids
         };
@@ -729,6 +746,16 @@ mod tests {
     }
 
     #[test]
+    fn a_question_that_comes_before_its_session_is_known_tells_once_it_is() {
+        let mut alerts = Alerts::new();
+        let ask = Permission { request_id: "q".into(), agent_id: "a".into(), tool_name: "Bash".into(), ..Default::default() };
+        let asked = Agents { list: vec![agent("a", "needsYou")], pending: vec![ask], ..Default::default() };
+        let mut told = |agents: &Agents, held: bool| alerts.sync(agents, |_| String::new(), |_| true, |_| held, false).len();
+        assert_eq!(told(&Agents { list: asked.list.clone(), ..Default::default() }, true), 0);
+        assert_eq!([told(&asked, true), told(&asked, true), told(&asked, false), told(&asked, false)], [0, 0, 1, 0]);
+    }
+
+    #[test]
     fn viewing_one_chat_only_thread_leaves_the_others_unseen() {
         let mut alerts = Alerts::new();
         let mut agents = [agent("a", "working"), agent("b", "working")];
@@ -753,8 +780,8 @@ mod tests {
         let mut alerts = Alerts::new();
         let list = [agent("a", "working")];
         alerts.view(&["t-a".into()], &list, None);
-        alerts.sync(&Agents { list: list.to_vec(), ..Default::default() }, |a| format!("app · {}", a.id), |_| true, true);
-        let show = alerts.sync(&Agents { list: vec![agent("a", "done")], ..Default::default() }, |a| format!("app · {}", a.id), |_| true, true);
+        alerts.sync(&Agents { list: list.to_vec(), ..Default::default() }, |a| format!("app · {}", a.id), |_| true, |_| false, true);
+        let show = alerts.sync(&Agents { list: vec![agent("a", "done")], ..Default::default() }, |a| format!("app · {}", a.id), |_| true, |_| false, true);
         assert_eq!(show, vec![notice("a", "Done", None)]);
     }
 
