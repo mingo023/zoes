@@ -153,6 +153,55 @@ func TestABotMovedOffALinkedHostEndsTheRunOfItsFiringThere(t *testing.T) {
 	}))
 }
 
+func TestABotsMoveStopsItsTaskWhereItRuns(t *testing.T) {
+	for _, c := range []struct {
+		name, from, to string
+		offline        bool
+	}{{"off a host", "devbox", "", false}, {"off a host that is offline", "devbox", "", true}, {"to a host", "", "devbox", false}} {
+		t.Run(c.name, func(t *testing.T) {
+			mac, host := linkedHost(t)
+			phone := mac.Owner(proto.CapBotsV2, proto.CapOrchestrator, proto.CapBotTasksV2)
+			bot := createBot(phone, mac, "Scout")
+			fakeScript(t, mac, "stay-busy", "await never")
+			hostScript(t, host, "stay-busy", "await never")
+			moved := func(to string) {
+				moveBot(phone, bot, to, func(b proto.BotInfo) bool { return to == "" || strings.HasPrefix(b.HomeAgentID, to+"/") })
+			}
+			there := mac
+			if c.from != "" {
+				moved(c.from)
+				there = host
+			}
+			task := work[proto.WorkDone](phone, "bottask.create", bot, map[string]any{"text": "stay-busy"}).TaskID
+			var session string
+			mac.eventually("its task at work", func() bool {
+				g := work[proto.WorkGet](phone, "bottask.get", bot, map[string]any{"taskId": task})
+				if len(g.Runs) == 1 {
+					_, theirs, tagged := strings.Cut(g.Runs[0].SessionID, "/")
+					if session = theirs; !tagged {
+						session = g.Runs[0].SessionID
+					}
+				}
+				return g.Row.State == proto.WorkStateWorking && session != "" && g.Runs[0].State == proto.WorkRunWorking
+			})
+			back := func() {}
+			if c.offline {
+				back = dropLink(t, mac, host)
+			}
+			moved(c.to)
+			back()
+			mac.eventually("the task stopped", func() bool {
+				l := work[proto.WorkList](phone, "bottask.list", "", map[string]any{"taskIds": []string{task}})
+				return len(l.Rows) == 1 && l.Rows[0].State == proto.WorkStateNeeds && l.Rows[0].Reason == proto.WorkReasonStopped
+			})
+			mac.eventually("its session stopped", func() bool {
+				a, ok := hostAgent(t, there, "x/"+session)
+				return !ok || a.Status != "working"
+			})
+		})
+	}
+}
+
 func TestAnAutomationInAWorktreeFiresOnALinkedHostInItsProject(t *testing.T) {
 	mac, _ := linkedHost(t)
 	phone := mac.Owner(proto.CapBotsV2, proto.CapAutomations, proto.CapOrchestrator, proto.CapBotTasksV2)

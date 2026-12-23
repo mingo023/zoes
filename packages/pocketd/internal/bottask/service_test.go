@@ -1744,3 +1744,28 @@ func TestASentBackWorkerGoesOnWhenItsWorktreeIsRemovedMeanwhile(t *testing.T) {
 		t.Errorf("it works on %q, not on %q", at, branch)
 	}
 }
+
+func TestABotThatMovesAwayLeavesNothingAtWorkHere(t *testing.T) {
+	b := newBench(t, func(b *bench) { b.timing.Sweep = 50 * time.Millisecond })
+	at := func(id, session, state string) {
+		t.Helper()
+		b.reaches(id, state)
+		b.wait(session+" to stop", func() bool { b.mu.Lock(); defer b.mu.Unlock(); return b.sessions[session].Status == "done" })
+	}
+	id := b.asked("Fix cart")
+	own := b.prompted(1, "Fix cart").session
+	worker := b.delegates(own, id, "Carts").session
+	host := "devbox"
+	if _, err := b.bots.UpdateBot(b.bot.ID, botstore.BotPatch{RunsOn: &host}); err != nil {
+		t.Fatal(err)
+	}
+	at(id, own, "needs/stopped")
+	at(id, worker, "needs/stopped")
+	b.settled()
+	if n := b.count("Fix cart"); n != 1 {
+		t.Errorf("it was prompted %d times", n)
+	}
+	if got := b.events(id); len(slices.DeleteFunc(got, func(k string) bool { return k != proto.WorkEventStopped })) > 2 {
+		t.Errorf("activity = %v", b.events(id))
+	}
+}

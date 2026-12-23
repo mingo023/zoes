@@ -16,6 +16,9 @@ import (
 func (s *Tasks) decide(v *view) {
 	s.failExpired(v)
 	s.logRuns(v)
+	if v.leave() {
+		return
+	}
 	if v.starts() {
 		v.step(Event{Kind: evWork})
 	}
@@ -57,6 +60,20 @@ func (s *Tasks) decide(v *view) {
 			r.Counted = r.Counted || r.EndedAt != 0
 		}
 	}
+}
+
+// leave ends what a bot was at here before its owner had it run on another computer, as their Stop would.
+func (v *view) leave() bool {
+	if what, _ := v.owed(); v.bot.RunsOn == "" || what == string(fxStop) || !atWork.holds(v.Task) && len(v.active()) == 0 {
+		return false
+	}
+	if v.step(Event{Kind: evStop, Active: true}) != nil {
+		return false
+	}
+	if v.State != v.was.State {
+		v.log(proto.WorkEventStopped, byOwner, proto.WorkEvent{})
+	}
+	return true
 }
 
 func (v *view) starts() bool {

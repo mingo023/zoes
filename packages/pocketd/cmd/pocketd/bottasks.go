@@ -75,7 +75,7 @@ func followBotTasks(o *orchestrator, tasks bottask.Service) {
 	o.engine.Keep = tasks.Keep
 }
 
-// A bot that moved stays with its old host too until its work there is heard to have stopped.
+// A bot that moved stays with its old host too, until its work there was stopped.
 func botsByHost(store *botstore.Store, tasks *bottask.Tasks) func() map[string][]hosts.Hosted {
 	return func() map[string][]hosts.Hosted {
 		bots, err := store.Bots()
@@ -92,6 +92,7 @@ func botsByHost(store *botstore.Store, tasks *bottask.Tasks) func() map[string][
 			if b.RunsOn != "" {
 				on[b.RunsOn] = append(on[b.RunsOn], h)
 			}
+			h.Left = true
 			for host, at := range away {
 				if host != b.RunsOn && slices.Contains(at, b.ID) {
 					on[host] = append(on[host], h)

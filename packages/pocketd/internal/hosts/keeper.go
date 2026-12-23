@@ -3,6 +3,7 @@ package hosts
 import (
 	"cmp"
 	"context"
+	"crypto/rand"
 	"encoding/json"
 	"errors"
 	"log"
@@ -36,6 +37,8 @@ type Hosted struct {
 	ID          string
 	Paused      bool
 	TasksAtOnce int
+	// Left says the bot runs somewhere else now, and only what it was at there is still to end.
+	Left bool
 }
 
 type TaskKeeper struct {
@@ -323,8 +326,33 @@ func (k *TaskKeeper) tell(ctx context.Context, c *Client, kp *keeping) error {
 	ctx, cancel := context.WithTimeout(ctx, time.Minute)
 	defer cancel()
 	for _, b := range bots {
-		_, err := c.Call(ctx, "ack", map[string]any{"type": "bot.update", "botId": b.ID, "patch": map[string]any{"paused": b.Paused, "tasksAtOnce": b.TasksAtOnce}})
+		_, err := c.Call(ctx, "ack", map[string]any{"type": "bot.update", "botId": b.ID, "patch": map[string]any{"paused": b.Paused || b.Left, "tasksAtOnce": b.TasksAtOnce}})
 		// A bot never opened on the host has no copy there yet, and is shipped as it is.
+		var refused *proto.Error
+		if err != nil && !errors.As(err, &refused) {
+			return err
+		}
+		if b.Left {
+			if err := stopLeft(ctx, c, b.ID); err != nil {
+				return err
+			}
+		}
+	}
+	return nil
+}
+
+// stopLeft ends what a bot was at on a host its owner moved it off, as their Stop would.
+func stopLeft(ctx context.Context, c *Client, bot string) error {
+	now, err := rows(ctx, c, []string{bot}, nil)
+	if err != nil {
+		return err
+	}
+	for _, r := range now {
+		if r.State != proto.WorkStateWorking && r.State != proto.WorkStateReview && r.Reason != proto.WorkReasonQuestion && r.Reason != proto.WorkReasonPermission {
+			continue
+		}
+		_, err := send(ctx, c, proto.BotTaskRequest{Type: "bottask.stop", BotID: bot, TaskID: r.TaskID, RequestID: "left_" + rand.Text()})
+		// Nothing runs on it.
 		var refused *proto.Error
 		if err != nil && !errors.As(err, &refused) {
 			return err

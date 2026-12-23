@@ -544,7 +544,8 @@ At hand-in, `source: seen` needs all of: the run is on Claude or Codex; an item 
 - **A firing opens its task on the bot's host.** The schedule stays here and fires here. This computer sends the host `bottask.create` with the whole automation, over the keeper's connection, once the host announced `bot.firings.v1`. The host does what it does for its own bots: the skip and replace rules, the project of that name (none for one that reports to the Home chat), the bot's access, the session and the quiet rule. The task's origin is the schedule, and here it shows as a copy. The run in the automation's history names that task and ends as it does: `waiting` on a question or permission, `failed` when it needs the owner for another reason, `cancelled` when it is stopped or deleted.
 - The project sent is the one the automation's folder belongs to, also when the folder is a worktree. A folder in no project sends none.
 - A firing is sent once. When the link drops before the answer, the run fails here, though the host may have opened the task.
-- **A bot that moves off its host ends its firing's run**: a task still at work there counts as stopped for the run at once. The keeper stays with the old host until it hears that the work there has ended, so the task's row ends too.
+- **A move stops what the bot is running, where it runs**, both when it moves off a host and when it moves to one, as the owner's Stop would: each task at work or asking ends as `needs` with `stopped` there, and one already handed in goes to review. The old host opens nothing more from the bot's queue. A host that is offline is told once it is back. A firing's run counts as stopped at once.
+- The computer the bot moved to never stops a task it only shows, so two gaps stay: a run that goes on after its task went to review ends by itself when nothing else of the bot is at work on that host, and so does a task opened there so shortly before the move that this computer hadn't heard of it.
 - **A host without `bot.firings.v1`** gets the prompt in the bot's Home chat and opens no task. The run's history can then say "Session closed" while the turn still goes, as on `main`.
 
 ## 7. Who builds what
@@ -631,7 +632,7 @@ Shared files have one owner. Nobody else edits them; ask the owner.
 - **A worker that goes on with another's work ignores the limit on workers at once.** It takes a place that was already had.
 - **`delegate_task` is never refused for its project.** A path Zoes doesn't list leaves the task with none; `orch` decides where work may run. A hand-off opens its task at once, whatever `NewWork` says.
 - **`orch.Change.Requests` names sessions whose questions changed**, so `bottask` looks without polling.
-- **On a task a bot left behind when it moved**, only Approve, Close, Reopen and Delete work.
+- **On a task a bot left behind when it moved**, only Approve, Close, Reopen and Delete work. What was running on it was stopped by the move.
 - **A worker's session kept for an open task stays open after Approve or Close**, even when the chat that started it has closed.
 - **Stop and Close take an optional `revision`**, the one the owner was looking at; a task that moved past it refuses as stale (design.md's QA note).
 - **Stop and Close also take an optional `runsRevision`** (design.md's warning snapshot); Approve, Send back and Merge ignore it. A new commit already changes `revision`; this adds a run replaced under it, and a count that moved because the mainline did or a pull request merged. It is compared beside `revision`, so git's facts are read at the check, not inside the SQL transaction.

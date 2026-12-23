@@ -329,7 +329,7 @@ func (s *Server) updateBot(m proto.ClientMessage) error {
 	if waking && s.Wake != nil {
 		go s.Wake(b.ID)
 	}
-	if s.BotTasks != nil && (p.Paused != nil || p.TasksAtOnce != nil) {
+	if s.BotTasks != nil && (p.Paused != nil || p.TasksAtOnce != nil || p.Host != nil) {
 		s.BotTasks.BotChanged(b.ID)
 	}
 	if p.Host != nil && b.RunsOn != old.RunsOn {
