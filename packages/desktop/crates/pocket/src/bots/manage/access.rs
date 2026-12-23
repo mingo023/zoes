@@ -11,7 +11,7 @@ use crate::bots::{LIST_WAIT, waited_too_long};
 use crate::composer::model_menu::listed_name;
 use crate::desktop::Desktop;
 use crate::modals::bot_fields::Choices;
-use crate::modals::focus::stop;
+use crate::modals::focus::{filled_stop, stop};
 use crate::models::{effort_label, model_options};
 use crate::pick_menu::pick_list;
 use crate::util::basename;
@@ -349,7 +349,7 @@ impl Desktop {
         let rows = offered.into_iter().map(|h| {
             let (id, agent, on) = (bot.id.clone(), h.id, may_start(bot, h.id));
             let change = cx.listener(move |this, _: &ClickEvent, _, cx| this.change_access(&id, Change::Worker(agent.into(), !on), cx));
-            let switch = self.bot_screens.writes.press("", stop(ui::switch(SharedString::from(format!("bot-worker-{}", h.id)), on)), change);
+            let switch = self.bot_screens.writes.press("", filled_stop(ui::switch(SharedString::from(format!("bot-worker-{}", h.id)), on)), change);
             let name = div()
                 .flex_1()
                 .min_w_0()

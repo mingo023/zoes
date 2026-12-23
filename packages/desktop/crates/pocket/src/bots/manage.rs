@@ -17,7 +17,7 @@ use crate::bots::tasks::ids::segment;
 use crate::bots::tasks::small;
 use crate::desktop::Desktop;
 use crate::desktop::chrome::Overlay;
-use crate::modals::focus::stop;
+use crate::modals::focus::{filled_stop, stop};
 use crate::region::Region;
 use agents::bots::{BotError, BotInfo, BotPatch};
 use gpui_kit::component::input::{InputEvent, InputState};
@@ -544,7 +544,7 @@ impl Desktop {
         let muted = self.bot_muted(&bot.id);
         let id = bot.id.clone();
         let notify =
-            stop(ui::switch("bot-notifications", !muted)).on_click(cx.listener(move |this, _: &ClickEvent, _, cx| this.set_bot_muted(&id, !muted, cx)));
+            filled_stop(ui::switch("bot-notifications", !muted)).on_click(cx.listener(move |this, _: &ClickEvent, _, cx| this.set_bot_muted(&id, !muted, cx)));
         let (id, paused) = (bot.id.clone(), bot.paused);
         let (writes, key) = (&self.bot_screens.writes, save_key(&bot.id, None, "paused"));
         let (rest, doing) = if paused { ("Wake", "Waking…") } else { ("Pause", "Pausing…") };

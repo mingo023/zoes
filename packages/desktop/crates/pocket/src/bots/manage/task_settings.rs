@@ -6,7 +6,7 @@ use crate::bots::keys::choices;
 use crate::bots::soul::settings::{Change, CodeWork, OPEN_AT_ONCE, TICKET_WAKES, code_work_hint, patch, wakes};
 use crate::bots::tasks::{off, small};
 use crate::desktop::Desktop;
-use crate::modals::focus::stop;
+use crate::modals::focus::{filled_stop, stop};
 use agents::bots::{BotInfo, BotPatch};
 use gpui_kit::component::input::Input;
 use gpui_kit::prelude::FluentBuilder as _;
@@ -47,7 +47,7 @@ impl Desktop {
             let new_work = if asks { "now" } else { "ask" };
             this.manage_save(&id, Some(Group::Tasks), BotPatch { new_work: Some(new_work.into()), ..Default::default() }, cx);
         });
-        let ask = self.bot_screens.writes.press("", stop(ui::switch("bot-ask-first", asks)), ask);
+        let ask = self.bot_screens.writes.press("", filled_stop(ui::switch("bot-ask-first", asks)), ask);
         let note = if tasks { format!("Only for tasks {} proposes.", bot.name) } else { "Waits for your OK before it starts a worker.".into() };
         let mut out = div().child(setting("Ask before starting", Some(note.into()), ask));
         if tasks {
@@ -87,7 +87,7 @@ impl Desktop {
     fn ticket_settings(&self, bot: &BotInfo, cx: &mut Context<Self>) -> Div {
         let to = |change: Change, cx: &mut Context<Self>| Self::set_ticket(&bot.id, change, cx);
         let writes = &self.bot_screens.writes;
-        let file = writes.press("", stop(ui::switch("bot-tickets", bot.tickets)), to(Change::Tickets(!bot.tickets), cx));
+        let file = writes.press("", filled_stop(ui::switch("bot-tickets", bot.tickets)), to(Change::Tickets(!bot.tickets), cx));
         let head = setting("File Board tickets", Some("Off, code changes go to a worker in its own worktree.".into()), file);
         if !bot.tickets {
             return div().child(head);
@@ -121,7 +121,11 @@ impl Desktop {
         out = out.child(setting("Tickets open at once", None, open)).child(part("A ticket it filed wakes it when"));
         for (i, (name, label)) in TICKET_WAKES.iter().enumerate() {
             let on = wakes(bot, name);
-            out = out.child(setting(*label, None, writes.press("", stop(ui::switch(("bot-ticket-wake", i), on)), to(Change::Wake(name.to_string(), !on), cx))));
+            out = out.child(setting(
+                *label,
+                None,
+                writes.press("", filled_stop(ui::switch(("bot-ticket-wake", i), on)), to(Change::Wake(name.to_string(), !on), cx)),
+            ));
         }
         out
     }

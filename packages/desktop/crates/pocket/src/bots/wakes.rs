@@ -11,7 +11,7 @@ use super::tasks::{off, small};
 use super::writes::{Write, Writes};
 use crate::automations::glyph;
 use crate::desktop::Desktop;
-use crate::modals::focus::stop;
+use crate::modals::focus::{filled_stop, stop};
 use crate::util::now_ms;
 use agents::automations::{Automation, Run};
 use agents::bots::work::TaskKey;
@@ -60,7 +60,7 @@ fn lines(id: impl Into<ElementId>, title: String, under: impl IntoIterator<Item 
 /// Turns a wake on or off by `write`.
 fn switch(id: impl Into<ElementId>, on: bool, of: &str, writes: &Writes, write: Write) -> Stateful<Div> {
     let sends = writes.clone();
-    writes.press(of, stop(ui::switch(id, on)), move |_, _, cx| sends.send(write.clone(), cx))
+    writes.press(of, filled_stop(ui::switch(id, on)), move |_, _, cx| sends.send(write.clone(), cx))
 }
 
 /// What a wake's changes are of.
