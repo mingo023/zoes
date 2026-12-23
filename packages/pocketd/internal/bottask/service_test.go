@@ -90,7 +90,7 @@ func TestWhatIsSentBackGoesToTheWorkerWhileItsSessionIsOpen(t *testing.T) {
 	branch := b.branches(id)[0].ID
 	b.do("sendback", id, func(r *proto.BotTaskRequest) { r.Text = "Keep coupons too"; note(r, branch) })
 	p := b.prompted(1, "Keep coupons too")
-	if p.session != worker || !strings.Contains(p.text, "src/cart.ts:2") || !strings.Contains(p.text, "Why capitals?") {
+	if p.session != worker || !strings.Contains(p.text, "src/cart.ts:2") || !strings.Contains(p.text, "Why capitals?") || strings.Contains(p.text, orch.SuggestMemory) {
 		t.Fatalf("sent back to %s: %s", p.session, p.text)
 	}
 	if got := b.reaches(id, "working/running"); got.Round != 2 || got.Standing {
@@ -98,8 +98,8 @@ func TestWhatIsSentBackGoesToTheWorkerWhileItsSessionIsOpen(t *testing.T) {
 	}
 	commit(t, b.sessions[worker].Cwd, "src/coupon.ts", "1\n", "Keep coupons")
 	b.end(worker, "Coupons stay", "")
-	if wake := b.prompted(1, "Coupons stay"); wake.session != own {
-		t.Fatalf("the bot heard in %s", wake.session)
+	if wake := b.prompted(1, "Coupons stay"); wake.session != own || !strings.Contains(wake.text, orch.SuggestMemory) {
+		t.Fatalf("the bot heard in %s: %s", wake.session, wake.text)
 	}
 	b.submits(own, id, "Both stay")
 	b.end(own, "", "")
@@ -203,8 +203,8 @@ func TestWhatABotDidItselfIsSentBackToItsOwnSession(t *testing.T) {
 	b.end(own, "", "")
 	b.reaches(id, "review")
 	b.do("sendback", id, func(r *proto.BotTaskRequest) { r.Text = "Shorter" })
-	if p := b.prompted(1, "Shorter"); p.session != own {
-		t.Fatalf("sent back to %s", p.session)
+	if p := b.prompted(1, "Shorter"); p.session != own || !strings.Contains(p.text, orch.SuggestMemory) {
+		t.Fatalf("sent back to %s: %s", p.session, p.text)
 	}
 	b.submits(own, "", "Shortened")
 	b.end(own, "", "")
@@ -483,7 +483,9 @@ func TestASilentEndIsAskedOnceARoundThenNeedsItsOwner(t *testing.T) {
 	own := b.prompted(1, "Fix cart").session
 	b.end(own, "I looked around", "")
 	b.reaches(id, "working/reminded")
-	b.prompted(1, "Nothing works on your task")
+	if p := b.prompted(1, "Nothing works on your task"); strings.Contains(p.text, "bot_task_nothing") {
+		t.Errorf("told of a tool that refuses what its owner gave: %s", p.text)
+	}
 	b.end(own, "Nothing more", "")
 	if got := b.reaches(id, "needs/not_handed_in"); got.LastReply != "Nothing more" {
 		t.Errorf("last reply %q", got.LastReply)

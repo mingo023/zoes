@@ -44,7 +44,7 @@ func (s *Tasks) firstText(v *view, back *Comment) string {
 		text += "\n\nYou handed it in with:\n" + h.Summary
 	}
 	if back != nil {
-		return text + "\n\n" + s.backText(v, back, back.Notes)
+		return text + "\n\n" + s.backText(v, back, back.Notes) + "\n\n" + orch.MemoryHint
 	}
 	return text + "\n\n" + handInHint
 }
@@ -81,7 +81,7 @@ func (s *Tasks) backText(v *view, back *Comment, notes []proto.WorkNote) string 
 			b.WriteString("\n- " + c.Text)
 		}
 	}
-	b.WriteString("\n\nKeep the commits already on the branch and add to them. If this should hold next time too, suggest a memory for it (memory_suggest), quoting your owner.")
+	b.WriteString("\n\nKeep the commits already on the branch and add to them.")
 	return b.String()
 }
 
@@ -123,7 +123,11 @@ func startText(t Task) string {
 }
 
 func remindText(t Task) string {
-	return fmt.Sprintf("Nothing works on your task %s, “%s”, and it wasn't handed in. Hand it in with bot_task_submit and say what was done and what stays open. If it came to nothing your owner needs to see, end it with bot_task_nothing.", t.ID, t.Title)
+	text := fmt.Sprintf("Nothing works on your task %s, “%s”, and it wasn't handed in. Hand it in with bot_task_submit and say what was done and what stays open.", t.ID, t.Title)
+	if !t.Queued() {
+		text += " If it came to nothing your owner needs to see, end it with bot_task_nothing."
+	}
+	return text
 }
 
 func commentText(t Task, cs []Comment) string {
@@ -132,7 +136,7 @@ func commentText(t Task, cs []Comment) string {
 	for _, c := range cs {
 		b.WriteString("\n\n" + c.Text)
 	}
-	b.WriteString("\n\nIf this should hold next time too, suggest a memory for it (memory_suggest), quoting your owner.")
+	b.WriteString("\n\n" + orch.MemoryHint)
 	return b.String()
 }
 

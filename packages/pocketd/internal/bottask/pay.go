@@ -195,7 +195,7 @@ func (s *Tasks) begin(v *view, key string) error {
 	if err != nil {
 		return err
 	}
-	text := s.backText(v, back, back.notes())
+	text := s.backText(v, back, back.notes()) + "\n\n" + orch.MemoryHint
 	switch {
 	case back == nil && len(v.wasRuns) == 0, back == nil && v.Origin == proto.WorkOriginBot && !slices.ContainsFunc(v.runs, func(r *Run) bool { return r.State == proto.WorkRunFailed }):
 		text = startText(v.Task)

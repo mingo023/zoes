@@ -1386,7 +1386,7 @@ func WakeText(tasks []Delegation) string {
 		if t.Task() != "" {
 			fmt.Fprintf(&b, ", a run of your task %s. Hand the task in with bot_task_submit once nothing of it is left", t.BotTask)
 			if _, told, ok := strings.Cut(t.Brief, SentBack); ok {
-				fmt.Fprintf(&b, ". It was told:\n%s\n\nIts report", clipped(SentBack+told, wakeReports/4/len(tasks)))
+				fmt.Fprintf(&b, ". It was told:\n%s\n\n%s\n\nIts report", clipped(SentBack+told, wakeReports/4/len(tasks)), MemoryHint)
 			}
 		}
 		report := strings.TrimSpace(t.Summary)

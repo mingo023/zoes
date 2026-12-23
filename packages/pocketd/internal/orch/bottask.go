@@ -12,6 +12,11 @@ import (
 // The wake that follows a sent-back prompt repeats it from this prefix.
 const SentBack = "Your owner sent this work back."
 
+const SuggestMemory = "suggest_memory"
+
+// Only the bot is told: its workers can't suggest a memory.
+const MemoryHint = "If this should hold next time too, suggest a memory for it (" + SuggestMemory + "), quoting your owner."
+
 // The delegation is to get no task: its own was deleted, or it ran before there were tasks.
 const NoTask = "-"
 
