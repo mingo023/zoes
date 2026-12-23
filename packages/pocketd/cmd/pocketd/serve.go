@@ -630,6 +630,11 @@ func serve(sock, handed string) error {
 	o.host.Front = botTasks.Front
 	wireBotTasks(ctx, o, ws, botTasks, botStore)
 	scheduler.Task = func(a proto.Automation, start func(string) (string, error)) (string, bool, error) {
+		// A bot's tasks are where it runs, so a wake sent to a linked host opens none here.
+		if b, err := botStore.Bot(a.BotID); err == nil && b.RunsOn != "" {
+			_, err := start("")
+			return "", false, err
+		}
 		t, skipped, err := botTasks.Fire(bottask.Firing{BotID: a.BotID, AutomationID: a.ID, Name: a.Name, Webhook: a.Webhook, Request: a.Prompt, Project: a.Folder},
 			func(t bottask.Task) (string, error) { return start(t.ID) })
 		return t.ID, skipped, err
