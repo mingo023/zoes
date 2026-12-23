@@ -111,7 +111,7 @@ public enum SampleTurns {
         for (n, turn) in all.enumerated() {
             let start = Sample.now - (2 - n) * 180_000
             let calls: [(String, [String: Any], String)] =
-                [("Read", ["kind": "read", "path": "\(tree)/\(turn.patches[0].path)"], "")] + turn.patches.map { ("Edit", $0.edit, "") }
+                [("Read", ["kind": "read", "path": "\(tree)/\(turn.patches[0].path)"], "async function connect() {\n  const wallet = await open()\n  if (!wallet) return connect()\n  return wallet\n}")] + turn.patches.map { ("Edit", $0.edit, "") }
                 + [("Bash", ["kind": "shell", "command": turn.command], turn.output)]
             func add(_ item: [String: Any], at: Int) {
                 let seq = seqs[n] + items.count { ($0["seq"] as? Int ?? 0) >= seqs[n] }

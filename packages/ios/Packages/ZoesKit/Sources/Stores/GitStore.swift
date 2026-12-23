@@ -579,11 +579,11 @@ public final class TreeCompare {
             totals = page.totals
             files = page.files
             missing = false
-            error = nil
         } else {
             guard cursor == files.count else { return }
             files.append(contentsOf: page.files)
         }
+        error = nil
         nextCursor = page.nextCursor
     }
 }

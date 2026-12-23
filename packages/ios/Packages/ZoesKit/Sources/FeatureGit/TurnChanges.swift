@@ -129,7 +129,14 @@ public struct TurnChanges: View {
                     }
                     .id(f.path)
                 }
-                if compare.nextCursor != nil {
+                if compare.nextCursor != nil, let error = compare.error {
+                    VStack(spacing: Space.s) {
+                        Text("Couldn’t load the other files: \(error)").font(Typography.footnote).foregroundStyle(Palette.text2.color).multilineTextAlignment(.center)
+                        Button("Retry") { Task { await host.git.loadCompare(tree, against: range, more: true) } }
+                            .buttonStyle(ActionButtonStyle(.secondary, shape: .capsule))
+                    }
+                    .frame(maxWidth: .infinity).padding(.vertical, Space.l)
+                } else if compare.nextCursor != nil {
                     ProgressView().frame(maxWidth: .infinity).padding(.vertical, Space.l)
                         .onAppear { Task { await host.git.loadCompare(tree, against: range, more: true) } }
                 }

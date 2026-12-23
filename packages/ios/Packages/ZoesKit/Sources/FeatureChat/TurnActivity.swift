@@ -95,7 +95,7 @@ struct TurnActivity: View {
             Stop(icon: edited ? .edit : .read, last: last) {
                 title("\(edited ? "Edited" : "Read") \(paths.count == 1 ? "file" : "\(paths.count) files")")
                 ForEach(paths, id: \.path) { file in
-                    if edited { edit(file, calls, key: item.fold(file.path)) } else { result(relative(file.path)) }
+                    if edited { edit(file, calls, key: item.fold(file.path)) } else { read(file.path, calls, key: item.fold(file.path)) }
                 }
             }
         case .call(_, let call):
@@ -104,6 +104,23 @@ struct TurnActivity: View {
             } else {
                 let tool = ToolSummary.of(call)
                 Stop(icon: tool.icon, failed: call.status == .failed, last: last) { step(call, tool) }
+            }
+        }
+    }
+
+    @ViewBuilder
+    private func read(_ path: String, _ calls: [Call], key: String) -> some View {
+        let outputs = calls.filter { $0.kind == .read(path: path) }.compactMap(\.output).filter { !$0.allSatisfy(\.isWhitespace) }
+        if outputs.isEmpty {
+            result(relative(path))
+        } else {
+            FoldLine(open: open.contains(key), toggle: { toggle(key) }) {
+                Text(relative(path)).font(Typography.footnote).foregroundStyle(Palette.text2.color).lineLimit(2).truncationMode(.middle)
+            }
+        }
+        if open.contains(key) {
+            ForEach(Array(outputs.enumerated()), id: \.offset) { _, output in
+                ToolOutput(command: nil, lines: DetailLines.output(output), failed: false).codeCard()
             }
         }
     }

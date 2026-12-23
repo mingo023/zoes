@@ -204,7 +204,7 @@ struct HomeView: View {
             ids = ids.filter { id in
                 guard let s = host.sessions.session(id)?.summary else { return false }
                 let place = places.places[id]
-                return Workspaces.matches(query, in: [SessionText.title(s), place?.project, place?.tree, AgentName.full(s.provider)].compactMap(\.self))
+                return Workspaces.matches(query, in: [SessionText.title(s), place?.project, place?.tree, s.branch, AgentName.full(s.provider)].compactMap(\.self))
             }
         }
         return SessionGroups(upNext: host.sessions.upNext, cards: listed, ids: ids)
