@@ -268,7 +268,7 @@ impl BotList {
             .items_center()
             .gap(px(6.))
             .text_size(px(12.))
-            .text_color(if r.standing.dotted() { r.standing.color() } else { quiet })
+            .text_color(if r.standing.dotted() { TEXT_BODY } else { quiet })
             .when(r.standing.dotted(), |d| d.child(ui::dot(6., r.standing.color())))
             .child(r.standing.word())
             .when(!bare, |d| d.invisible())
