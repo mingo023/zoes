@@ -36,14 +36,20 @@ func TestContextReturnBeforeClaudeTranscriptAttach(t *testing.T) {
 	}
 }
 
-func TestAHandoffToAntigravityRunsOnItsDefaultAccount(t *testing.T) {
+// agyOnWork is a store whose Antigravity default is a signed-in account named work.
+func agyOnWork(t *testing.T) *accounts.Store {
+	t.Helper()
 	root := t.TempDir()
 	agy := filepath.Join(root, "antigravity", "work", "antigravity-cli")
 	os.MkdirAll(agy, 0o700)
 	os.WriteFile(filepath.Join(agy, "antigravity-oauth-token"), []byte(`{"token":{"refresh_token":"1//x"}}`), 0o600)
 	os.WriteFile(filepath.Join(root, "accounts.json"), []byte(`{"accounts":[{"id":"work","provider":"antigravity"}],"defaults":{"antigravity":"work"}}`), 0o600)
+	return &accounts.Store{Root: root, Home: t.TempDir()}
+}
+
+func TestAHandoffToAntigravityRunsOnItsDefaultAccount(t *testing.T) {
 	d := newDaemon(t)
-	d.Accounts = &accounts.Store{Root: root, Home: t.TempDir()}
+	d.Accounts = agyOnWork(t)
 	pr := chatIn(t, d)
 	pr.typed = false
 	pr.a.SetChatOnly(true)

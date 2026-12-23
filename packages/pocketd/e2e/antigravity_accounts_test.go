@@ -13,13 +13,13 @@ import (
 	"pocketd/internal/ops"
 )
 
-// agyWithLogins installs a fake agy that signs in as <code>@x.com, chats as the fake ACP agent and logs its args to calls. A calls.version file changes its version, and a calls.stuck file fails its logout.
+// agyWithLogins installs a fake agy that signs in as <code>@x.com, chats as the fake ACP agent and logs its args to calls. A calls.version file changes its version, from the second time it is asked while calls.once is there, and a calls.stuck file fails its logout.
 func agyWithLogins(calls string) func(*Harness) {
 	return func(h *Harness) {
 		bin := h.t.TempDir()
 		script := `#!/bin/sh
 echo "$* [$AGY_CLI_FORCE_FILE_TOKEN_STORAGE]" >> '` + calls + `'
-case "$1" in --version) cat '` + calls + `.version' 2>/dev/null || echo 1.6.1; exit ;; acp) exec '` + filepath.Join(binDir, "fake", "agy") + `' "$@" ;; esac
+case "$1" in --version) rm '` + calls + `.once' 2>/dev/null && echo 1.6.1 && exit; cat '` + calls + `.version' 2>/dev/null || echo 1.6.1; exit ;; acp) exec '` + filepath.Join(binDir, "fake", "agy") + `' "$@" ;; esac
 [ "$1" = --gemini_dir ] || { echo "Authentication required" >&2; exit 1; }
 dir=$2/antigravity-cli
 case "$3" in
@@ -136,6 +136,11 @@ func TestAnAgyTooOldForAccountsSignsInOnlyItsBuiltInLogin(t *testing.T) {
 		if r, err := c.Recv(); err != nil || r.Error != accounts.ErrAgyOld.Error() {
 			t.Errorf("%s %q: %+v %v", m.Op, m.ID, r, err)
 		}
+	}
+	os.WriteFile(calls+".once", nil, 0o600)
+	c.Send(ops.Msg{Op: "accounts.signin", Key: "antigravity"})
+	if r, err := c.Recv(); err != nil || r.Ev != "spawned" {
+		t.Errorf("an account added just before agy changed: %+v %v", r, err)
 	}
 	c.Send(ops.Msg{Op: "accounts.signin", Key: "antigravity", ID: accounts.BuiltIn})
 	if r, err := c.Recv(); err != nil || r.Ev != "spawned" {

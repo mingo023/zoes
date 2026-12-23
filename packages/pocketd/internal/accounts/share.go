@@ -26,6 +26,10 @@ func (s *Store) Share(provider, id string) error {
 		return nil
 	}
 	var errs []error
+	// Without these an account's sessions stay its own until the built-in login first runs.
+	for _, name := range l.history() {
+		errs = append(errs, os.MkdirAll(filepath.Join(src, name), 0o700))
+	}
 	for _, name := range l.shared() {
 		if _, err := os.Stat(filepath.Join(src, name)); err != nil {
 			continue

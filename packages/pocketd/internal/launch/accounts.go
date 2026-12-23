@@ -112,7 +112,8 @@ func (l *Launcher) signIn(provider, id string) ops.Msg {
 	if id == "" && !accounts.Managed(provider) {
 		id = accounts.BuiltIn
 	}
-	if id == "" {
+	added := id == ""
+	if added {
 		id, err = s.Add(provider)
 	} else {
 		_, err = s.Resolve(provider, id)
@@ -122,7 +123,7 @@ func (l *Launcher) signIn(provider, id string) ops.Msg {
 	}
 	home, _ := os.UserHomeDir()
 	if provider == providers.Antigravity.ID {
-		if !s.AgyLogsIn() {
+		if !added && !s.AgyLogsIn() {
 			if id != accounts.BuiltIn {
 				return ops.Msg{Ev: "error", Error: accounts.ErrAgyOld.Error()}
 			}
