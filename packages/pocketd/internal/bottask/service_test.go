@@ -1653,3 +1653,22 @@ func TestATaskNeedsItsBranchUntilTheMainlineOrARemoteHasItsCommits(t *testing.T)
 		t.Error("the branch is kept once it is merged")
 	}
 }
+
+func TestALookThatMissedAWorkerItsTurnStartedRemindsNobody(t *testing.T) {
+	b := newBench(t, nil)
+	id := b.asked("Fix cart")
+	own := b.prompted(1, "Fix cart").session
+	defer b.tasks.hold(id)()
+	b.settled()
+	b.delegates(own, id, "Build")
+	b.end(own, "On it", "")
+	b.sink.Flush()
+	v, err := b.tasks.read(id)
+	if err != nil || v.lookAgainIn > 0 || len(v.workers) != 1 {
+		t.Fatalf("%v, look again in %v, %d workers", err, v.lookAgainIn, len(v.workers))
+	}
+	v.workers, v.runs = nil, slices.DeleteFunc(v.runs, func(r *Run) bool { return r.DelegationID != "" })
+	if b.tasks.decide(v); where(v.Task) != "working/running" || v.lookAgainIn == 0 {
+		t.Errorf("%s, look again in %v", where(v.Task), v.lookAgainIn)
+	}
+}
