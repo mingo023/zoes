@@ -19,11 +19,9 @@ func TestATicketTurnAndTheWorkItStartsOpenNoTask(t *testing.T) {
 	bot, home := startBot(p, h, "Watcher")
 	p.Send(map[string]any{"type": "bot.update", "id": "bu", "botId": bot, "patch": map[string]any{"codeWork": "queued", "tickets": true}})
 	p.Prompt(home, `mcp file_ticket {"title":"night-ticket","prompt":"Wait."}`)
-	night := filedTicket(p, "night-ticket")
-	p.WaitFor("the first filing's end", turnEnd(home))
+	night := filedTicket(p, home, "night-ticket")
 	p.Prompt(home, `mcp file_ticket {"title":"late-ticket","prompt":"Wait."}`)
-	late := filedTicket(p, "late-ticket")
-	p.WaitFor("the second filing's end", turnEnd(home))
+	late := filedTicket(p, home, "late-ticket")
 
 	open := func(title string) string {
 		return `mcp bot_task_open {"title":"` + title + `","request":"Look"}`
@@ -88,8 +86,7 @@ func TestATicketTurnsWorkerWaitsForStartOfABotThatAsks(t *testing.T) {
 	p.Send(map[string]any{"type": "bot.update", "id": "bu", "botId": bot, "patch": map[string]any{"codeWork": "queued", "tickets": true, "newWork": "ask"}})
 	waitBot(p, "the bot asking first", bot, func(b proto.BotInfo) bool { return b.NewWork == "ask" })
 	p.Prompt(home, `mcp file_ticket {"title":"asked-ticket","prompt":"Wait."}`)
-	ticket := filedTicket(p, "asked-ticket")
-	p.WaitFor("the filing's end", turnEnd(home))
+	ticket := filedTicket(p, home, "asked-ticket")
 	fakeScript(t, h, "asked-ticket", `mcp delegate_task {"task":"asked-chore","title":"Tidy","project":"`+h.Repo+`"}`, "say asked")
 	fakeScript(t, h, "asked-chore", "say done")
 	p.Send(map[string]any{"type": "board.close", "id": "cl", "ticketId": ticket.ID})
@@ -103,9 +100,9 @@ func TestATicketTurnsWorkerWaitsForStartOfABotThatAsks(t *testing.T) {
 	}
 }
 
-func filedTicket(p *Phone, title string) (ticket proto.Ticket) {
+func filedTicket(p *Phone, home, title string) (ticket proto.Ticket) {
 	p.t.Helper()
-	p.WaitFor("the ticket "+title, func(m Message) bool {
+	p.WaitAll("the ticket "+title+" and its filing's end", turnEnd(home), func(m Message) bool {
 		var b proto.Board
 		if m.Type == "board" && json.Unmarshal([]byte(m.Raw), &b) == nil {
 			for _, x := range b.Tickets {

@@ -26,8 +26,7 @@ func movedBot(t *testing.T, mac *Harness, titles ...string) (phone *Phone, bot, 
 	phone.Send(map[string]any{"type": "bot.update", "id": "bu", "botId": bot, "patch": map[string]any{"codeWork": "queued", "tickets": true}})
 	for _, title := range titles {
 		phone.Prompt(here, `mcp file_ticket {"title":"`+title+`","prompt":"Wait."}`)
-		tickets = append(tickets, filedTicket(phone, title))
-		phone.WaitFor("the filing's end", turnEnd(here))
+		tickets = append(tickets, filedTicket(phone, here, title))
 	}
 	b := moveBot(phone, bot, "devbox", func(b proto.BotInfo) bool { return strings.HasPrefix(b.HomeAgentID, "devbox/") })
 	_, theirs, _ = strings.Cut(b.HomeAgentID, "/")
@@ -93,8 +92,7 @@ func TestAHandOffFromATicketTurnToABotOnALinkedHostIsAnsweredAndOpensNoTask(t *t
 	lead, here := startBot(phone, mac, "Lead")
 	phone.Send(map[string]any{"type": "bot.update", "id": "bu", "botId": lead, "patch": map[string]any{"codeWork": "queued", "tickets": true}})
 	phone.Prompt(here, `mcp file_ticket {"title":"lead-ticket","prompt":"Wait."}`)
-	ticket := filedTicket(phone, "lead-ticket")
-	phone.WaitFor("the filing's end", turnEnd(here))
+	ticket := filedTicket(phone, here, "lead-ticket")
 	builder := createBot(phone, mac, "Builder")
 	b := moveBot(phone, builder, "devbox", func(b proto.BotInfo) bool { return strings.HasPrefix(b.HomeAgentID, "devbox/") })
 	_, theirs, _ := strings.Cut(b.HomeAgentID, "/")
