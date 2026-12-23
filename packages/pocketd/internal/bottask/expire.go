@@ -8,8 +8,6 @@ import (
 	"pocketd/internal/proto"
 )
 
-const unanswered = "Nobody answered its request within 24 hours"
-
 // Asks says session waits on its owner for a task, which they may look at hours later.
 func (s *Tasks) Asks(session string) bool { return len(s.asking(session)) > 0 }
 
@@ -66,15 +64,13 @@ func (s *Tasks) expired(v *view) []proto.WorkEvent {
 	return es
 }
 
-// A harness may end the turn its request expired in, which reads as stopped, though nobody stopped it.
 func (s *Tasks) failExpired(v *view) {
 	for _, r := range v.runs {
 		if r.State != proto.WorkRunStopped || r.DelegationID != "" || !s.ended(v, r) {
 			continue
 		}
-		t := s.store.LastTurn(r.Session)
-		if slices.ContainsFunc(s.expired(v), func(e proto.WorkEvent) bool { return e.RunID == r.ID && e.At >= t.StartedAt }) {
-			r.State, r.Error = proto.WorkRunFailed, unanswered
+		if s.store.UnansweredIn(r.Session) {
+			r.State, r.Error = proto.WorkRunFailed, orch.Unanswered
 		}
 	}
 }

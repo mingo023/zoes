@@ -121,6 +121,9 @@ func (e *Engine) settleChild(c TurnChange) {
 	switch {
 	case c.To == "closed":
 		p.Status, p.Error, p.Lost = TaskCancelled, "The session was closed", !e.store.CloseAsked(c.Session)
+	case c.Stopped && t.Task() != "" && e.store.UnansweredIn(c.Session):
+		c.Failed = true
+		p.Status, p.Error = TaskFailed, Unanswered
 	case c.Stopped:
 		p.Status, p.Summary, p.Stopped = TaskCancelled, "Stopped by the user", true
 		e.settleTask(t, p)
@@ -274,6 +277,8 @@ func (e *Engine) handoffReply(c TurnChange, t Delegation) string {
 func (e *Engine) settleHandoff(c TurnChange, t Delegation, reply string) {
 	p := TaskPayload{TaskID: t.TaskID, Status: TaskCompleted, Summary: reply}
 	switch {
+	case c.Stopped && t.Task() != "" && e.store.UnansweredIn(c.Session):
+		p.Status, p.Error = TaskFailed, Unanswered
 	case c.Stopped:
 		p.Status, p.Summary, p.Stopped = TaskCancelled, "Stopped by the user", true
 	case c.Failed:

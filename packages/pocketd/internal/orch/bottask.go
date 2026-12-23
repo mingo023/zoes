@@ -149,6 +149,23 @@ func (s *Store) CloseAsked(session string) bool {
 	return yes
 }
 
+// Unanswered is how a turn failed that UnansweredIn tells of.
+const Unanswered = "Nobody answered its request within 24 hours"
+
+// A turn that long after its request expired was stopped by someone.
+const expiryEnds = 30 * time.Second
+
+// UnansweredIn says the session's last turn, which reads as stopped, was ended by its harness over a request that expired:
+// the turn did nothing after it.
+func (s *Store) UnansweredIn(session string) bool {
+	var yes bool
+	s.db.QueryRow(`SELECT EXISTS (SELECT 1 FROM requests r, (SELECT started_at, ended_at FROM turns WHERE session_id = ?1 ORDER BY id DESC LIMIT 1) t
+		WHERE r.session_id = ?1 AND r.outcome = ?2 AND r.closed_at >= t.started_at AND t.ended_at BETWEEN r.closed_at AND r.closed_at + ?3
+		AND NOT EXISTS (SELECT 1 FROM items i WHERE i.session_id = ?1 AND i.parent_tool = '' AND i.kind IN ('assistant', 'tool') AND i.ts >= r.closed_at))`,
+		session, proto.AnswerExpired, expiryEnds.Milliseconds()).Scan(&yes)
+	return yes
+}
+
 func (s *Store) Holds(session string, now time.Time) bool {
 	var yes bool
 	s.db.QueryRow(`SELECT EXISTS (SELECT 1 FROM held WHERE session_id = ? AND until_at > ?)`, session, now.UnixMilli()).Scan(&yes)

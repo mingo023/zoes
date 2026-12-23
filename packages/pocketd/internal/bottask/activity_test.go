@@ -5,6 +5,7 @@ import (
 	"strings"
 	"testing"
 
+	"pocketd/internal/orch"
 	"pocketd/internal/proto"
 )
 
@@ -88,10 +89,59 @@ func TestATurnItsExpiredRequestEndedFailsTheTaskAndNobodyStoppedIt(t *testing.T)
 	b.tasks.AskExpired(own, "p1")
 	b.engine.AskClosed(own, "p1", proto.AnswerExpired, nil)
 	b.end(own, "", "interrupted")
-	if got := b.reaches(id, "needs/failed"); got.ReasonText != unanswered {
+	if got := b.reaches(id, "needs/failed"); got.ReasonText != orch.Unanswered {
 		t.Errorf("it failed with %q", got.ReasonText)
 	}
 	if got := b.events(id); slices.Contains(got, "stopped") {
+		t.Errorf("activity = %v", got)
+	}
+}
+
+func TestAWorkerItsExpiredRequestEndedFailedAndItsBotIsToldSo(t *testing.T) {
+	b := newBench(t, nil)
+	id := b.asked("Fix cart")
+	own := b.prompted(1, "Fix cart").session
+	worker := b.delegates(own, id, "Deploy").session
+	b.end(own, "Waiting", "")
+	b.asks(worker, "p1", "permission", "make deploy")
+	b.reaches(id, "needs/permission")
+	b.tasks.AskExpired(worker, "p1")
+	b.engine.AskClosed(worker, "p1", proto.AnswerExpired, nil)
+	b.end(worker, "", "interrupted")
+	if got := b.prompted(2, "Deploy").text; !strings.Contains(got, orch.Unanswered) || strings.Contains(got, "Stopped by the user") {
+		t.Errorf("its bot was told %q", got)
+	}
+	b.wait("the worker's run failed", func() bool {
+		return slices.ContainsFunc(b.get(id).Runs, func(r proto.WorkRun) bool {
+			return r.SessionID == worker && r.State == proto.WorkRunFailed && r.Error == orch.Unanswered
+		})
+	})
+	if got := b.events(id); slices.Contains(got, "stopped") {
+		t.Errorf("activity = %v", got)
+	}
+}
+
+func TestAStopAfterARequestExpiredAndTheWorkWentOnIsTheOwners(t *testing.T) {
+	b := newBench(t, nil)
+	id := b.asked("Fix cart")
+	own := b.prompted(1, "Fix cart").session
+	b.asks(own, "p1", "permission", "make deploy")
+	b.reaches(id, "needs/permission")
+	b.tasks.AskExpired(own, "p1")
+	b.engine.AskClosed(own, "p1", proto.AnswerExpired, nil)
+	b.mu.Lock()
+	b.status(b.sessions[own], "working")
+	b.mu.Unlock()
+	b.reaches(id, "working/running")
+	b.ran(own, "make test")
+	b.sink.Flush()
+	b.do("stop", id, nil)
+	b.reaches(id, "needs/stopped")
+	b.settled()
+	if r := b.get(id).Runs[0]; r.State != proto.WorkRunStopped || r.Error != "" {
+		t.Errorf("run = %+v", r)
+	}
+	if got := b.events(id); got[len(got)-1] != "stopped" {
 		t.Errorf("activity = %v", got)
 	}
 }
