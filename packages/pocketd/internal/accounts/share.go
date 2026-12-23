@@ -4,6 +4,7 @@ import (
 	"errors"
 	"os"
 	"path/filepath"
+	"slices"
 )
 
 // Share links account id's folder to the built-in one for what its login
@@ -29,13 +30,17 @@ func (s *Store) Share(provider, id string) error {
 		if _, err := os.Stat(filepath.Join(src, name)); err != nil {
 			continue
 		}
-		if name == l.history() {
+		if slices.Contains(l.history(), name) {
 			if err := absorb(filepath.Join(dst, name), filepath.Join(src, name)); err != nil {
 				errs = append(errs, err)
 				continue
 			}
 		}
 		if _, err := os.Lstat(filepath.Join(dst, name)); err == nil {
+			continue
+		}
+		if err := os.MkdirAll(filepath.Dir(filepath.Join(dst, name)), 0o700); err != nil {
+			errs = append(errs, err)
 			continue
 		}
 		errs = append(errs, link(filepath.Join(src, name), filepath.Join(dst, name)))

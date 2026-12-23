@@ -3,8 +3,11 @@
 package daemon
 
 import (
+	"os"
+	"path/filepath"
 	"testing"
 
+	"pocketd/internal/accounts"
 	"pocketd/internal/state"
 )
 
@@ -30,5 +33,22 @@ func TestContextReturnBeforeClaudeTranscriptAttach(t *testing.T) {
 	items, _ := pr.a.Timeline.Page(0, 10)
 	if len(items) != 1 {
 		t.Fatalf("replayed old context on return: %d items", len(items))
+	}
+}
+
+func TestAHandoffToAntigravityRunsOnItsDefaultAccount(t *testing.T) {
+	root := t.TempDir()
+	agy := filepath.Join(root, "antigravity", "work", "antigravity-cli")
+	os.MkdirAll(agy, 0o700)
+	os.WriteFile(filepath.Join(agy, "antigravity-oauth-token"), []byte(`{"token":{"refresh_token":"1//x"}}`), 0o600)
+	os.WriteFile(filepath.Join(root, "accounts.json"), []byte(`{"accounts":[{"id":"work","provider":"antigravity"}],"defaults":{"antigravity":"work"}}`), 0o600)
+	d := newDaemon(t)
+	d.Accounts = &accounts.Store{Root: root, Home: t.TempDir()}
+	pr := chatIn(t, d)
+	pr.typed = false
+	pr.a.SetChatOnly(true)
+	d.sessionStart(pr, hookInput{SessionID: "original", TranscriptPath: transcript(t, "hi"), Source: "startup"})
+	if _, dst, err := d.prepareContext(pr, "antigravity", ""); err != nil || dst.Account != "work" {
+		t.Fatalf("account %q, %v", dst.Account, err)
 	}
 }

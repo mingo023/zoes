@@ -1,4 +1,4 @@
-//! Claude Code and Codex sign-ins on each machine: what its pocketd lists, their usage, and the terminals that sign in.
+//! Claude Code, Codex and Antigravity sign-ins on each machine: what its pocketd lists, their usage, and the terminals that sign in.
 
 use crate::desktop::Desktop;
 use crate::util::now_ms;
@@ -11,7 +11,7 @@ use std::collections::{BTreeMap, HashMap, HashSet};
 use std::fmt::Display;
 use std::time::{Duration, Instant};
 
-/// Each provider's own login: `~/.claude` or `~/.codex`.
+/// Each provider's own login, as in `~/.claude` or `~/.codex`.
 pub(crate) const BUILT_IN: &str = "builtin";
 /// Seconds between usage checks.
 pub(crate) const CHECK_EVERY: u64 = 300;
@@ -902,6 +902,15 @@ mod tests {
         let lines = screen("Opening browser\r\nvisit: https://claude.com/oauth?code=true&state=abc\r\nPaste code here >");
         assert_eq!(lines[1], "visit: https://claude.com/oauth?code=true&state=abc");
         assert_eq!(sign_in_link(&lines).as_deref(), Some("https://claude.com/oauth?code=true&state=abc"));
+        assert_eq!(device_code(&lines), None);
+    }
+
+    #[test]
+    fn antigravity_s_sign_in_gives_its_link_and_no_device_code() {
+        let lines = screen(
+            "Open this URL in a browser to sign in with Google:\r\n\r\n  https://accounts.google.com/o/oauth2/auth?client_id=1&state=abc\r\n\r\nPaste the authorization code",
+        );
+        assert_eq!(sign_in_link(&lines).as_deref(), Some("https://accounts.google.com/o/oauth2/auth?client_id=1&state=abc"));
         assert_eq!(device_code(&lines), None);
     }
 
