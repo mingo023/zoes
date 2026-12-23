@@ -75,6 +75,8 @@ pub(crate) struct Tasks {
     search: Entity<InputState>,
     /// The rows on screen: the last ones pocketd sent, kept while a new filter's are on their way.
     rows: Vec<WorkRow>,
+    /// Every project a task of was seen; `rows` holds only the ones the filter leaves.
+    projects: Vec<(String, String)>,
     lines: Vec<Line>,
     list: ListState,
     moves: Moves,
@@ -201,6 +203,7 @@ impl Tasks {
             filter: WorkFilter::default(),
             search,
             rows: Vec::new(),
+            projects: Vec::new(),
             lines: Vec::new(),
             list: ListState::new(0, ListAlignment::Top, px(200.)),
             moves: Moves::default(),
@@ -533,6 +536,7 @@ impl Desktop {
             self.agents.work.writing_for = None;
         }
         self.agents.work.refresh(&self.outbox.local);
+        self.bot_screens.tasks.projects = logic::projects(self.agents.work.tasks.values().filter_map(|t| t.row.as_ref()));
         if self.agents.work.list.listed {
             let t = &mut self.bot_screens.tasks;
             t.set_rows(&self.agents.work.list.rows);

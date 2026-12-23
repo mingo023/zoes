@@ -182,8 +182,11 @@ impl Desktop {
     pub(super) fn task_paper(&mut self, window: &mut Window, cx: &mut Context<Self>) -> AnyElement {
         self.ready_questions(window, cx);
         self.note_answers();
-        if let Some((key, page)) = self.picked_task().and_then(|(k, t)| Some((k.clone(), t.page.clone()?))) {
-            self.bot_screens.tasks.reader.arrivals.look(&key, &page, Instant::now());
+        let t = &mut self.bot_screens.tasks;
+        if let Some(key) = &t.picked
+            && let Some(page) = self.agents.work.tasks.get(key).and_then(|c| c.page.as_ref())
+        {
+            t.reader.arrivals.look(key, page, Instant::now());
         }
         let Some((_, cache)) = self.picked_task() else {
             let rest = div().relative().flex_1().min_h_0().child(self.nothing_open(cx));

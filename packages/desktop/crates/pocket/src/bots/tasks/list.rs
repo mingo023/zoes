@@ -3,6 +3,7 @@
 use super::logic::{self, Line, LineId};
 use super::page::{note, small};
 use super::{Menu, ids};
+use crate::bots::list::logic::shared_names;
 use crate::desktop::Desktop;
 use crate::modals::focus::{filled_stop, mark, stop};
 use crate::util::now_ms;
@@ -13,7 +14,6 @@ use gpui_kit::component::scroll::ScrollableElement as _;
 use gpui_kit::component::tooltip::Tooltip;
 use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::*;
-use std::collections::BTreeMap;
 use std::ops::Range;
 use std::time::{Duration, Instant};
 use theme::*;
@@ -73,25 +73,16 @@ impl Desktop {
         super::new_button(id, "New task").on_click(cx.listener(|this, _: &ClickEvent, window, cx| this.open_new_task(window, cx)))
     }
 
+    /// Every bot's id and name, with its computer where another bot has the same name.
+    pub(super) fn named_bots(&self) -> Vec<(String, String)> {
+        let all = &self.agents.bots.bots;
+        let shared = shared_names(all);
+        let name = |b: &BotInfo| if shared.contains(&b.name.to_lowercase()) { format!("{} · {}", b.name, self.task_machine(&b.host)) } else { b.name.clone() };
+        all.iter().map(|b| (b.id.clone(), name(b))).collect()
+    }
+
     fn task_filters(&self, cx: &mut Context<Self>) -> Div {
         let f = &self.bot_screens.tasks.filter;
-        let bots: Vec<(String, String)> = {
-            let all = &self.agents.bots.bots;
-            let twice = |b: &BotInfo| all.iter().filter(|o| o.name == b.name).count() > 1;
-            all.iter().map(|b| (b.id.clone(), if twice(b) { format!("{} · {}", b.name, self.task_machine(&b.host)) } else { b.name.clone() })).collect()
-        };
-        // Every project a task of was seen; the list alone holds only the ones the filter leaves.
-        let seen: BTreeMap<String, String> = self
-            .agents
-            .work
-            .tasks
-            .values()
-            .filter_map(|t| t.row.as_ref())
-            .filter(|r| !r.project.is_empty())
-            .map(|r| (r.project.clone(), r.project_name.clone()))
-            .collect();
-        let mut projects: Vec<(String, String)> = seen.into_iter().collect();
-        projects.sort_by(|a, b| a.1.cmp(&b.1));
         let states = logic::STATES.map(|s| (s.to_string(), logic::word(s).to_string())).to_vec();
         div()
             .px(px(12.))
@@ -101,8 +92,8 @@ impl Desktop {
             .flex_wrap()
             .gap(px(2.))
             .children(self.origin_button(cx).filter(|_| self.bots_narrow()))
-            .child(self.task_filter(Menu::Bots, "All bots", bots, &f.bots, |f, v| f.bots = v, cx))
-            .child(self.task_filter(Menu::Projects, "All projects", projects, &f.projects, |f, v| f.projects = v, cx))
+            .child(self.task_filter(Menu::Bots, "All bots", self.named_bots(), &f.bots, |f, v| f.bots = v, cx))
+            .child(self.task_filter(Menu::Projects, "All projects", self.bot_screens.tasks.projects.clone(), &f.projects, |f, v| f.projects = v, cx))
             .child(self.task_filter(Menu::States, "All states", states, &f.states, |f, v| f.states = v, cx))
     }
 

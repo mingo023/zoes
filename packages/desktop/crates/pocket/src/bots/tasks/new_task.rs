@@ -339,10 +339,9 @@ impl Desktop {
             .bots
             .bots
             .iter()
-            .map(|b| {
-                let (id, look) = (b.id.clone(), ui::Look::decode(&b.avatar));
-                let twice = self.agents.bots.bots.iter().filter(|o| o.name == b.name).count() > 1;
-                let text = if twice { format!("{} · {}", b.name, self.task_machine(&b.host)) } else { b.name.clone() };
+            .zip(self.named_bots())
+            .map(|(b, (id, text))| {
+                let look = ui::Look::decode(&b.avatar);
                 stop(ui::menu_pick(SharedString::from(format!("new-task-bot-{id}")), ui::mascot(look, 18., Mood::Idle), &text, id == d.bot))
                     .on_click(cx.listener(move |this, _: &ClickEvent, _, cx| this.choose_new_task(Some(id.clone()), None, cx)))
                     .into_any_element()

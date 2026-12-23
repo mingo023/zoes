@@ -3,6 +3,7 @@
 
 use agents::Usage;
 use agents::bots::work::{Scope, TaskKey, WorkCounts, WorkRound, WorkRow, WorkRun, WorkTask, WorkTotals};
+use std::collections::{BTreeMap, HashSet};
 use std::ops::Range;
 use std::time::{Duration, Instant};
 use theme::{GOAL_TEXT, SUCCESS_TEXT, TEXT_2, Token, WAITING_TEXT, WORKING};
@@ -311,14 +312,25 @@ pub(crate) fn changed_state(before: &[WorkRow], now: &[WorkRow], key: &TaskKey) 
     state(before) != state(now)
 }
 
+/// The projects of `rows` with their names, by name.
+pub(crate) fn projects<'a>(rows: impl Iterator<Item = &'a WorkRow>) -> Vec<(String, String)> {
+    let named: BTreeMap<&str, &str> = rows.filter(|r| !r.project.is_empty()).map(|r| (r.project.as_str(), r.project_name.as_str())).collect();
+    let mut out: Vec<(String, String)> = named.into_iter().map(|(id, name)| (id.to_string(), name.to_string())).collect();
+    out.sort_by(|a, b| a.1.cmp(&b.1));
+    out
+}
+
 /// Past this many at once the list changes without motion.
 const MOVES: usize = 3;
 
 /// The tasks that came to a group, and the place of the one that left its own.
 pub(crate) fn moved(before: &[WorkRow], now: &[WorkRow]) -> (Vec<TaskKey>, Option<usize>) {
-    let stays = |r: &WorkRow, there: &[WorkRow]| there.iter().any(|o| (&o.bot_id, &o.task_id, &o.state) == (&r.bot_id, &r.task_id, &r.state));
-    let came: Vec<TaskKey> = now.iter().filter(|r| !stays(r, before)).map(WorkRow::key).take(MOVES + 1).collect();
-    let left: Vec<usize> = (0..before.len()).filter(|i| !stays(&before[*i], now)).take(2).collect();
+    fn place(r: &WorkRow) -> (&str, &str, &str) {
+        (&r.bot_id, &r.task_id, &r.state)
+    }
+    let (was, is): (HashSet<_>, HashSet<_>) = (before.iter().map(place).collect(), now.iter().map(place).collect());
+    let came: Vec<TaskKey> = now.iter().filter(|r| !was.contains(&place(r))).map(WorkRow::key).take(MOVES + 1).collect();
+    let left: Vec<usize> = (0..before.len()).filter(|i| !is.contains(&place(&before[*i]))).take(2).collect();
     if came.len() > MOVES {
         return (Vec::new(), None);
     }
@@ -637,6 +649,13 @@ mod tests {
         assert!(goes_on("review", &[], &[row("a", "review"), row("c", "needs")], &done), "another one waits");
         assert!(goes_on("working", &[], &[row("a", "working")], &done));
         assert!(!goes_on("needs", &[], &[row("a", "needs"), row("c", "needs")], &done));
+    }
+
+    #[test]
+    fn a_project_is_listed_once_by_name_whatever_the_order_of_its_tasks() {
+        let of = |id: &str, name: &str| WorkRow { project: id.into(), project_name: name.into(), ..Default::default() };
+        let rows = [of("p1", "Store"), of("p2", "Docs"), of("", ""), of("p1", "Store")];
+        assert_eq!(projects(rows.iter()), [("p2", "Docs"), ("p1", "Store")].map(|(id, name)| (id.to_string(), name.to_string())));
     }
 
     #[test]
