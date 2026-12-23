@@ -3,12 +3,16 @@
 package e2e
 
 import (
+	"database/sql"
 	"encoding/json"
 	"fmt"
+	"path/filepath"
 	"strings"
+	"syscall"
 	"testing"
 
 	"pocketd/internal/proto"
+	"pocketd/internal/statedb"
 )
 
 func TestABotsAutomationOpensATaskThatItsHomeChatWorks(t *testing.T) {
@@ -147,4 +151,42 @@ func TestABotMovedOffALinkedHostEndsTheRunOfItsFiringThere(t *testing.T) {
 	phone.WaitFor("the next firing here", runsAre(func(runs []proto.Run) bool {
 		return len(runs) == 2 && runs[0].Status == "succeeded" && runs[0].BotTask != task
 	}))
+}
+
+func TestAnAutomationInAWorktreeFiresOnALinkedHostInItsProject(t *testing.T) {
+	mac, _ := linkedHost(t)
+	phone := mac.Owner(proto.CapBotsV2, proto.CapAutomations, proto.CapOrchestrator, proto.CapBotTasksV2)
+	bot := createBot(phone, mac, "Scout")
+	moveBot(phone, bot, "devbox", func(b proto.BotInfo) bool { return strings.HasPrefix(b.HomeAgentID, "devbox/") })
+	auto := saveHomeAutomation(mac, phone, bot, "", "nightly check")
+	tree := filepath.Join(t.TempDir(), "side")
+	gitOut(t, mac.Repo, "worktree", "add", "-q", "-b", "side", tree)
+	// No client picks a worktree; schedule_task keeps the one its session is in.
+	mac.Stop(syscall.SIGTERM)
+	db, err := sql.Open("sqlite", "file:"+statedb.Path(mac.Home)+"?_pragma=busy_timeout(5000)")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := db.Exec(`UPDATE automations SET tree = ? WHERE id = ?`, tree, auto); err != nil {
+		t.Fatal(err)
+	}
+	db.Close()
+	mac.up()
+
+	phone = mac.Owner(proto.CapHosts, proto.CapBotsV2, proto.CapAutomations, proto.CapOrchestrator, proto.CapBotTasksV2)
+	waitLink(phone, "devbox", proto.LinkOnline, "")
+	runNow(phone, auto)
+	var run proto.Run
+	phone.WaitFor("its run over", runsAre(func(runs []proto.Run) bool {
+		if len(runs) == 1 {
+			run = runs[0]
+		}
+		return run.FinishedAt > 0
+	}))
+	if run.Status != "succeeded" {
+		t.Fatalf("run = %+v", run)
+	}
+	if r := work[proto.WorkGet](phone, "bottask.get", bot, map[string]any{"taskId": run.BotTask}).Row; r.Host != "devbox" || r.ProjectName != "wt" {
+		t.Errorf("its row = %+v", r)
+	}
 }

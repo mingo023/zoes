@@ -21,6 +21,7 @@ import (
 	"pocketd/internal/orch"
 	"pocketd/internal/proto"
 	"pocketd/internal/registry"
+	"pocketd/internal/worktree"
 )
 
 type BotTasks interface {
@@ -369,8 +370,10 @@ func (s *Server) fireHere(r proto.BotTaskRequest) (any, error) {
 // FireThere opens the task of a's firing on the computer its bot b runs on.
 func (s *Server) FireThere(ctx context.Context, b botstore.Bot, a proto.Automation) (task string, skipped bool, err error) {
 	id := "fire_" + rand.Text()
+	// Its folder may be a worktree, which the other computer doesn't have.
+	project, _ := worktree.Resolve(s.registryFile(), a.Folder)
 	reply, err := s.workThere(ctx, b, b.RunsOn, proto.BotTaskRequest{Type: "bottask.create", ID: id, RequestID: id, BotID: b.ID,
-		Project: a.Folder, Text: strings.ToValidUTF8(a.Prompt[:min(len(a.Prompt), proto.MaxWorkText)], ""), Automation: &a})
+		Project: project, Text: strings.ToValidUTF8(a.Prompt[:min(len(a.Prompt), proto.MaxWorkText)], ""), Automation: &a})
 	if err != nil {
 		return "", false, err
 	}
