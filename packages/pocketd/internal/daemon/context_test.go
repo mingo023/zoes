@@ -54,7 +54,9 @@ func TestAHandoffToAntigravityRunsOnItsDefaultAccount(t *testing.T) {
 	pr.typed = false
 	pr.a.SetChatOnly(true)
 	d.sessionStart(pr, hookInput{SessionID: "original", TranscriptPath: transcript(t, "hi"), Source: "startup"})
-	if _, dst, err := d.prepareContext(pr, "antigravity", ""); err != nil || dst.Account != "work" {
-		t.Fatalf("account %q, %v", dst.Account, err)
-	}
+	// The transcript may still be coming in, which refuses the handoff until it settles.
+	eventually(t, "a handoff to work", func() bool {
+		_, dst, err := d.prepareContext(pr, "antigravity", "")
+		return err == nil && dst.Account == "work"
+	})
 }
