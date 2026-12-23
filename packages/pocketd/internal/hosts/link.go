@@ -8,6 +8,7 @@ import (
 	"math/rand/v2"
 	"os"
 	"strings"
+	"sync/atomic"
 	"syscall"
 	"time"
 
@@ -144,11 +145,21 @@ type supervisor struct {
 	done   chan struct{}
 	// every is how often pocketd is checked, and within how long each check waits for its answer.
 	every, within time.Duration
+	// up is the last tunnel that got ready.
+	up atomic.Int64
 }
 
 func (s *supervisor) retry() {
 	select {
 	case s.events <- event{kind: evRetry}:
+	default:
+	}
+}
+
+// check has pocketd asked now rather than at the next check: an open tunnel's second ready ends its wait.
+func (s *supervisor) check() {
+	select {
+	case s.events <- event{evReady, int(s.up.Load())}:
 	default:
 	}
 }
@@ -343,6 +354,7 @@ func (s *supervisor) watch(ctx context.Context, socket, token string, tunnel int
 	case e.kind != evReady:
 		return ended(e), ""
 	}
+	s.up.Store(int64(tunnel))
 	answered, misses := false, 0
 	var pv previewing
 	defer pv.stop()

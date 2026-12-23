@@ -304,6 +304,28 @@ func TestReadingRequestsStopsWithTheLinkAndTakesWhatIsMissingAtTheNext(t *testin
 	}
 }
 
+func TestALinkIsCheckedAtOnceWhenTheWatchOfItsTasksEnds(t *testing.T) {
+	h := newManyTasks(0, 0)
+	_, m, _, _ := keptHost(t, h)
+	s := &supervisor{events: make(chan event, 1)}
+	s.up.Store(3)
+	m.mu.Lock()
+	m.sups["devbox"] = s
+	m.mu.Unlock()
+	h.drop <- struct{}{}
+	select {
+	case e := <-s.events:
+		if e != (event{evReady, 3}) {
+			t.Fatalf("%+v", e)
+		}
+	case <-time.After(5 * time.Second):
+		t.Fatal("the link was not checked")
+	}
+	m.mu.Lock()
+	delete(m.sups, "devbox")
+	m.mu.Unlock()
+}
+
 func TestAHostIsToldABotsPauseAgainRightBeforeATaskIsMadeThere(t *testing.T) {
 	h := newManyTasks(0, 0)
 	k, _, _, _ := keptHost(t, h)

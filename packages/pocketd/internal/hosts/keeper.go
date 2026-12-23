@@ -143,6 +143,15 @@ func (m *Manager) online(id string) bool {
 	return m.links[id].State == StateOnline
 }
 
+// A conn that ended may be pocketd ending, which leaves ssh up.
+func (m *Manager) check(id string) {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	if s := m.sups[id]; s != nil {
+		s.check()
+	}
+}
+
 func (k *TaskKeeper) set(host string, kp *keeping, state string, c *Client) {
 	k.mu.Lock()
 	if k.kept[host] != kp {
@@ -188,6 +197,7 @@ func (k *TaskKeeper) keep(ctx context.Context, host string, kp *keeping) {
 				} else {
 					wait = time.Second
 				}
+				k.m.check(host)
 				k.set(host, kp, proto.WorkHostConnecting, nil)
 				retry = time.After(wait)
 				wait = min(2*wait, keepRetry)

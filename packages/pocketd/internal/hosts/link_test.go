@@ -202,6 +202,20 @@ func TestAnOnlineHostThatStopsAnsweringForAWhileStaysOnline(t *testing.T) {
 	<-done
 }
 
+func TestAHostIsCheckedAtOnceWhenAskedForAndNotWhenItsNextCheckIsDue(t *testing.T) {
+	s, socket, asked := watching(t, func(int32) bool { return true })
+	s.every = time.Hour
+	ctx, cancel := context.WithCancel(context.Background())
+	done := watch(s, ctx, socket)
+	eventually(t, "never online", func() bool { return s.link().State == StateOnline })
+	s.m.check(s.id)
+	eventually(t, "not asked again", func() bool { return asked.Load() == 2 })
+	cancel()
+	if got := <-done; got.e != endStop {
+		t.Fatalf("%+v", got)
+	}
+}
+
 func TestAForwardClosedWithTheStatusUnreadIsPocketdGone(t *testing.T) {
 	dir, err := os.MkdirTemp(socketBase(), "hl")
 	if err != nil {
