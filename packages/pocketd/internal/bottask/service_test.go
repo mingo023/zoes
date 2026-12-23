@@ -988,6 +988,12 @@ func TestAFiringWaitsForTheLastAndTakesThePlaceOfOneThatFailedWithNothing(t *tes
 	if got := b.reaches(second.ID, "closed/nothing"); got.ReasonText != "all well" {
 		t.Errorf("it ended for %q", got.ReasonText)
 	}
+	stopped, _, _ := fire(true)
+	b.do("stop", stopped.ID, nil)
+	b.reaches(stopped.ID, "needs/stopped")
+	if again, skipped, _ := fire(false); !skipped || again.ID != stopped.ID {
+		t.Fatalf("%+v, %v", again, skipped)
+	}
 }
 
 func TestWhatALinkedHostSaidOfATaskIsKeptUntilItsBotGoes(t *testing.T) {
