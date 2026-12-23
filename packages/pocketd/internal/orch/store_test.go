@@ -1,6 +1,7 @@
 package orch
 
 import (
+	"encoding/json"
 	"fmt"
 	"os"
 	"path/filepath"
@@ -266,31 +267,50 @@ func TestAStoreFromBeforeKeepsTheNewestSearchRowOfAnItemWrittenTwice(t *testing.
 	}
 }
 
-func TestPruneKeepsABotsHomeChatUntilTheBotIsDeleted(t *testing.T) {
+func TestUpgradingEndsTheWorkBotsLeftWaitingAndLeavesOtherWorkAlone(t *testing.T) {
 	s := openTest(t)
-	now := time.Now()
-	old := now.Add(-ClosedKept - time.Hour).UnixMilli()
 	execAll(t, s,
-		`INSERT INTO sessions (id, created_at, closed_at) VALUES ('home', 1, `+itoa(old)+`)`,
-		`INSERT INTO items (session_id, item_id, seq, epoch, kind, body, ts) VALUES ('home', 'i1', 1, 1, 'user', '{}', 1)`,
+		`DELETE FROM schema_version WHERE version > 21`,
+		`INSERT INTO delegations (task_id, parent_id, isolation, status, awaits_start, created_at) VALUES
+			('start', 'home', 'worktree', 'queued', 1, 1), ('handoff', 'home', 'home', 'working', 0, 1),
+			('slot', 'own', 'worktree', 'queued', 0, 1), ('done', 'home', 'home', 'completed', 0, 1)`,
+		`INSERT INTO queue (id, session_id, text, origin, ord, state, created_at) VALUES
+			('q1', 'home', 'x', 'handoff', 1, 'pending', 1), ('q2', 'home', 'x', 'ticket', 2, 'held', 1), ('q3', 'own', 'x', 'wake', 1, 'pending', 1)`,
+		`INSERT INTO queue (id, session_id, text, origin, ord, state, refs, sender, created_at) VALUES
+			('q4', 'home', 'x', 'wake', 3, 'held', '["t1","paused"]', 'worker', 1), ('q5', 'home', 'x', 'user', 4, 'held', '["paused"]', '', 1),
+			('q6', 'own', 'x', 'user', 2, 'held', '["cut"]', 'other', 1), ('q7', 'own', 'x', 'wake', 3, 'held', '', 'other', 1)`,
+		`INSERT INTO outbox (session_id, kind, payload, created_at) VALUES ('home', 'handoff.home', '{}', 1), ('own', 'turn.start', '{}', 1)`,
 	)
-	if err := s.MarkHome("home", "bot_a", 1); err != nil {
+	if err := sqlmigrate.Run(s.db, migrations); err != nil {
 		t.Fatal(err)
 	}
-	kept := func() int { return countRows(s, `SELECT COUNT(*) FROM items WHERE session_id = 'home'`) }
-	if err := s.Prune(now); err != nil {
+	for q, want := range map[string]int{
+		`SELECT COUNT(*) FROM delegations WHERE task_id IN ('start', 'handoff') AND status = 'cancelled' AND delivery = 'disposed' AND settled_at > 0`: 2,
+		`SELECT COUNT(*) FROM delegations WHERE task_id = 'slot' AND status = 'queued' AND delivery = 'none'`:                                          1,
+		`SELECT COUNT(*) FROM delegations WHERE task_id = 'done' AND status = 'completed' AND settled_at = 0`:                                          1,
+		`SELECT COUNT(*) FROM queue WHERE id IN ('q1', 'q2', 'q4') AND state = 'cancelled'`:                                                            3,
+		`SELECT COUNT(*) FROM queue WHERE id IN ('q5', 'q6', 'q7') AND state = 'held'`:                                                                 3,
+		`SELECT COUNT(*) FROM queue WHERE id = 'q3' AND state = 'pending'`:                                                                             1,
+		`SELECT COUNT(*) FROM outbox WHERE kind = 'handoff.home' AND state = 'failed'`:                                                                 1,
+		`SELECT COUNT(*) FROM outbox WHERE kind = 'turn.start' AND state = 'pending'`:                                                                  1,
+	} {
+		if n := countRows(s, q); n != want {
+			t.Errorf("%s = %d, want %d", q, n, want)
+		}
+	}
+}
+
+func TestATimelineLeavesOutTheKindsOlderVersionsStored(t *testing.T) {
+	s := openTest(t)
+	insert := `INSERT INTO items (session_id, item_id, seq, epoch, kind, body, ts) VALUES ('s', '%[1]s', %[2]d, 1, '%[1]s', '{"kind":"%[1]s","id":"%[1]s"}', 1)`
+	for i, kind := range []string{"user", "ask", "connector_request", "file", "handoff", "report", "assistant"} {
+		execAll(t, s, fmt.Sprintf(insert, kind, i+1))
+	}
+	items, err := s.Items("s")
+	if err != nil || len(items) != 2 || items[0].Kind != "user" || items[1].Kind != "assistant" {
+		t.Fatalf("%+v, %v", items, err)
+	}
+	if _, err := json.Marshal(items); err != nil {
 		t.Fatal(err)
-	}
-	if kept() != 1 {
-		t.Fatal("a bot's Home chat was dropped")
-	}
-	if err := s.ForgetBot("bot_a"); err != nil {
-		t.Fatal(err)
-	}
-	if err := s.Prune(now); err != nil {
-		t.Fatal(err)
-	}
-	if kept() != 0 {
-		t.Fatal("a deleted bot's chat was kept past retention")
 	}
 }

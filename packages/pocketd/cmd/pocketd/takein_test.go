@@ -9,6 +9,7 @@ import (
 	"pocketd/internal/handoff"
 	"pocketd/internal/orch"
 	"pocketd/internal/state"
+	"pocketd/internal/statedb/dbtest"
 )
 
 func withoutStore(t *testing.T) (*orchestrator, string) {
@@ -51,6 +52,43 @@ func TestAFirstStartTakesInASessionPerTerminalFromTerminalsJson(t *testing.T) {
 	os.Remove(path)
 	if again := o.restoring(path); len(again.Terminals) != 1 || again.Terminals[0].AgentID != "a-2" {
 		t.Fatalf("without the file %+v", again)
+	}
+}
+
+func TestWhateverLaunchesASessionABotRanHasItAskUntilItIsSavedSoAndAnyOtherKeepsItsAccess(t *testing.T) {
+	o, home := withoutStore(t)
+	db := dbtest.Open(t, filepath.Join(home, "pocketd.db"))
+	if _, err := db.Exec(`INSERT INTO ask_first (agent) VALUES ('a-bot')`); err != nil {
+		t.Fatal(err)
+	}
+	var launched []state.Terminal
+	resume := o.asking(db, func(e state.Terminal) (string, []string, string) {
+		launched = append(launched, e)
+		return "", nil, ""
+	})
+	bot := state.Terminal{TerminalID: "t-1", AgentID: "a-bot", Launch: &state.Launch{Access: "auto", Model: "opus"}}
+	mine := state.Terminal{TerminalID: "t-2", AgentID: "a-mine", Launch: &state.Launch{Access: "auto"}}
+
+	resume(bot)
+	resume(mine)
+
+	if got := *launched[0].Launch; got.Access != "ask" || got.Model != "opus" {
+		t.Fatalf("the bot's session comes back with %+v", got)
+	}
+	if got := launched[1].Launch.Access; got != "auto" {
+		t.Fatalf("the other session comes back with %s", got)
+	}
+
+	o.saved(state.File{Terminals: []state.Terminal{bot, mine}})
+	o.settleAsked(db)
+	if resume(bot); launched[2].Launch.Access != "ask" {
+		t.Fatal("it stopped being owed while the store still held it acting unasked")
+	}
+
+	o.saved(state.File{Terminals: []state.Terminal{launched[2], mine}})
+	o.settleAsked(db)
+	if resume(bot); launched[3].Launch.Access != "auto" {
+		t.Fatalf("the access its owner gave it later came back as %s", launched[3].Launch.Access)
 	}
 }
 
