@@ -349,8 +349,7 @@ export const BotTaskServer = [
   /** `data` is base64. */
   Schema.Struct({ type: Schema.Literal("bottask.file"), ...TaskRef, fileId: Schema.String, name: Schema.String, data: Schema.String }),
   Schema.Struct({ type: Schema.Literal("bottask.pr"), ...TaskRef, branchId: Schema.String, proof: BotProof }),
-  /** No `row` after a delete. */
-  /** `skipped`: a firing that opened nothing, since `taskId`, the automation's last, is unfinished. */
+  /** No `row` after a delete. `skipped`: a firing that opened nothing, since `taskId`, the automation's last, is unfinished. */
   Schema.Struct({ type: Schema.Literal("bottask.done"), ...TaskRef, row: Schema.optional(WorkRow), skipped: Schema.optional(Schema.Boolean) }),
   /** An empty `botId` or `taskId` means everything. */
   Schema.Struct({ type: Schema.Literal("bottask.changed"), botId: Schema.String, taskId: Schema.String, sections: Schema.Array(Schema.String) }),
