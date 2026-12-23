@@ -109,6 +109,32 @@ func TestWhatIsSentBackGoesToTheWorkerWhileItsSessionIsOpen(t *testing.T) {
 	}
 }
 
+func TestASendBackPaidTwiceTellsItsFeedbackOnce(t *testing.T) {
+	b := newBench(t, nil)
+	id, _, worker := b.handedIn("Fix cart")
+	release := b.tasks.hold(id)
+	b.do("sendback", id, func(r *proto.BotTaskRequest) { r.Text = "Keep coupons too" })
+	before := b.count("")
+	v, err := b.tasks.read(id)
+	if err != nil {
+		t.Fatal(err)
+	}
+	_, key := v.owed()
+	// pocketd dies before it writes down that this was done.
+	if err := b.tasks.begin(v, key); err != nil {
+		t.Fatal(err)
+	}
+	release()
+	b.wait("it to owe nothing", func() bool { return b.task(id).Owes == "" })
+	b.settled()
+	if p := b.prompted(1, "Keep coupons too"); p.session != worker || b.count("") != before+1 {
+		t.Fatalf("%d prompts, want only the feedback\n%s", b.count("")-before, b.dump())
+	}
+	if back, err := b.tasks.back(v); back != nil || err != nil {
+		t.Fatalf("still to send: %+v, %v", back, err)
+	}
+}
+
 func TestWhatIsSentBackGoesOnWithoutTheWorkersSession(t *testing.T) {
 	for _, c := range []struct {
 		name  string

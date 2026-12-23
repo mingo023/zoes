@@ -40,6 +40,8 @@ type view struct {
 	comments []Comment
 	proofs   []Proof
 	findings []Finding
+	// told is the feedback that went out for what the task owed, written with it: paid again, it goes under the same id.
+	told     *Comment
 	sections []string
 }
 
@@ -120,6 +122,9 @@ func (v *view) write(tx *orch.Tx) (files []string, err error) {
 			return nil, err
 		}
 		v.touch(proto.WorkSectionGet, proto.WorkSectionComments, proto.WorkSectionActivity)
+	}
+	if err := putSent(tx, v.told, v.now); err != nil {
+		return nil, err
 	}
 	for _, p := range v.proofs {
 		if err := putProof(tx, p); err != nil {

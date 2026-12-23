@@ -18,7 +18,7 @@ import (
 
 func (v *view) saved() {
 	v.was, v.fx, v.events, v.comments, v.sections = v.Task, nil, nil, nil, nil
-	v.proofs, v.findings = nil, nil
+	v.proofs, v.findings, v.told = nil, nil, nil
 	v.wasRuns, v.wasTrees, v.wasHands = nil, nil, nil
 	for _, r := range v.runs {
 		v.wasRuns = append(v.wasRuns, *r)
@@ -182,7 +182,8 @@ func (s *Tasks) begin(v *view, key string) error {
 		if err := s.resume(v, key, back, lines); err != nil {
 			return err
 		}
-		return s.sent(back)
+		v.told = back
+		return nil
 	}
 	worked := slices.ContainsFunc(v.runs, func(r *Run) bool { return r.Kind != proto.WorkRunReview && r.Session != "" && !r.deaf() })
 	if !worked || v.Queued() && !s.seated(v) {
@@ -204,7 +205,8 @@ func (s *Tasks) begin(v *view, key string) error {
 	if err := s.tell(v, "bt_tell_"+key, session, text); err != nil {
 		return err
 	}
-	return s.sent(back)
+	v.told = back
+	return nil
 }
 
 func (s *Tasks) seated(v *view) bool {
@@ -330,10 +332,7 @@ func (c *Comment) notes() []proto.WorkNote {
 func (s *Tasks) sent(cs ...*Comment) error {
 	return s.store.Tx(func(tx *orch.Tx) error {
 		for _, c := range cs {
-			if c == nil {
-				continue
-			}
-			if _, err := tx.Exec(`UPDATE bot_task_comments SET sent_at = ? WHERE task_id = ? AND id = ?`, s.now().UnixMilli(), c.TaskID, c.ID); err != nil {
+			if err := putSent(tx, c, s.now().UnixMilli()); err != nil {
 				return err
 			}
 		}

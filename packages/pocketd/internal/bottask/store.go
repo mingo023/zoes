@@ -189,6 +189,14 @@ func putComment(tx *orch.Tx, c Comment) error {
 	return err
 }
 
+func putSent(tx *orch.Tx, c *Comment, at int64) error {
+	if c == nil {
+		return nil
+	}
+	_, err := tx.Exec(`UPDATE bot_task_comments SET sent_at = ? WHERE task_id = ? AND id = ?`, at, c.TaskID, c.ID)
+	return err
+}
+
 func findings(q querier, taskID string) ([]Finding, error) {
 	return all(q, func(row scanner) (Finding, error) {
 		var f Finding
