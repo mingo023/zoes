@@ -2,6 +2,7 @@
 
 use super::keys::named;
 use super::list::logic::Standing;
+use super::manage::STACKED;
 use super::tab::Tab;
 use crate::bot_chat::threads::View as ThreadView;
 use crate::bots::colors::*;
@@ -26,27 +27,31 @@ fn centred(text: impl Into<SharedString>) -> Div {
         .items_center()
         .justify_center()
         .p(px(24.))
-        .child(div().max_w(px(360.)).text_center().text_size(px(13.)).text_color(TEXT_2).child(text.into()))
+        .child(div().flex_1().min_w_0().max_w(px(360.)).text_center().text_size(px(13.)).text_color(TEXT_2).child(text.into()))
 }
 
-fn banner(lead: Option<AnyElement>, text: impl Into<SharedString>, buttons: impl IntoIterator<Item = Stateful<Div>>) -> Div {
-    div()
-        .w_full()
-        .max_w(px(720.))
-        .mx_auto()
-        .mt(px(10.))
-        .pl(px(14.))
-        .pr(px(10.))
-        .py(px(8.))
-        .flex()
-        .flex_none()
-        .items_center()
-        .gap(px(10.))
-        .rounded(px(12.))
-        .bg(FILL_2)
-        .children(lead)
-        .child(div().flex_1().min_w_0().truncate().text_size(px(13.)).text_color(TEXT).child(text.into()))
-        .children(buttons)
+struct Banner {
+    lead: Option<AnyElement>,
+    text: SharedString,
+    buttons: Vec<Stateful<Div>>,
+    close: Option<Stateful<Div>>,
+}
+
+impl Banner {
+    /// What it says, whole, with its buttons beside it or, `stacked`, under it.
+    fn view(self, stacked: bool) -> Div {
+        let text = div().flex_1().min_w_0().text_size(px(13.)).line_height(px(19.)).text_color(TEXT).child(self.text);
+        let lead = self.lead.map(|lead| div().flex_none().h(px(19.)).flex().items_center().child(lead));
+        let said = div().flex_1().min_w_0().py(px(4.5)).flex().gap(px(10.)).children(lead).child(text);
+        let buttons = div().flex().flex_none().items_center().gap(px(8.)).children(self.buttons);
+        let frame = div().w_full().max_w(px(720.)).mx_auto().mt(px(10.)).px(px(12.)).py(px(8.)).flex().flex_none().gap(px(8.)).rounded(px(12.)).bg(FILL_2);
+        if stacked {
+            let first = div().flex().items_start().gap(px(8.)).child(said).children(self.close);
+            frame.flex_col().child(first).child(buttons.flex_wrap().justify_end())
+        } else {
+            frame.items_center().child(said).child(buttons).children(self.close)
+        }
+    }
 }
 
 pub(super) fn delete_key(bot: &str) -> String {
@@ -181,7 +186,8 @@ impl Desktop {
             let wake = small("bot-resume", Variant::Secondary, None, writes.label(&key, "Wake", "Waking…"));
             let wake = writes.press(&key, wake, cx.listener(move |this, _: &ClickEvent, _, cx| this.set_bot_paused(&id, false, cx)));
             let said = format!("{} is paused. Your messages and its automations wait until you wake it.", bot.name);
-            div().child(banner(None, said, [wake])).children(writes.said(&key).map(|d| d.max_w(px(720.)).mx_auto().px(px(14.)).py(px(4.))))
+            let banner = Banner { lead: None, text: said.into(), buttons: vec![wake], close: None };
+            div().child(banner.view(self.home_width() < STACKED)).children(writes.said(&key).map(|d| d.max_w(px(720.)).mx_auto().px(px(14.)).py(px(4.))))
         });
         let unreachable = (!bot.host_error.is_empty()).then(|| self.host_banner(bot, cx)).flatten();
         let signed_out = self.signed_out_banner(bot, cx);
@@ -192,7 +198,7 @@ impl Desktop {
             centred(if bot.paused {
                 "Its chat opens here once you wake it.".to_string()
             } else if !bot.host_error.is_empty() {
-                format!("{} runs on {}. Its chat opens here once it can be reached.", bot.name, self.host_name(&bot.host))
+                format!("{} runs on {}. Its chat opens here once it can be reached.", bot.name, self.task_machine(&bot.host))
             } else {
                 format!("{} is starting. Its chat opens here once it’s ready.", bot.name)
             })
@@ -205,16 +211,17 @@ impl Desktop {
     }
 
     /// A problem not tied to one message, in the failed tint with ✕; shut, it stays shut while it says the same.
-    fn problem_banner(&self, bot: &BotInfo, text: String, buttons: impl IntoIterator<Item = Stateful<Div>>, cx: &mut Context<Self>) -> Option<Div> {
+    fn problem_banner(&self, bot: &BotInfo, text: String, buttons: Vec<Stateful<Div>>, cx: &mut Context<Self>) -> Option<Div> {
         let key = (bot.id.clone(), text.clone());
         if self.bot_screens.dismissed.contains(&key) {
             return None;
         }
-        let close = ui::icon_button_sized("bot-banner-close", "x", 22., FAILED_TEXT).on_click(cx.listener(move |this, _: &ClickEvent, _, cx| {
+        let close = ui::icon_button_sized("bot-banner-close", "x", 28., FAILED_TEXT).on_click(cx.listener(move |this, _: &ClickEvent, _, cx| {
             this.bot_screens.dismissed.insert(key.clone());
             cx.notify();
         }));
-        Some(banner(Some(icon("state-failed", 15., FAILED).into_any_element()), text, buttons).bg(FAILED_BG).pl(px(12.)).pr(px(6.)).child(close))
+        let banner = Banner { lead: Some(icon("state-failed", 15., FAILED).into_any_element()), text: text.into(), buttons, close: Some(close) };
+        Some(banner.view(self.home_width() < STACKED).bg(FAILED_BG))
     }
 
     /// The bot's harness has accounts on its computer, but none signed in.
@@ -231,7 +238,7 @@ impl Desktop {
             this.settings.update(cx, |s, _| s.accounts_view.scope = scope.clone());
             this.show_section(crate::settings::Section::Accounts, cx);
         }));
-        self.problem_banner(bot, text, [sign_in], cx)
+        self.problem_banner(bot, text, vec![sign_in], cx)
     }
 
     fn host_banner(&self, bot: &BotInfo, cx: &mut Context<Self>) -> Option<Div> {
@@ -248,7 +255,7 @@ impl Desktop {
             }),
         );
         let said = writes.said(&key).map(|d| d.max_w(px(720.)).mx_auto().px(px(14.)).py(px(4.)));
-        Some(div().child(self.problem_banner(bot, bot.host_error.clone(), [retry, here], cx)?).children(said))
+        Some(div().child(self.problem_banner(bot, bot.host_error.clone(), vec![retry, here], cx)?).children(said))
     }
 
     /// The family says hello: seven mascots hop in turn over a flat fill, and the owner can make a first bot.
