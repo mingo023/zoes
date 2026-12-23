@@ -4,16 +4,13 @@ import { CheckRun } from "./gh.js";
 import { GitDiffBody, LogCommit } from "./git.js";
 import { TurnUsage } from "./timeline.js";
 
-/** Bot tasks: the bottask.* verbs, bot.starters and the bottask.changed push. */
 export const CAP_BOT_TASKS_V2 = "bot.tasks.v2";
 
-/** `error.code` when a change names a revision the task has moved past. */
 export const CODE_STALE = "stale";
 
-/** The states of a task. A client draws one it doesn't know as its plain text, as it does a reason or an action. */
+/** A client draws a state, reason or action it doesn't know as its plain text. */
 export const WORK_STATES = ["planned", "working", "needs", "review", "approved", "closed"] as const;
 
-/** A comment on one line of a task's diff. */
 export const WorkNote = Schema.Struct({
   branchId: Schema.String,
   path: Schema.String,
@@ -25,7 +22,7 @@ export const WorkNote = Schema.Struct({
 });
 export type WorkNote = typeof WorkNote.Type;
 
-/** A task in the list. `project` is its project as a bot's `projects` have it; `copy` says `host`, which is offline, last said it. */
+/** `project` is its project as a bot's `projects` have it; `copy` says `host`, which is offline, last said it. */
 export const WorkRow = Schema.Struct({
   botId: Schema.String,
   taskId: Schema.String,
@@ -61,7 +58,7 @@ export const WorkCounts = Schema.Struct({
 });
 export type WorkCounts = typeof WorkCounts.Type;
 
-/** A linked host with bots; `state` is online, connecting, offline or outdated. */
+/** `state` is online, connecting, offline or outdated. */
 export const WorkHost = Schema.Struct({ host: Schema.String, name: Schema.String, state: Schema.String, updatedAt: Schema.Number });
 export type WorkHost = typeof WorkHost.Type;
 
@@ -110,11 +107,11 @@ export const WorkProof = Schema.Struct({
 });
 export type WorkProof = typeof WorkProof.Type;
 
-/** A session's open question or permission, answered with permission.resolve. */
+/** Answered with permission.resolve. */
 export const WorkOpenAsk = Schema.Struct({ requestId: Schema.String, agentId: Schema.String, actor: Schema.String, kind: Schema.String, at: Schema.Number });
 export type WorkOpenAsk = typeof WorkOpenAsk.Type;
 
-/** One session's part in a task. No `usage` means its agent reported none; `endedAt` is 0 while it runs. */
+/** No `usage` means its agent reported none; `endedAt` is 0 while it runs. */
 export const WorkRun = Schema.Struct({
   id: Schema.String,
   kind: Schema.String,
@@ -182,14 +179,13 @@ export const WorkGet = Schema.Struct({
   commentCount: Schema.Int,
   unmerged: Schema.Int,
   unmergedBranches: Schema.Array(Schema.Struct({ branch: Schema.String, unmerged: Schema.Int })),
-  /** What the task's state allows now. */
   actions: Schema.Array(Schema.String),
   copy: Schema.Boolean,
   updatedAt: Schema.Number,
 });
 export type WorkGet = typeof WorkGet.Type;
 
-/** A branch's pull request; `problem` is as bot.proof's, or "". */
+/** `problem` is as bot.proof's, or "". */
 export const WorkPRState = Schema.Struct({
   repo: Schema.String,
   number: Schema.Int,
@@ -201,7 +197,7 @@ export const WorkPRState = Schema.Struct({
 });
 export type WorkPRState = typeof WorkPRState.Type;
 
-/** One branch's changes; a commit's `at` is unix seconds, and `more` says `files` was cut. */
+/** A commit's `at` is unix seconds; `more` says `files` was cut. */
 export const WorkBranch = Schema.Struct({
   id: Schema.String,
   branch: Schema.String,
@@ -256,7 +252,7 @@ const Strings = Schema.optional(Schema.Array(Schema.String));
 
 export const BotTaskClient = [
   Schema.Struct({ type: Schema.Literal("bot.starters"), id: Schema.String }),
-  /** A page of tasks; any one without `unwatch` starts this connection's watch. */
+  /** Any one without `unwatch` starts this connection's watch. */
   Schema.Struct({
     type: Schema.Literal("bottask.list"),
     id: Schema.String,
@@ -291,7 +287,6 @@ export const BotTaskClient = [
     text: Schema.String,
     criteria: Strings,
     fileIds: Strings,
-    /** The suggestion this accepts. */
     suggestionId: Schema.optional(Schema.String),
   }),
   Schema.Struct({ type: Schema.Literal("bottask.start"), ...Change }),
@@ -350,8 +345,8 @@ export const BotTaskServer = [
   /** `data` is base64. */
   Schema.Struct({ type: Schema.Literal("bottask.file"), ...TaskRef, fileId: Schema.String, name: Schema.String, data: Schema.String }),
   Schema.Struct({ type: Schema.Literal("bottask.pr"), ...TaskRef, branchId: Schema.String, proof: BotProof }),
-  /** The answer to every change; no `row` after a delete. */
+  /** No `row` after a delete. */
   Schema.Struct({ type: Schema.Literal("bottask.done"), ...TaskRef, row: Schema.optional(WorkRow) }),
-  /** What to read again; an empty `botId` or `taskId` means everything. */
+  /** An empty `botId` or `taskId` means everything. */
   Schema.Struct({ type: Schema.Literal("bottask.changed"), botId: Schema.String, taskId: Schema.String, sections: Schema.Array(Schema.String) }),
 ] as const;

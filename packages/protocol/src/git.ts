@@ -98,7 +98,6 @@ export const GitClient = [
   }),
 ] as const;
 
-/** The answer to git.diff. */
 export const GitDiffBody = Schema.Struct({
   type: Schema.Literal("git.diff"),
   id: Schema.String,

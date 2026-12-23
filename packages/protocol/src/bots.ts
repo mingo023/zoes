@@ -131,7 +131,6 @@ export const BotInfo = Schema.Struct({
   folders: Schema.optional(Schema.Array(Schema.String)),
   /** The commands it runs without asking: the command text, with an optional trailing `*`. */
   allow: Schema.optional(Schema.Array(Schema.String)),
-  /** How many tasks of its queue run at once. */
   tasksAtOnce: Schema.optional(Schema.Int),
   /** "needs" or "review" while a task of it waits on its owner. */
   attention: Schema.optional(Schema.String),
@@ -244,7 +243,6 @@ export const MemoryDraft = Schema.Struct({
   replaces: Schema.optional(Schema.String),
   previous: Schema.optional(Schema.String),
   quote: Schema.String,
-  /** The task whose review it came from. */
   botTask: Schema.optional(Schema.String),
 });
 export type MemoryDraft = typeof MemoryDraft.Type;
