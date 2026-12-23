@@ -258,7 +258,7 @@ impl Desktop {
             Block::Queue => self.queue_box(page, cx),
             Block::Ask(_) => div(),
             Block::Trouble => self.trouble(page),
-            Block::Live => self.live(page),
+            Block::Live => self.live(page, cx),
             Block::Feedback(i, id) => self.feedback(t, *i, id),
             Block::FeedbackNote(i, n) => {
                 let Some(c) = t.comments.get(*i) else { return div() };
@@ -621,11 +621,7 @@ impl Desktop {
         let (bot, _) = self.bot_named(&row.bot_id);
         let paused = self.agents.bots.bot(&row.bot_id).is_some_and(|b| b.paused) || row.reason == "paused";
         let (head, said) = logic::planned(row, &bot, paused);
-        let bot_id = row.bot_id.clone();
-        let wake = paused.then(|| {
-            small("task-wake", Variant::Secondary, None, "Wake")
-                .on_click(cx.listener(move |this, _: &ClickEvent, _, cx| this.set_bot_paused(&bot_id, false, cx)))
-        });
+        let wake = paused.then(|| wake_button(&row.bot_id, cx));
         let moves = page.offers("move").then(|| {
             let q = row.queue.unwrap_or_default();
             let step = |id, glyph, label: &'static str, up: bool, can: bool, cx: &mut Context<Self>| {
@@ -684,7 +680,7 @@ impl Desktop {
     }
 
     /// What a working task does right now.
-    fn live(&self, page: &WorkTask) -> Div {
+    fn live(&self, page: &WorkTask, cx: &mut Context<Self>) -> Div {
         let row = &page.row;
         let (bot, _) = self.bot_named(&row.bot_id);
         let step = match row.reason.as_str() {
@@ -695,6 +691,7 @@ impl Desktop {
         let look = logic::look("working");
         let skipped = (page.skipped > 0).then(|| note(format!("{} skipped", crate::util::plural(page.skipped as usize, "run", "runs"))));
         let reader = &self.bot_screens.tasks.reader;
+            "paused" => format!("{bot} is paused."),
         let step = div().min_w_0().child(step);
         let step = match reader.arrivals.step(STEPS) {
             true => step.with_animation(("task-step", reader.arrivals.steps), Animation::new(STEPS), |d, t| d.opacity(t)).into_any_element(),
@@ -716,7 +713,8 @@ impl Desktop {
                     .child(icon(look.icon, 16., look.color))
                     .child(step),
             )
-            .children(skipped);
+            .children(skipped)
+            .children((row.reason == "paused").then(|| div().flex().child(wake_button(&row.bot_id, cx))));
         div().pb(px(12.)).child(body)
     }
 
@@ -804,6 +802,11 @@ impl Desktop {
 
 pub(super) fn quoted() -> Div {
     div().px(px(12.)).py(px(8.)).border_l_2().border_color(SEPARATOR_STRONG)
+fn wake_button(bot: &str, cx: &mut Context<Desktop>) -> Stateful<Div> {
+    let bot = bot.to_string();
+    small("task-wake", Variant::Secondary, None, "Wake").on_click(cx.listener(move |this, _: &ClickEvent, _, cx| this.set_bot_paused(&bot, false, cx)))
+}
+
 }
 
 /// A round to pick: its number and who handed it in, over when.

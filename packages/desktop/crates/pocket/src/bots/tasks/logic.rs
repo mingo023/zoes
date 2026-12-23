@@ -163,6 +163,7 @@ pub(crate) fn preview(row: &WorkRow, bot: &str) -> String {
         "working" => match row.reason.as_str() {
             "handing_in" => "Handing in".into(),
             "reminded" => format!("{bot} hasn’t handed in yet"),
+            "paused" => format!("{bot} is paused"),
             _ => row.preview.clone(),
         },
         _ => row.preview.clone(),
@@ -720,6 +721,8 @@ mod tests {
         assert_eq!(preview(&unknown, "Atlas"), "asleep");
         let asked = WorkRow { reason: "question".into(), preview: "Use **`cart`**\nnow?".into(), ..row("a", "needs") };
         assert_eq!(preview(&asked, "Atlas"), "Use cart now?");
+        let paused = WorkRow { reason: "paused".into(), preview: "Read the cart".into(), ..row("a", "working") };
+        assert_eq!(preview(&paused, "Atlas"), "Atlas is paused");
     }
 
     #[test]

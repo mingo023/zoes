@@ -323,6 +323,10 @@ export function botTasks(host: BotTasksHost) {
     task("bot_mira", "bt_proposal", "Retire the old discount banner", "planned", "start", 55, { origin: "bot", originName: "Mira" });
     task("bot_sage", "bt_sage1", "Draft the returns policy", "planned", "paused", 200);
     task("bot_sage", "bt_sage2", "Check the sitemap", "planned", "paused", 180);
+    const waiting = task("bot_sage", "bt_sagewaits", "Compare the shipping rates", "working", "running", 160);
+    run(waiting, { name: "Shipping rates", state: "done", endedAt: ago(161), workedMs: 200_000, branch: "docs/shipping" });
+    const going = task("bot_sage", "bt_sageruns", "List the broken links", "working", "running", 15);
+    step(going, run(going, { name: "Broken links", branch: "fix/links" }), "Checking the help pages", 2);
 
     const docs = task("bot_mira", "bt_docs", "Document the import format", "approved", "", 125, { decision: { kind: "approve", round: 1, at: ago(125) }, request: { text: "Write a concise CSV example for the import guide.", criteria: criteria("Both records import correctly"), files: [] } });
     run(docs, { name: "Import example", state: "done", branch: "docs/import", endedAt: ago(150), workedMs: 200_000, sessionOpen: false, treeOpen: false, tree: "" });
@@ -363,7 +367,9 @@ export function botTasks(host: BotTasksHost) {
   const row = (t: Json) => {
     const q = queued(t.botId);
     const at = q.indexOf(t);
-    const { botId, taskId, title, state, reason, reasonText, stateAt, createdAt, origin, originName, project, projectName, round, changedSince, host: onHost, copy } = t;
+    const idle = t.state === "working" && t.reason !== "handing_in" && !activeRun(t);
+    const reason = idle && botOf(t.botId)?.paused ? "paused" : t.reason;
+    const { botId, taskId, title, state, reasonText, stateAt, createdAt, origin, originName, project, projectName, round, changedSince, host: onHost, copy } = t;
     return { botId, taskId, title, state, reason, reasonText, stateAt, createdAt, origin, originName, project, projectName, round, reasonBranch: ["branch_elsewhere", "branch_gone"].includes(reason) ? (t.reasonBranch ?? "") : "", preview: preview(t).slice(0, 500), ...(at >= 0 && { queue: { position: at + 1, of: q.length } }), changedSince, quiet: quiet(t), host: onHost, copy };
   };
   const activeRun = (t: Json) => t.runs.some((r: Json) => r.state === "working" || r.state === "asking");
@@ -799,6 +805,7 @@ export function botTasks(host: BotTasksHost) {
     /** A pause, a resume or a new limit from bot.update. */
     botsChanged() {
       for (const t of tasks.values()) {
+        if (t.state === "working") push(t, ["list", "get"]);
         if (t.state !== "planned" || t.reason === "start") continue;
         const reason = botOf(t.botId)?.paused ? "paused" : "queued";
         if (t.reason !== reason) Object.assign(t, { reason }), push(t, ["list", "get"]);
