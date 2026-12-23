@@ -1,0 +1,262 @@
+{
+  "version": 1,
+  "at": "2026-12-23T12:42:14.196Z",
+  "commit": "f17a6c9f",
+  "dirty": false,
+  "mode": "cached",
+  "rounds": 3,
+  "load": {
+    "start": 0.58,
+    "end": 1.34
+  },
+  "machine": {
+    "os": "linux",
+    "arch": "x64",
+    "cpu": "12th Gen Intel(R) Core(TM) i5-12400F",
+    "threads": 12,
+    "memoryGb": 15,
+    "window": "1280x720"
+  },
+  "results": [
+    {
+      "scenario": "changes-feed",
+      "title": "The Changes feed with 1200 changed files",
+      "hash": "0fb4bb20d1ae",
+      "measure": "at its first file",
+      "kind": "frame",
+      "frames": 60,
+      "p50": 1.67,
+      "p90": 1.71,
+      "max": 2.21
+    },
+    {
+      "scenario": "changes-feed",
+      "title": "The Changes feed with 1200 changed files",
+      "hash": "0fb4bb20d1ae",
+      "measure": "scrolling the feed",
+      "kind": "scroll",
+      "frames": 300,
+      "p50": 1.64,
+      "p90": 1.81,
+      "max": 3.71,
+      "over": 0
+    },
+    {
+      "scenario": "changes",
+      "title": "The Changes list with 1200 changed files",
+      "hash": "0d3b530efe93",
+      "measure": "beside the first file's diff",
+      "kind": "frame",
+      "frames": 60,
+      "p50": 1.79,
+      "p90": 1.86,
+      "max": 2.35
+    },
+    {
+      "scenario": "changes",
+      "title": "The Changes list with 1200 changed files",
+      "hash": "0d3b530efe93",
+      "measure": "scrolling the list",
+      "kind": "scroll",
+      "frames": 300,
+      "p50": 1.5,
+      "p90": 1.8,
+      "max": 2.91,
+      "over": 0
+    },
+    {
+      "scenario": "chat-markdown",
+      "title": "A chat of long Markdown replies",
+      "hash": "2be0b2316214",
+      "measure": "at its end",
+      "kind": "frame",
+      "frames": 60,
+      "p50": 1.23,
+      "p90": 1.26,
+      "max": 1.62
+    },
+    {
+      "scenario": "chat-markdown",
+      "title": "A chat of long Markdown replies",
+      "hash": "2be0b2316214",
+      "measure": "scrolling back",
+      "kind": "scroll",
+      "frames": 300,
+      "p50": 0.98,
+      "p90": 1.25,
+      "max": 4.53,
+      "over": 0
+    },
+    {
+      "scenario": "chat-markdown",
+      "title": "A chat of long Markdown replies",
+      "hash": "2be0b2316214",
+      "measure": "scrolling forward",
+      "kind": "scroll",
+      "frames": 300,
+      "p50": 1.1,
+      "p90": 1.22,
+      "max": 2.27,
+      "over": 0
+    },
+    {
+      "scenario": "chat-streaming",
+      "title": "A chat while a reply streams in",
+      "hash": "ce6485bd09de",
+      "measure": "3 s of the 4.5 s its code block takes",
+      "kind": "cpu",
+      "ms": 3000,
+      "process": 22.95,
+      "main": 8.31,
+      "rssMb": 296
+    },
+    {
+      "scenario": "chat",
+      "title": "A chat 1200 items long",
+      "hash": "4fce51cc84ff",
+      "measure": "at its end",
+      "kind": "frame",
+      "frames": 60,
+      "p50": 1.27,
+      "p90": 1.31,
+      "max": 1.71
+    },
+    {
+      "scenario": "chat",
+      "title": "A chat 1200 items long",
+      "hash": "4fce51cc84ff",
+      "measure": "scrolling back",
+      "kind": "scroll",
+      "frames": 300,
+      "p50": 1.5,
+      "p90": 1.65,
+      "max": 2.77,
+      "over": 0
+    },
+    {
+      "scenario": "chat",
+      "title": "A chat 1200 items long",
+      "hash": "4fce51cc84ff",
+      "measure": "scrolling forward",
+      "kind": "scroll",
+      "frames": 300,
+      "p50": 1.23,
+      "p90": 1.35,
+      "max": 4.73,
+      "over": 0
+    },
+    {
+      "scenario": "diff",
+      "title": "A diff of 5000 added lines",
+      "hash": "56ba2d06d28c",
+      "measure": "at its top",
+      "kind": "frame",
+      "frames": 60,
+      "p50": 1.63,
+      "p90": 1.68,
+      "max": 2.86
+    },
+    {
+      "scenario": "diff",
+      "title": "A diff of 5000 added lines",
+      "hash": "56ba2d06d28c",
+      "measure": "scrolling down",
+      "kind": "scroll",
+      "frames": 300,
+      "p50": 1.17,
+      "p90": 1.27,
+      "max": 4.78,
+      "over": 0
+    },
+    {
+      "scenario": "settings",
+      "title": "Settings, on the keyboard shortcuts",
+      "hash": "1603463e42a9",
+      "measure": "at the top",
+      "kind": "frame",
+      "frames": 60,
+      "p50": 2.25,
+      "p90": 2.29,
+      "max": 2.87
+    },
+    {
+      "scenario": "settings",
+      "title": "Settings, on the keyboard shortcuts",
+      "hash": "1603463e42a9",
+      "measure": "scrolling down",
+      "kind": "scroll",
+      "frames": 300,
+      "p50": 2.22,
+      "p90": 2.33,
+      "max": 4.35,
+      "over": 0
+    },
+    {
+      "scenario": "sidebar",
+      "title": "66 sessions and 1200 changed files",
+      "hash": "b59e3e515a28",
+      "measure": "the new session form",
+      "kind": "frame",
+      "frames": 60,
+      "p50": 2.38,
+      "p90": 2.44,
+      "max": 2.81
+    },
+    {
+      "scenario": "sidebar",
+      "title": "66 sessions and 1200 changed files",
+      "hash": "b59e3e515a28",
+      "measure": "scrolling the sidebar",
+      "kind": "scroll",
+      "frames": 300,
+      "p50": 2.61,
+      "p90": 2.76,
+      "max": 5.55,
+      "over": 0
+    },
+    {
+      "scenario": "sidebar",
+      "title": "66 sessions and 1200 changed files",
+      "hash": "b59e3e515a28",
+      "measure": "left alone",
+      "kind": "cpu",
+      "ms": 10000,
+      "process": 10.19,
+      "main": 9.89,
+      "rssMb": 272
+    },
+    {
+      "scenario": "simulator",
+      "title": "The Simulator with two emulators streaming at 60 frames a second",
+      "hash": "a779252c8513",
+      "measure": "one frame of the window",
+      "kind": "frame",
+      "frames": 60,
+      "p50": 1.2,
+      "p90": 1.25,
+      "max": 1.95
+    },
+    {
+      "scenario": "simulator",
+      "title": "The Simulator with two emulators streaming at 60 frames a second",
+      "hash": "a779252c8513",
+      "measure": "while both play",
+      "kind": "cpu",
+      "ms": 10000,
+      "process": 28.38,
+      "main": 14.19,
+      "rssMb": 305
+    },
+    {
+      "scenario": "terminal",
+      "title": "A session's terminal",
+      "hash": "5a9fec71620f",
+      "measure": "as it stands",
+      "kind": "frame",
+      "frames": 60,
+      "p50": 0.97,
+      "p90": 0.99,
+      "max": 1.29
+    }
+  ]
+}
