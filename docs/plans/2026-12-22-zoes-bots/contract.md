@@ -13,7 +13,7 @@ Three corrections to PRD Draft 4 are assumed (sent to the Product designer, no a
 | Go package | `internal/bottask`: store, state machine, service. It imports `orch`; `orch` never imports it |
 | Host side | `internal/orchhost/bottask.go` implements `bottask.Host` (sessions, projects, pull requests) |
 | Wire handlers | `internal/wsserver/bottaskv2.go`, `internal/proto/bottaskv2.go` |
-| Tables | `bot_tasks`, `bot_task_*` in `orchestrator.db`, migrations `021_bot_tasks.sql`, `022_bot_task_reason_branch.sql` |
+| Tables | `bot_tasks`, `bot_task_*` in `orchestrator.db`, migrations `022_bot_tasks.sql`, `023_bot_task_reason_branch.sql` |
 | Rust model | `agents/src/bots/work.rs` (`WorkTask`, `WorkRow`, …). It replaces v1's `tasks.rs`, which nothing shows any more |
 | Rust views | `pocket/src/bots/tasks/*`, replaced in place |
 
@@ -103,9 +103,9 @@ Rules that go with it:
 
 ## 3. Storage
 
-`internal/orch/migrations/022_bot_task_reason_branch.sql` adds `bot_tasks.reason_branch TEXT NOT NULL DEFAULT ''`.
+`internal/orch/migrations/023_bot_task_reason_branch.sql` adds `bot_tasks.reason_branch TEXT NOT NULL DEFAULT ''`.
 
-`internal/orch/migrations/021_bot_tasks.sql`:
+`internal/orch/migrations/022_bot_tasks.sql`:
 
 ```sql
 CREATE TABLE bot_tasks (
