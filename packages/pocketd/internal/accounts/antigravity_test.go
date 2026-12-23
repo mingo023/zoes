@@ -479,6 +479,20 @@ func TestASignedOutAgysErrorReportMarksTheRowSignedOut(t *testing.T) {
 	}
 }
 
+func TestALoginGoogleRevokedMarksTheRowSignedOut(t *testing.T) {
+	// As agy 1.6.1 answered /usage with a refresh token Google refused.
+	out := `{"status":"ERROR","error":"Eligibility check failed: Post \"https://daily-cloudcode-pa.googleapis.com/v1internal:loadCodeAssist\": oauth2: \"invalid_grant\" \"Bad Request\"","num_turns":0}`
+	f := &fakeAgy{version: "1.6.1", usage: agyRun{out: report(t)}}
+	s, _ := agyStore(t, f)
+	refresh(s)
+	floorPassed(s)
+	f.set(agyRun{out: []byte(out), code: 1}, nil)
+	refresh(s)
+	if a := agyRow(t, s); a.SignedIn {
+		t.Fatalf("%+v", a)
+	}
+}
+
 func TestAnErrorReportBeforeAnyTurnIsAFailureTriedAgainAfterTheFloor(t *testing.T) {
 	f := &fakeAgy{version: "1.5.16", usage: agyRun{out: report(t)}}
 	s, _ := agyStore(t, f)

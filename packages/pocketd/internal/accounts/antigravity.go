@@ -459,8 +459,10 @@ func readReport(out []byte, now time.Time) (agyOutcome, Usage) {
 	if json.Unmarshal(out, &r) != nil || r.NumTurns == nil || *r.NumTurns != 0 {
 		return agyUnknown, Usage{}
 	}
+	why := strings.ToLower(r.Error)
 	switch {
-	case r.Status == "ERROR" && strings.Contains(strings.ToLower(r.Error), "authenticat"):
+	// invalid_grant is Google refusing the login agy holds.
+	case r.Status == "ERROR" && (strings.Contains(why, "authenticat") || strings.Contains(why, "invalid_grant")):
 		return agySignedOut, Usage{}
 	case r.Status == "ERROR":
 		return agyFailed, Usage{}

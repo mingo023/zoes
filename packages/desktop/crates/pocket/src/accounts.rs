@@ -176,6 +176,11 @@ pub(crate) fn host_of(project: Option<&str>) -> Host {
     project.and_then(|p| hosts::split(p).0).map(str::to_string)
 }
 
+/// pocketd runs a bot on Antigravity on agy's own login only.
+pub(crate) fn pinned(provider: &str, bot: bool) -> bool {
+    bot && provider == "antigravity"
+}
+
 /// A terminal's screen as lines, with the rows a long line wraps onto joined to it.
 pub(crate) fn screen_lines(cells: &[term::Cell], cols: u16) -> Vec<String> {
     let mut lines = Vec::new();
@@ -651,7 +656,7 @@ impl Desktop {
 mod tests {
     use super::{
         Accounts, BUILT_IN, FLASH_FOR, Flash, Key, Tone, alias, back_at, checked, choices, default_of, device_code, flash_target, in_use, meter, name, on_page,
-        peak, project_picks, screen_lines, session_label, shared, sign_in_link, signed_out, subline, tags, tone, until,
+        peak, pinned, project_picks, screen_lines, session_label, shared, sign_in_link, signed_out, subline, tags, tone, until,
     };
     use chrono::Utc;
     use daemon::Account;
@@ -836,6 +841,12 @@ mod tests {
         assert_eq!(until(NOW + 130 * 60_000 - 1, NOW), "2h 10m");
         assert_eq!(until(NOW + (3 * 24 + 4) * 3_600_000, NOW), "3d 4h");
         assert_eq!(until(NOW - 1, NOW), "0m");
+    }
+
+    #[test]
+    fn only_a_bot_on_antigravity_is_kept_on_its_account() {
+        assert!(pinned("antigravity", true));
+        assert!(!pinned("antigravity", false) && !pinned("claude", true));
     }
 
     #[test]
