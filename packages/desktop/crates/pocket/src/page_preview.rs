@@ -387,10 +387,10 @@ impl Desktop {
 
     /// The pane holding the chat that showed the page, which a split opens beside.
     fn preview_chat_pane(&self, cx: &App) -> Option<PaneId> {
-        let terminal = &self.agents.get(&self.browsers.preview.shown.as_ref()?.agent)?.terminal_id;
+        let terminal = self.agents.get(&self.browsers.preview.shown.as_ref()?.agent)?.term();
         let w = self.workspaces.read(cx).get(&self.place(cx)?)?;
         // A delegated session's chat shows in the tab of the chat that delegated it, so match what each pane shows.
-        w.shown().into_iter().find(|(_, tab)| matches!(tab, Tab::Term(id) if self.delegated_term(id) == *terminal)).map(|(pane, _)| pane)
+        w.shown().into_iter().find(|(_, tab)| matches!(tab, Tab::Term(id) if self.delegated_term(id) == terminal)).map(|(pane, _)| pane)
     }
 }
 

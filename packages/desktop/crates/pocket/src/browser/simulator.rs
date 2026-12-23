@@ -204,7 +204,7 @@ impl Desktop {
         }
         let choices = self.chat_choices(cx);
         let target = self.chat_target(&choices, cx).or_else(|| default_target(None, self.session(), &choices));
-        let chat = target.and_then(|t| self.agents.get(&t).map(|a| (t.clone(), a.terminal_id.clone(), a.provider.clone())));
+        let chat = target.and_then(|t| self.agents.get(&t).map(|a| (t.clone(), a.term().to_string(), a.provider.clone())));
         if chat.is_none() {
             self.fail("No agent here to send it to. Start a session first.", cx);
             cx.notify();

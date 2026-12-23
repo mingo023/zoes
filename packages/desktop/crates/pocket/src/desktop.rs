@@ -377,7 +377,7 @@ impl Desktop {
             return;
         }
         let id = &self.delegated_show(id);
-        let Some(term) = self.agents.get(id).map(|a| a.terminal_id.clone()) else { return };
+        let Some(term) = self.agents.get(id).map(|a| a.term().to_string()) else { return };
         if self.show_bot_home(&term, window, cx) {
             return;
         }

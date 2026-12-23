@@ -80,7 +80,7 @@ impl Desktop {
 
     /// The pane holding `agent`'s chat.
     fn chat_pane(&self, agent: &str, cx: &App) -> Option<workspace::tree::PaneId> {
-        let terminal = self.agents.get(agent)?.terminal_id.clone();
+        let terminal = self.agents.get(agent)?.term().to_string();
         let w = self.workspaces.read(cx).get(&self.place(cx)?)?;
         w.tree.find(|t| *t == Tab::Term(terminal.clone())).map(|(pane, _)| pane)
     }

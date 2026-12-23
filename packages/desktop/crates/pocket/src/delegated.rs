@@ -126,8 +126,8 @@ impl DelegatedState {
 
     /// The terminal the tab holding `terminal` shows: that of the delegated session in its place, else its own.
     pub(crate) fn shown_term(&self, list: &[Summary], terminal: &str) -> String {
-        let shown = list.iter().find(|a| a.terminal_id == terminal).and_then(|a| self.viewing.get(&a.id)).filter(|id| owner(list, id).is_some());
-        shown.and_then(|id| list.iter().find(|a| a.id == *id)).map_or_else(|| terminal.to_string(), |a| a.terminal_id.clone())
+        let shown = list.iter().find(|a| a.term() == terminal).and_then(|a| self.viewing.get(&a.id)).filter(|id| owner(list, id).is_some());
+        shown.and_then(|id| list.iter().find(|a| a.id == *id)).map_or_else(|| terminal.to_string(), |a| a.term().to_string())
     }
 
     /// The chat of `agent` shows again in its tab.
@@ -442,6 +442,22 @@ mod tests {
         assert_eq!(state.shown_term(&list, "t-o"), "t-o");
         assert_eq!(state.show(&list, "p"), "p");
         assert_eq!(state.shown_term(&list, "t-p"), "t-p", "the chat itself shows again");
+    }
+
+    #[test]
+    fn a_tab_shows_the_worker_opened_and_no_other_without_a_terminal_in_either_order() {
+        let worker = |id: &str| Summary { terminal_id: String::new(), ..chat(id, "p", "subagent") };
+        let mut agents = Agents { list: vec![chat("p", "", ""), worker("w1"), worker("w2")], ..Default::default() };
+        let mut state = DelegatedState::new();
+        for _ in 0..2 {
+            for id in ["w1", "w2"] {
+                state.show(&agents.list, id);
+                let term = state.shown_term(&agents.list, "t-p");
+                assert_eq!(agents.in_terminal(&term).map(|a| a.id.as_str()), Some(id));
+                assert_eq!(crate::status::view_set(&[term], &agents.list), [id]);
+            }
+            agents.list.reverse();
+        }
     }
 
     #[test]

@@ -161,7 +161,7 @@ impl Agents {
     }
 
     pub fn in_terminal(&self, terminal: &str) -> Option<&Summary> {
-        self.away_homes.iter().chain(&self.list).find(|a| a.terminal_id == terminal)
+        self.away_homes.iter().chain(&self.list).find(|a| a.term() == terminal)
     }
 
     /// The sessions `roots` delegated to, and theirs in turn, all the way down; forks are the user's own and stay out.
@@ -1030,6 +1030,13 @@ mod tests {
         let a = Agents { list: vec![agent("a", "t1"), agent("b", "t2")], ..Default::default() };
         assert_eq!(a.in_terminal("t2"), Some(&agent("b", "t2")));
         assert_eq!(a.in_terminal("shell"), None);
+    }
+
+    #[test]
+    fn a_session_without_a_terminal_is_found_by_its_own_id() {
+        let agent = |id: &str| Summary { id: id.into(), ..Default::default() };
+        let a = Agents { list: vec![agent("a"), agent("b")], ..Default::default() };
+        assert_eq!([a.in_terminal("b"), a.in_terminal("")], [Some(&agent("b")), None]);
     }
 
     #[test]

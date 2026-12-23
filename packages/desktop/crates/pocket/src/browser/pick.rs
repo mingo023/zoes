@@ -38,7 +38,7 @@ impl Desktop {
         }
         let choices = self.chat_choices(cx);
         let target = self.chat_target(&choices, cx).or_else(|| default_target(None, self.session(), &choices));
-        let Some((agent, terminal, provider)) = target.and_then(|t| self.agents.get(&t).map(|a| (t.clone(), a.terminal_id.clone(), a.provider.clone()))) else {
+        let Some((agent, terminal, provider)) = target.and_then(|t| self.agents.get(&t).map(|a| (t.clone(), a.term().to_string(), a.provider.clone()))) else {
             self.fail("No agent here to send the element to.", cx);
             return cx.notify();
         };

@@ -106,6 +106,11 @@ pub enum GoalStatus {
 }
 
 impl Summary {
+    /// What names its chat on screen: its terminal, or itself when it has none, since several can lack one.
+    pub fn term(&self) -> &str {
+        if self.terminal_id.is_empty() { &self.id } else { &self.terminal_id }
+    }
+
     /// The account to show it on: the one it switches to, else the one it runs on; empty is the built-in login.
     pub fn shown_account(&self) -> &str {
         match self.switching.as_str() {

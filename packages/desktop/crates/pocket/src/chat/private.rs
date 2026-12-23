@@ -53,7 +53,7 @@ impl Desktop {
         !self.agents.observe_only()
             && self.overlay.is_none()
             && self.caller_pane(agent, cx).is_some()
-            && self.agents.get(agent).is_some_and(|s| s.status != "closed" && self.chat_shown(&s.terminal_id))
+            && self.agents.get(agent).is_some_and(|s| s.status != "closed" && self.chat_shown(s.term()))
     }
 
     pub(crate) fn private_request(&mut self, req: Request, window: &mut Window, cx: &mut Context<Self>) {

@@ -202,7 +202,7 @@ pub fn banner(a: &Summary) -> Option<&'static str> {
 
 /// The agents in `panes`, sorted so an unchanged view compares equal.
 pub fn view_set(panes: &[String], agents: &[Summary]) -> Vec<String> {
-    let mut ids: Vec<String> = agents.iter().filter(|a| panes.contains(&a.terminal_id)).map(|a| a.id.clone()).collect();
+    let mut ids: Vec<String> = agents.iter().filter(|a| panes.iter().any(|p| p == a.term())).map(|a| a.id.clone()).collect();
     ids.sort();
     ids
 }

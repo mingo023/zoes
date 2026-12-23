@@ -600,7 +600,7 @@ impl Desktop {
     }
 
     fn mention(&mut self, id: &str, path: &Path, folder: bool, window: &mut Window, cx: &mut Context<Self>) {
-        let Some((terminal, provider, cwd)) = self.agents.get(id).map(|a| (a.terminal_id.clone(), a.provider.clone(), a.cwd.clone())) else { return };
+        let Some((terminal, provider, cwd)) = self.agents.get(id).map(|a| (a.term().to_string(), a.provider.clone(), a.cwd.clone())) else { return };
         let text = menu::mention_text(path, folder, Path::new(&cwd));
         if self.route(&terminal, cx) == Route::Chat {
             self.chat_add_text(id, &text, window, cx);

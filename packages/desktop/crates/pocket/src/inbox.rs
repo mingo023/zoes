@@ -425,7 +425,7 @@ impl Desktop {
                     via,
                     bot,
                     at: a.updated_at,
-                    body: body(status, asks, &a.recap.said, self.chat_shown(&a.terminal_id), &a.error, retry),
+                    body: body(status, asks, &a.recap.said, self.chat_shown(a.term()), &a.error, retry),
                 })
             })
             .collect();

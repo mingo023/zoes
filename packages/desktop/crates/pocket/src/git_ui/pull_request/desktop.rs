@@ -291,7 +291,7 @@ impl Desktop {
             cx.notify();
             return None;
         };
-        let (terminal, provider) = self.agents.get(&target).map(|a| (a.terminal_id.clone(), a.provider.clone()))?;
+        let (terminal, provider) = self.agents.get(&target).map(|a| (a.term().to_string(), a.provider.clone()))?;
         match self.route(&terminal, cx) {
             Route::Chat => self.chat_command(&target, chat::Command::Send(prompt.to_string()), cx),
             Route::Paste => {

@@ -574,7 +574,7 @@ impl Desktop {
             return;
         }
         let (Some(quote), Some(target)) = (self.chat_quote(cx), self.chat_target(&self.chat_choices(cx), cx)) else { return };
-        let Some((terminal, provider)) = self.agents.get(&target).map(|a| (a.terminal_id.clone(), a.provider.clone())) else { return };
+        let Some((terminal, provider)) = self.agents.get(&target).map(|a| (a.term().to_string(), a.provider.clone())) else { return };
         let question = self.chat.read(cx).question(cx);
         match self.route(&terminal, cx) {
             Route::Chat if self.store.agents.send_now => self.chat_command(&target, chat::Command::Send(quote.prompt(&question)), cx),

@@ -57,7 +57,7 @@ impl Desktop {
         close_menu(self, cx);
         let Some(agent) = self.agents.get(id) else { return };
         let switch = switching(!self.chat_conversation(agent, cx).is_empty(), self.chat_busy(agent, cx), agent.tokens_used);
-        let terminal = agent.terminal_id.clone();
+        let terminal = agent.term().to_string();
         if switch == Switch::Ask {
             self.ask(Confirm::SwitchAgent { agent: id.to_string(), provider, model }, cx);
             return cx.notify();

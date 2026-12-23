@@ -63,7 +63,7 @@ pub(crate) const CONTEXT: &str = "Chat";
 
 /// Whether an agent's terminal shows its chat: one started from the New session page does, and one without its TUI has nothing else to show.
 pub(crate) fn can_chat(started_for_chat: bool, summary: Option<&Summary>) -> bool {
-    summary.is_some_and(|a| started_for_chat || a.chat_only)
+    summary.is_some_and(|a| started_for_chat || a.chat_only || a.terminal_id.is_empty())
 }
 
 /// How text reaches an agent.
@@ -525,7 +525,7 @@ impl Desktop {
 
     /// The chat `from` as it was, sliding and fading out under the one arriving: the transcript as last drawn, with its breadcrumb. None where it also shows in a pane, which draws it once.
     fn chat_left(&mut self, from: &str, (across, shown): (f32, f32), window: &mut Window, cx: &mut Context<Self>) -> Option<Div> {
-        let terminal = self.agents.get(from)?.terminal_id.clone();
+        let terminal = self.agents.get(from)?.term().to_string();
         let on_screen = self
             .session_tree(cx)
             .and_then(|t| self.workspaces.read(cx).get(&t))
