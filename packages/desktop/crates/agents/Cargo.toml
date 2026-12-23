@@ -21,6 +21,8 @@ rustls.workspace = true
 serde.workspace = true
 serde_json.workspace = true
 tungstenite.workspace = true
+tree-sitter.workspace = true
+tree-sitter-html.workspace = true
 webpki.workspace = true
 
 [dev-dependencies]

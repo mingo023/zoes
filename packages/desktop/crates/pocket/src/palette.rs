@@ -7,12 +7,13 @@ use crate::modals::may_open;
 use crate::status::{self, Card, Status};
 use crate::util::{LOCAL_ICON, WORKTREE_ICON, basename, folder};
 use agents::Agents;
+use agents::design::{Design, Folder};
 use agents::locals::Local;
 use gpui_kit::component::input::{Input, InputEvent, InputState};
 use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::*;
 use std::cmp::Reverse;
-use std::collections::HashSet;
+use std::collections::{HashMap, HashSet};
 use std::ops::Range;
 use store::Sounds;
 use theme::*;
@@ -32,6 +33,8 @@ pub enum Pick {
         project: String,
         tree: Option<String>,
     },
+    /// A design in the library, by id.
+    Design(String),
     UpNext,
     Browser,
     Go(Screen),
@@ -275,6 +278,28 @@ fn local_entries(words: &[String], locals: Vec<(String, Local)>) -> Vec<Entry> {
         })
         .take(5)
         .collect()
+}
+
+/// Only a query lists designs, most lately changed first. `projects` names each project by its registry id.
+fn design_entries(words: &[String], designs: &[Design], folders: &[Folder], projects: &HashMap<String, String>) -> Vec<Entry> {
+    if words.is_empty() {
+        return Vec::new();
+    }
+    let place = |d: &Design| {
+        let project = d.project_id.as_ref().and_then(|id| projects.get(id)).map(String::as_str);
+        let folder = d.folder_id.as_ref().and_then(|id| folders.iter().find(|f| &f.id == id)).map(|f| f.name.as_str());
+        [project, folder].into_iter().flatten().collect::<Vec<_>>().join(" · ")
+    };
+    let mut found: Vec<(&Design, String)> = designs.iter().map(|d| (d, place(d))).filter(|(d, place)| matches(words, &[&d.title, place])).collect();
+    found.sort_by_key(|(d, _)| Reverse(d.updated_at));
+    let entry = |(d, detail): (&Design, String)| Entry {
+        pick: Pick::Design(d.id.clone()),
+        lead: Lead::Icon("pen-tool"),
+        title: d.title.clone(),
+        english: String::new(),
+        detail,
+    };
+    found.into_iter().take(5).map(entry).collect()
 }
 
 /// `changed` and `files` are relative to `root`.
@@ -652,6 +677,9 @@ impl Desktop {
                     .flat_map(|(p, name, trees)| trees.into_iter().map(move |w| (p.clone(), name.clone(), w)))
                     .collect();
                 let locals = scope.iter().flat_map(|p| self.agents.locals_in(p).map(|l| (self.labelled_project(p), l.clone()))).collect();
+                let named =
+                    self.store.ids.iter().filter(|(path, _)| hosts::split(path).0.is_none()).map(|(path, id)| (id.clone(), self.repo_name(path))).collect();
+                let designs = design_entries(words, self.agents.design.designs(), self.agents.design.folders(), &named);
                 let root = self.explore_root(cx).unwrap_or_default();
                 let changed: Vec<String> = self.repos.get(&root).map(|r| r.files.iter().map(|f| f.path.clone()).collect()).unwrap_or_default();
                 vec![
@@ -659,6 +687,7 @@ impl Desktop {
                     ("Sessions", session_entries(words, cards)),
                     ("Locals", local_entries(words, locals)),
                     ("Worktrees", tree_entries(words, trees, &self.agents)),
+                    ("Designs", designs),
                     ("Files", file_entries(words, &root, &changed, &palette.files)),
                     ("Actions", actions),
                 ]
@@ -697,6 +726,7 @@ impl Desktop {
                     self.select_tree(project, tree, cx);
                 }
             }
+            Pick::Design(id) => self.open_design_tab(&id, window, cx),
             Pick::UpNext => self.go_to_up_next(&crate::actions::GoToUpNext, window, cx),
             Pick::Browser => self.open_browser(None, window, cx),
             Pick::Go(screen) => self.go_to_screen(screen, window, cx),
@@ -717,8 +747,8 @@ impl Desktop {
 #[cfg(test)]
 mod tests {
     use super::{
-        Entry, Lead, Local, Nav, Pick, Query, action_entries, file_entries, local_entries, matches, nav, query, row_child, runs, session_entries, tree_entries,
-        up_next_entries,
+        Entry, Lead, Local, Nav, Pick, Query, action_entries, design_entries, file_entries, local_entries, matches, nav, query, row_child, runs,
+        session_entries, tree_entries, up_next_entries,
     };
     use crate::desktop::chrome::Screen;
     use crate::desktop::sounds::Cue;
@@ -869,6 +899,29 @@ mod tests {
         let local = Local { id: "local-1".into(), project: "/w/app".into(), name: "Review".into() };
         let got: Vec<_> = local_entries(&strings(&["rev"]), vec![("app".into(), local)]).into_iter().map(|e| (e.pick, e.title)).collect();
         assert_eq!(got, vec![(Pick::Tree { project: "/w/app".into(), tree: Some("local-1".into()) }, "Review".to_string())]);
+    }
+
+    #[test]
+    fn a_design_is_found_by_its_title_and_reads_its_project_and_folder() {
+        let design = |id: &str, title: &str, project: &str, folder: Option<&str>, at: i64| -> agents::design::Design {
+            serde_json::from_value(serde_json::json!({"id": id, "title": title, "projectId": project, "folderId": folder, "contentRev": 1, "updatedAt": at}))
+                .unwrap()
+        };
+        let designs = [
+            design("d1", "Kyoto travel guide", "p1", Some("f1"), 1),
+            design("d2", "Kyoto pricing", "p1", None, 2),
+            design("d3", "Form festival", "gone", None, 3),
+        ];
+        let folders = [serde_json::from_value(serde_json::json!({"id": "f1", "name": "Product"})).unwrap()];
+        let find = |q: &[&str]| -> Vec<_> {
+            let found = design_entries(&strings(q), &designs, &folders, &[("p1".to_string(), "zoes".to_string())].into());
+            found.into_iter().map(|e| (e.pick, e.title, e.detail)).collect()
+        };
+        let row = |id: &str, title: &str, detail: &str| (Pick::Design(id.into()), title.to_string(), detail.to_string());
+        assert_eq!(find(&["kyoto"]), [row("d2", "Kyoto pricing", "zoes"), row("d1", "Kyoto travel guide", "zoes · Product")], "newest first");
+        assert_eq!(find(&["guide", "product"]), [row("d1", "Kyoto travel guide", "zoes · Product")]);
+        assert_eq!(find(&["festival"]), [row("d3", "Form festival", "")]);
+        assert_eq!(find(&[]), [], "like worktrees, only a query lists them");
     }
 
     #[test]

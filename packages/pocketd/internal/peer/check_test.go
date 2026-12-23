@@ -296,3 +296,43 @@ func TestMachinePoliciesAreOnlyReadableAndWritableByTheOwner(t *testing.T) {
 		}
 	}
 }
+
+func TestOnlyTheOwnerMaySendDesignVerbs(t *testing.T) {
+	phone := FromDevice(devices.Device{ID: "d1", Scopes: devices.PhoneScopes})
+	legacy := FromDevice(devices.Device{ID: devices.LegacyID, Scopes: devices.LegacyScopes})
+	pty := Principal{Kind: PTY, Pid: 2, Terminal: "t1", Scopes: PTYScopes}
+	mcp := Delegated("t1")
+	if len(proto.DesignVerbs()) != 8 {
+		t.Fatalf("design verbs %v", proto.DesignVerbs())
+	}
+	for _, verb := range proto.DesignVerbs() {
+		if got := code(OwnerOf(1).Check("ws:"+verb, "", "")); got != "" {
+			t.Errorf("owner %s: %q", verb, got)
+		}
+		for i, p := range []Principal{phone, legacy, pty, mcp} {
+			if got := code(p.Check("ws:"+verb, "", "")); got != "scope_denied" {
+				t.Errorf("%s by principal %d: %q, want scope_denied", verb, i, got)
+			}
+		}
+	}
+}
+
+func TestOnlyTheOwnerMaySendDesignAgentVerbs(t *testing.T) {
+	phone := FromDevice(devices.Device{ID: "d1", Scopes: devices.PhoneScopes})
+	legacy := FromDevice(devices.Device{ID: devices.LegacyID, Scopes: devices.LegacyScopes})
+	pty := Principal{Kind: PTY, Pid: 2, Terminal: "t1", Scopes: PTYScopes}
+	mcp := Delegated("t1")
+	if len(proto.DesignAgentVerbs()) != 2 {
+		t.Fatalf("design agent verbs %v", proto.DesignAgentVerbs())
+	}
+	for _, verb := range proto.DesignAgentVerbs() {
+		if got := code(OwnerOf(1).Check("ws:"+verb, "", "")); got != "" {
+			t.Errorf("owner %s: %q", verb, got)
+		}
+		for i, p := range []Principal{phone, legacy, pty, mcp} {
+			if got := code(p.Check("ws:"+verb, "", "")); got != "scope_denied" {
+				t.Errorf("%s by principal %d: %q, want scope_denied", verb, i, got)
+			}
+		}
+	}
+}

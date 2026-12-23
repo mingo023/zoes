@@ -45,6 +45,28 @@ pub(crate) struct ProjectFrame {
     /// Shown while hovered, only in the sidebar with the bottom bar.
     pub(crate) card: Option<Box<CardFrame>>,
     pub(crate) rows: Vec<TreeFrame>,
+    pub(crate) designs: Option<DesignsRow>,
+}
+
+#[derive(PartialEq)]
+pub(crate) struct DesignsRow {
+    pub(crate) count: usize,
+    pub(crate) selected: bool,
+}
+
+impl DesignsRow {
+    pub(super) fn shown(&self) -> bool {
+        self.count > 0
+    }
+
+    /// Its pen, coloured only while the library shows this project alone.
+    pub(super) fn pen(&self) -> Svg {
+        icon("pen-tool", 14., self.pen_colour())
+    }
+
+    fn pen_colour(&self) -> Token {
+        if self.selected { INDIGO } else { TEXT_3 }
+    }
 }
 
 #[derive(PartialEq)]
@@ -256,22 +278,45 @@ pub(crate) struct AsideFrame {
 pub(crate) enum SidebarEvent {
     Bell,
     Collapse,
-    SelectTree { project: String, tree: Option<String>, progress: bool },
+    SelectTree {
+        project: String,
+        tree: Option<String>,
+        progress: bool,
+    },
     NewPlace(String),
     ToggleProject(String),
     OpenChanges,
+    /// The library scoped to the project at this path.
+    OpenDesigns(String),
     Rename(String),
-    Renamed { tree: String, title: String },
-    GroupRenamed { group: u32, name: String },
-    DropTree { project: String, from: String, to: String },
-    DropInto { path: String, section: Section, beside: Option<(String, bool)> },
+    Renamed {
+        tree: String,
+        title: String,
+    },
+    GroupRenamed {
+        group: u32,
+        name: String,
+    },
+    DropTree {
+        project: String,
+        from: String,
+        to: String,
+    },
+    DropInto {
+        path: String,
+        section: Section,
+        beside: Option<(String, bool)>,
+    },
     TogglePins,
     ToggleGroup(u32),
     NewSession,
     ToggleLane(Lane),
     ToggleScratch,
     NewScratch,
-    DropScratch { from: String, to: String },
+    DropScratch {
+        from: String,
+        to: String,
+    },
     Menu(MenuEvent),
     DismissWhatsNew,
     OpenFolder,
@@ -474,6 +519,15 @@ impl Sidebar {
         Self::with_card(row, key, self.card_of(key, &f.label, &f.tip, f.card.as_ref(), rf.reduce_motion), cx).into_any_element()
     }
 
+    fn designs_row(path: &str, designs: &DesignsRow, cx: &mut Context<Self>) -> AnyElement {
+        let target = path.to_string();
+        let count = div().flex_none().pr(px(8.)).text_size(px(11.5)).text_color(TEXT_3).child(designs.count.to_string());
+        ui::worktree_row(id(format!("aside-designs:{path}")), "pen-tool", "Designs", designs.selected, Some(designs.pen().into_any_element()))
+            .child(count)
+            .on_click(cx.listener(move |_, _: &ClickEvent, _, cx| cx.emit(SidebarEvent::OpenDesigns(target.clone()))))
+            .into_any_element()
+    }
+
     /// `p`'s block, item `at` of its section's. The last block in a box drops its rows' bottom pad, so the box's own padding is all that sits under them.
     fn project_block(&self, p: &ProjectFrame, at: usize, ends_box: bool, rf: &AsideFrame, cx: &mut Context<Self>) -> (AnyElement, f32) {
         let (i, path) = (p.ix, p.path.as_str());
@@ -520,14 +574,19 @@ impl Sidebar {
         let trees = List::Trees(path.to_string());
         let inline = if p.preview { &[][..] } else { &p.rows[..] };
         let out: Vec<AnyElement> = inline.iter().enumerate().map(|(ix, r)| self.placed(self.tree_row(r, Some(ix), path, rf, cx), &trees, ix)).collect();
+        let designs = p.designs.as_ref().filter(|d| d.shown() && (p.open || !out.is_empty())).map(|d| Self::designs_row(path, d, cx));
+        let count = out.len() + usize::from(designs.is_some());
         let bottom = if ends_box { 0. } else { ROWS_PAD };
-        let height = if out.is_empty() { 0. } else { rows_height(out.len()) + bottom };
+        let height = if count == 0 { 0. } else { rows_height(count) + bottom };
         let rows = fold::springing(
             id(format!("aside-fold:{path}")),
             p.open,
             height,
             div()
-                .child(self.tracks(trees, div().id("rows")).flex().flex_col().gap(px(1.)).when(!out.is_empty(), |d| d.pt(px(1.)).pb(px(bottom))).children(out)),
+                .when(count > 0, |d| d.pb(px(bottom)))
+                // Outside the tracked list, whose children a drag counts as trees.
+                .children(designs.map(|row| div().pt(px(1.)).child(row)))
+                .child(self.tracks(trees, div().id("rows")).flex().flex_col().gap(px(1.)).when(!out.is_empty(), |d| d.pt(px(1.))).children(out)),
         );
         let block = div()
             .relative()
@@ -1027,11 +1086,8 @@ fn rows_height(rows: usize) -> f32 {
 
 impl ProjectFrame {
     pub(super) fn size(&self) -> Size {
-        if self.open && !self.rows.is_empty() {
-            Size { bare: ui::SIDEBAR_ROW_H + rows_height(self.rows.len()), pad: ROWS_PAD }
-        } else {
-            Size { bare: ui::SIDEBAR_ROW_H, pad: 0. }
-        }
+        let rows = self.rows.len() + usize::from(self.designs.as_ref().is_some_and(DesignsRow::shown));
+        if self.open && rows > 0 { Size { bare: ui::SIDEBAR_ROW_H + rows_height(rows), pad: ROWS_PAD } } else { Size { bare: ui::SIDEBAR_ROW_H, pad: 0. } }
     }
 }
 
@@ -1050,7 +1106,53 @@ fn beside(first: Option<AnyElement>, second: Option<AnyElement>) -> Option<AnyEl
 
 #[cfg(test)]
 mod tests {
-    use super::{Lead, lead};
+    use super::{DesignsRow, Lead, ProjectFrame, Section, lead, rows_height};
+    use theme::{INDIGO, TEXT_3};
+
+    fn project(open: bool, designs: Option<DesignsRow>) -> ProjectFrame {
+        ProjectFrame {
+            ix: 0,
+            path: String::new(),
+            name: String::new(),
+            mark: ui::Mark::Letters(String::new()),
+            git: true,
+            open,
+            preview: false,
+            setting_up: false,
+            selected: false,
+            rolled: None,
+            offline: false,
+            lit: false,
+            flashed: false,
+            section: Section::Other,
+            manual: false,
+            card: None,
+            rows: vec![],
+            designs,
+        }
+    }
+
+    #[test]
+    fn an_open_projects_block_is_as_tall_as_its_designs_row_makes_it() {
+        let bare = |open, designs| project(open, designs).size().bare;
+        let row = || Some(DesignsRow { count: 2, selected: false });
+        assert_eq!(bare(true, None), ui::SIDEBAR_ROW_H);
+        assert_eq!(bare(true, row()), ui::SIDEBAR_ROW_H + rows_height(1));
+        assert_eq!(bare(false, row()), ui::SIDEBAR_ROW_H);
+        assert_eq!(bare(true, Some(DesignsRow { count: 0, selected: false })), ui::SIDEBAR_ROW_H);
+    }
+
+    #[test]
+    fn a_project_without_designs_has_no_designs_row_even_while_the_library_shows_it() {
+        let shown = |count, selected| DesignsRow { count, selected }.shown();
+        assert_eq!([shown(0, false), shown(0, true), shown(2, false)], [false, false, true]);
+    }
+
+    #[test]
+    fn a_designs_rows_pen_is_coloured_only_while_the_library_shows_that_project() {
+        let pen = |selected| DesignsRow { count: 2, selected }.pen_colour();
+        assert!(pen(false) == TEXT_3 && pen(true) == INDIGO);
+    }
 
     #[test]
     fn a_status_takes_the_leading_slot_on_any_machine_else_an_other_machines_icon_else_the_pr_or_branch() {

@@ -104,6 +104,9 @@ pub(crate) enum ViewEvent {
     ReachedTop,
     /// Previews an HTML page the agent left: `html_render`'s, or a file it wrote.
     PreviewPage(chat::Preview),
+    /// Keeps the page the call with this id rendered in Designs.
+    SaveDesign(String),
+    OpenDesign(String),
 }
 
 impl EventEmitter<ViewEvent> for View {}
@@ -1090,7 +1093,7 @@ impl View {
         let this = cx.weak_entity();
         let diagrams = view.diagrams.clone();
         let files = view.files();
-        let pictures = Opener::new(cx, view.images.drawn.clone(), view.embeds.clone(), files.clone());
+        let pictures = Opener::new(cx, view.images.drawn.clone(), view.embeds.clone(), files.clone(), view.agent.clone());
         let who = fold::who(&provider);
         let rail = in_fold(t, s.live_tail(), &row, fold_open);
         let last_on_rail =

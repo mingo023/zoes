@@ -139,6 +139,7 @@ pub struct Browsers {
     toasted: bool,
     /// The page preview, whose page a tab no workspace holds draws.
     pub(crate) preview: crate::page_preview::PagePreview,
+    pub(crate) design: Entity<crate::design::Design>,
 }
 
 impl Browsers {
@@ -190,6 +191,7 @@ impl Browsers {
             covered: false,
             toasted: false,
             preview: Default::default(),
+            design: cx.new(|cx| crate::design::Design::new(window, cx)),
         };
         (this, focus)
     }
@@ -278,6 +280,7 @@ impl Desktop {
             }
         }
         let cover = self.covers_pages(cx);
+        self.park_design_pages(cover || self.covers_pages_but_more(cx), self.overlay == Some(Overlay::Preview), cx);
         // A toast parks only the pages under it, but they too show their picture meanwhile.
         let toasted = !web::OFFSCREEN && !self.toasts.read(cx).covering().is_empty();
         let began = (cover && !self.browsers.covered) || (toasted && !self.browsers.toasted);

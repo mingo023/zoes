@@ -1,3 +1,4 @@
+use crate::design;
 use crate::workflow::Workflow;
 use crate::{
     Ask, Block, Child, Choice, Delivered, Diff, DiffLine, End, LineKind, Message, Outcome, Question, SubAgent, Todo, TodoStatus, ToolCall, ToolKind,
@@ -14,7 +15,7 @@ use std::collections::HashMap;
 /// - `delivery` → `Block::Delivered`, its sessions side by side.
 /// - `host_link` → `Block::HostLink`, a card asking the user to add a host.
 /// - `notice` → `Block::Notice`: its `text`, else the `error` the agent went on after.
-/// - `tool` → `Block::Tool`, refreshed in place by `toolUseId`.
+/// - `tool` → `Block::Tool`, refreshed in place by `toolUseId`. A `design_save` of a design the turn saved before refreshes that save's.
 /// - `task` detail → `ToolKind::Agent`. `other` named WebFetch/WebSearch → Fetch/Search, Workflow → `ToolKind::Workflow`.
 /// - AskUserQuestion → `ToolKind::Question`.
 /// - Items carrying `parent_tool_use_id` fold into that tool's `SubAgent::transcript`, or a workflow's agents into its
@@ -155,17 +156,30 @@ fn step(t: &mut Transcript, tools: &mut HashMap<String, (usize, usize)>, item: &
     match item.kind.as_str() {
         "user" if item.is_prompt() => t.turns.push(Turn { id: item.id.clone(), prompt: Some(message(item)), handoff: item.handoff.clone(), ..Turn::default() }),
         "user" => {}
-        "result" => open(t, item).end = Some(end(item)),
+        "result" => {
+            let turn = open(t, item);
+            design::settle(&mut turn.blocks);
+            turn.end = Some(end(item));
+        }
         "tool" => {
             let Some(call) = &item.call else { return };
             let id = tool_id(item, call);
-            let block = Block::Tool(tool(id, item, call));
-            if let Some(&(turn, ix)) = tools.get(id) {
-                t.turns[turn].blocks[ix] = block;
-                return;
+            let call = design::titled(tool(id, item, call), t);
+            if let Some((turn, ix)) = tools.get(id).copied().or_else(|| design_card(t, &call)) {
+                let Block::Tool(held) = &mut t.turns[turn].blocks[ix] else { return };
+                if held.id == call.id {
+                    *held = call;
+                    return;
+                }
+                let failed = call.status == ToolStatus::Failed;
+                design::update_card(held, call.clone());
+                if !failed {
+                    tools.insert(id.into(), (turn, ix));
+                    return;
+                }
             }
             let turn = open(t, item);
-            turn.blocks.push(block);
+            turn.blocks.push(Block::Tool(call));
             let ix = turn.blocks.len() - 1;
             tools.insert(id.into(), (t.turns.len() - 1, ix));
         }
@@ -175,6 +189,12 @@ fn step(t: &mut Transcript, tools: &mut HashMap<String, (usize, usize)>, item: &
             }
         }
     }
+}
+
+/// The card in the turn under way that `call` saves the design of again.
+fn design_card(t: &Transcript, call: &ToolCall) -> Option<(usize, usize)> {
+    let turn = t.turns.last().filter(|turn| turn.end.is_none())?;
+    Some((t.turns.len() - 1, design::card_of(&turn.blocks, call)?))
 }
 
 fn tool_id<'a>(item: &'a Item, call: &'a Call) -> &'a str {

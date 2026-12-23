@@ -7,6 +7,7 @@ use theme::*;
 
 mod bot_face;
 mod change_size;
+mod dot_grid;
 pub mod ease;
 pub mod mascot;
 mod morph;
@@ -20,6 +21,7 @@ mod step_mark;
 mod switch;
 pub use bot_face::{Eyes, Face, FaceTone, Light, bot_face};
 pub use change_size::change_size;
+pub use dot_grid::{DOT, DOT_STEP, DotGrid};
 pub use mascot::{Acc, Body, Look, Mood, hopping, mascot};
 pub use morph::{MORPH, morph};
 pub use own_view::{OwnView, own_view};
@@ -54,6 +56,10 @@ impl Global for ControlPress {}
 /// Keeps a press on `e` from moving or zooming the window when `e` sits in a drag area.
 pub fn control<E: InteractiveElement>(e: E) -> E {
     e.on_mouse_down(MouseButton::Left, |_, _, cx| cx.set_global(ControlPress(true)))
+}
+
+pub fn text_control(id: impl Into<ElementId>, height: f32, pad: f32) -> Stateful<Div> {
+    control(div().id(id)).h(px(height)).px(px(pad)).flex().flex_none().items_center().cursor_pointer().whitespace_nowrap()
 }
 
 /// Makes `e` the trigger of a popover that shuts on `on_mouse_down_out`, opening it on press so a second press shuts it.

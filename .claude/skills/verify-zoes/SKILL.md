@@ -91,9 +91,11 @@ Prove things through the **input lines**. They dispatch real GPUI input events, 
 
 | Line | Does |
 |---|---|
-| `key <combo>` | a GPUI keystroke: `cmd-n`, `enter`, `cmd-shift-j`, `escape` |
+| `key <combo>` | a GPUI keystroke: `cmd-n`, `enter`, `cmd-shift-j`, `escape`. As on macOS, `enter` and `tab` type no text of their own where nothing takes them |
+| `key-down <combo>` / `key-up <combo>` | the two halves of `key`, for a key held while other lines run: `key-down space`, `pan …`, `key-up space` |
 | `type <text>` | the rest of the line, typed one character at a time |
 | `click <at>` | a left click |
+| `cmd-click <at>` / `shift-click <at>` | a left click with that key held |
 | `right-click <at>` | a right click, with a frame drawn while the button is down |
 | `jiggle-click <at>` | a click whose pointer moves 2pt while the button is down |
 | `hand-click <at>` | a click with a frame drawn while the button is down, as a real click gets; use it for anything a press changes before the release (popovers) |
@@ -104,6 +106,8 @@ Prove things through the **input lines**. They dispatch real GPUI input events, 
 | `slow-pan <at> <dx> <dy>` | a left-button drag over a second of the app's own frames, held half a second, then let go; follow it with `wait 2000`. For recordings of what a drag animates; `desktop.log` gets `[slow-pan] released <unix ns>` at the release, to line an outside recorder's frames up with it |
 | `scroll <at> <dx> <dy>` | a trackpad scroll of that many pixels; negative dy moves the content up |
 | `wait <ms>` | lets the window settle that long; every line already settles 300ms |
+| `shot-now <name>` | a shot that waits for nothing still loading; `shot` waits up to 5s for git, a design and its pictures. For loading states, straight after the line that starts one |
+| `link-down` / `link-up` | drops and refuses only the app's connection to the fake pocketd, then takes it again; the app redials every 2s, so follow `link-up` with `wait 2500`. `daemon-down` replaces the whole screen instead |
 | `bench` | times whole-window frames, each after a notify, and prints `[bench] p50/p90/max` to `desktop.log` (`CAPTURE_BENCH_FRAMES`, default 60); `FIXTURE_SESSIONS=n` and `FIXTURE_CHANGED=n` make the fixture big |
 
 **Targets by id.** `#row` is the center of the topmost element painted with id `row`; `#sidebar #row` is one inside an element with id `sidebar`, at any depth. `*` in an id matches any text, for ids that hold a run's scratch path (`#aside-tree:*/fix-ota-resume`). A shot's layout file lists every element with an id, in paint order: its own `id`, its `path` of ids from the outermost, and its shown bounds in window points. Find a target there (on Linux too, where no PNG is written) rather than measuring a screenshot. A missing id fails the line. Ids made from entity numbers (`view-4294967297`, `input-4294967570`) change between runs; name the stable ids around them.
@@ -121,7 +125,7 @@ Text inputs other than the palette **need a click to take focus** before `type` 
 
 The named, non-input steps in `capture.rs` (`session`, `chat`, `compose`, …) call internal methods directly. Use them only to reach a precondition the fixture can't provide, and never as the step that proves the feature.
 
-Fixture knobs: prompt a chat with `/fixture permission|question|exit|clear|restart|stream-code|<chat/NAME>` to make the fake agent ask, quit or replay a transcript. Env: `FIXTURE_CHAT=<name>` (starting transcript), `FIXTURE_REFUSE=1`, `FIXTURE_REFUSE_STOP=1`, `FIXTURE_STOP_MS`, `FIXTURE_ECHO_MS`, `FIXTURE_CHUNKS`, `FIXTURE_SEND_NOW=1`, `FIXTURE_IDLE=1`, `FIXTURE_OBSERVE=1` (observe-only scopes). The header of `fixture.ts` documents each one.
+Fixture knobs: prompt a chat with `/fixture permission|question|exit|clear|restart|stream-code|<chat/NAME>` to make the fake agent ask, quit or replay a transcript. Env: `FIXTURE_CHAT=<name>` (starting transcript), `FIXTURE_REFUSE=1`, `FIXTURE_REFUSE_STOP=1`, `FIXTURE_STOP_MS`, `FIXTURE_ECHO_MS`, `FIXTURE_CHUNKS`, `FIXTURE_SEND_NOW=1`, `FIXTURE_IDLE=1`, `FIXTURE_OBSERVE=1` (observe-only scopes). `FIXTURE_NO_PROJECTS=1` starts with no project, as on a first launch; never click "Add a project" there, it opens Finder's panel. For Zoes Design: `FIXTURE_DESIGN=1` and the `FIXTURE_DESIGN_*` knobs that delay, refuse or fail each request. The header of `fixture.ts` documents each one.
 
 ## Evidence
 
@@ -129,7 +133,7 @@ Fixture knobs: prompt a chat with `/fixture permission|question|exit|clear|resta
 
 | File | Proves |
 |---|---|
-| `impl-<name>.png` | What the user saw at that `shot` (macOS; Linux writes none) |
+| `impl-<name>.png` | What the user saw at that `shot` (macOS; Linux writes none). A page preview's page is laid in; pages in other browser tabs stay blank |
 | `impl-<name>.layout.json` | Every element with an id at that `shot`: id path, `x`, `y`, `w`, `h` in window points |
 | `pocketd-frames.jsonl` | Every websocket frame the app sent to pocketd: the side effect of a send, approve, create or stop |
 | `git-state.txt` | `git log -3` and `git status --short` for every fixture repo and worktree, after the app quit |

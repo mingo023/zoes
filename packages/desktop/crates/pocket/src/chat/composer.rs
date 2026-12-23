@@ -317,6 +317,12 @@ impl ComposerState {
         f(&mut self.drafts.parked_mut(agent).1)
     }
 
+    pub(crate) fn edit_drafts(&mut self, cx: &mut Context<Self>, mut f: impl FnMut(&mut Draft)) {
+        f(&mut self.draft);
+        self.drafts.all_parked().for_each(|(_, draft)| f(draft));
+        cx.notify();
+    }
+
     pub(crate) fn new(input: &Entity<TextareaState>, window: &mut Window, cx: &mut Context<Desktop>) -> (Entity<Self>, Vec<Subscription>) {
         let answer = cx.new(|cx| TextareaState::new(window, cx).placeholder(super::question::PLACEHOLDER).auto_grow(1, MAX_ROWS).submit_on_enter(true));
         let search = cx.new(|cx| InputState::new(window, cx).placeholder("Search models"));

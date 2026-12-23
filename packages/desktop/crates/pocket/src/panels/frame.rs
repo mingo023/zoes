@@ -167,6 +167,7 @@ impl Desktop {
             Some(Tab::Term(t)) => {
                 self.summary(t).map(|a| a.id.clone()).and_then(|a| self.delegated_panel(&a, window, cx)).map(|v| v.update(cx, |v, cx| v.trigger(cx)))
             }
+            Some(Tab::Design { host_id, design_id }) => self.design_strip(host_id, design_id, window, cx),
             _ => None,
         };
         let chat = pane.tabs.iter().any(|t| matches!(t, Tab::Term(t) if self.chat_shown(t)));
@@ -217,11 +218,11 @@ impl Desktop {
             .map(|(i, tab)| {
                 let doc = match tab {
                     Tab::Doc(d) => Some(d),
-                    Tab::Term(_) | Tab::Web(_) | Tab::Panel(_) => None,
+                    Tab::Term(_) | Tab::Web(_) | Tab::Design { .. } | Tab::Panel(_) => None,
                 };
                 let closable = match tab {
                     Tab::Term(id) => self.terminals.read(cx).may_close(id, observe) && kept.as_ref() != Some(id),
-                    Tab::Doc(_) | Tab::Web(_) | Tab::Panel(_) => true,
+                    Tab::Doc(_) | Tab::Web(_) | Tab::Design { .. } | Tab::Panel(_) => true,
                 };
                 TabFace { lead: self.tab_lead(tab, doc.is_some() && doc == preview.as_ref(), i == pane.active, cx), closable }
             })
@@ -243,6 +244,7 @@ impl Desktop {
                 Some(screen) => screen,
                 None => self.browser_view(p, id, window, cx).into_any_element(),
             },
+            Some(Tab::Design { host_id, design_id }) => self.design_pane(&host_id, &design_id, window, cx).into_any_element(),
             Some(Tab::Panel(panel)) => self.panel_body(panel, cx),
             Some(Tab::Doc(_)) => div().flex_1().into_any_element(),
             None => return Body::Empty,
@@ -361,6 +363,7 @@ impl Desktop {
             }
             PanelsEvent::Ask(prompt) => self.new_session(Some(prompt.clone()), false, window, cx),
             PanelsEvent::Shown => self.show_placed(window, cx),
+            PanelsEvent::Resized(was) => self.fit_designs(*was, cx),
             PanelsEvent::Changed => {
                 self.save_soon(cx);
                 cx.notify();
@@ -403,6 +406,7 @@ impl Desktop {
         match active {
             Some(Tab::Term(id)) => self.focus_chat_or_terminal(id, window, cx),
             Some(Tab::Web(id)) => self.focus_web_tab(id, window, cx),
+            Some(Tab::Design { host_id, design_id }) => self.focus_design(&host_id, &design_id, window, cx),
             Some(Tab::Doc(_) | Tab::Panel(_)) | None => window.focus(&self.root, cx),
         }
         self.save_soon(cx);

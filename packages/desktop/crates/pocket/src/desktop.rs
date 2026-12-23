@@ -213,6 +213,7 @@ impl Desktop {
         let pair_subs = cx.subscribe_in(&pair, window, Self::on_pair_event);
         let notch = Notch::new(window, cx);
         let (browsers, browsers_subs) = Browsers::new(window, cx);
+        let design_subs = [cx.subscribe_in(&browsers.design, window, Self::on_design_event), cx.observe(&browsers.design, |_, _, cx| cx.notify())];
         // Read before updates and the star record this launch.
         let (welcome, welcome_subs) = match crate::welcome::greets(&store).then(|| Self::greet(window, cx)) {
             Some((welcome, subs)) => (Some(welcome), Some(subs)),
@@ -262,6 +263,7 @@ impl Desktop {
         _subs.extend(welcome_subs);
         _subs.extend(consent_subs);
         _subs.push(palette_subs);
+        _subs.extend(design_subs);
         _subs.push(graph_subs);
         _subs.push(star_subs);
         _subs.push(agent_cli_subs);
@@ -464,6 +466,7 @@ impl Desktop {
             }
             Some(Tab::Doc(doc)) => self.show_doc(pane, doc, cx),
             Some(Tab::Web(id)) => self.focus_web_tab(id, window, cx),
+            Some(Tab::Design { host_id, design_id }) => self.focus_design(&host_id, &design_id, window, cx),
             Some(Tab::Panel(_)) => window.focus(&self.root, cx),
             None => {}
         }
@@ -489,7 +492,7 @@ impl Desktop {
     pub fn active_doc(&self, cx: &App) -> Option<Doc> {
         match self.pane_tab(self.focused_pane(cx), cx)? {
             Tab::Doc(doc) => Some(doc),
-            Tab::Term(_) | Tab::Web(_) | Tab::Panel(_) => None,
+            Tab::Term(_) | Tab::Web(_) | Tab::Design { .. } | Tab::Panel(_) => None,
         }
     }
 
@@ -775,7 +778,7 @@ impl Desktop {
             if replaced.await {
                 this.update(cx, |d, cx| {
                     if !d.relaunch(cx) {
-                        let unsaved = d.preview.read(cx).drafts.len();
+                        let unsaved = d.unsaved(cx);
                         d.ask(Confirm::Relaunch(unsaved), cx);
                         cx.notify();
                     }
@@ -790,7 +793,7 @@ impl Desktop {
 
     /// Unsaved edits live only in memory, so a relaunch waits for them as quitting does.
     fn relaunch(&mut self, cx: &mut Context<Self>) -> bool {
-        let clean = self.preview.read(cx).drafts.is_empty();
+        let clean = self.unsaved(cx) == 0;
         if clean {
             cx.restart();
         }
@@ -865,6 +868,8 @@ impl Render for Desktop {
         self.updates.uncover(!self.capturing && self.opening(gate, cx).ready(), window);
         self.sync_view(window, cx);
         self.sync_browser(window, cx);
+        self.prune_designs(cx);
+        self.pair_design(cx);
         self.sync_videos(window, cx);
         self.sync_chat_pages(cx);
         let welcome = self.welcome_view(now, reduce_motion, window, cx);
@@ -893,7 +898,7 @@ impl Render for Desktop {
                 panes = framed;
                 if framed {
                     page.into_any_element()
-                } else if caption::HAS_CAPTION || matches!(self.screen, Screen::Activity | Screen::Board | Screen::Automations) {
+                } else if caption::HAS_CAPTION || matches!(self.screen, Screen::Activity | Screen::Board | Screen::Automations | Screen::Design) {
                     crate::desktop::chrome::page_frame(page)
                 } else {
                     page.into_any_element()

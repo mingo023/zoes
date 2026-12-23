@@ -164,7 +164,7 @@ impl Rail {
             .pages
             .iter()
             .map(|&(name, icon, screen, needs_you)| {
-                tipped(button(SharedString::from(format!("nav-{}", name.to_lowercase())), icon, f.screen == screen, side), name)
+                tipped(button(pages::nav_id(screen), icon, f.screen == screen, side), name)
                     .when(needs_you, |d| d.relative().child(ui::dot(7., WAITING).absolute().top(px(4.)).right(px(4.))))
                     .on_click(cx.listener(move |_, _: &ClickEvent, _, cx| cx.emit(RailEvent::Page(screen))))
             })

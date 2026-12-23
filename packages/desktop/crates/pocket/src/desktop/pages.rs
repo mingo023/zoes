@@ -8,6 +8,8 @@ use gpui_kit::*;
 pub(crate) struct Page {
     pub screen: Screen,
     pub name: &'static str,
+    /// The id of its rail button, kept when the page is renamed.
+    pub nav: &'static str,
     /// The palette entry and the shortcut table's label.
     pub title: &'static str,
     /// The action a shortcut binds to go there.
@@ -18,11 +20,11 @@ pub(crate) struct Page {
 
 /// Declares each page's action, its entry in `PAGES` and the listener the action goes through, so a page is one line.
 macro_rules! page_list {
-    ($($action:ident => $screen:ident, $name:literal, $icon:literal, $offered:expr;)*) => {
+    ($($action:ident => $screen:ident, $key:literal, $name:literal, $title:literal, $icon:literal, $offered:expr;)*) => {
         actions!(desktop, [$($action),*]);
 
         /// In the order the sidebar, the rail and the palette list them.
-        const PAGES: [Page; [$(stringify!($action)),*].len()] = [$(Page { screen: Screen::$screen, name: $name, title: concat!("Go to ", $name), action: stringify!($action), icon: $icon, offered: $offered }),*];
+        const PAGES: [Page; [$(stringify!($action)),*].len()] = [$(Page { screen: Screen::$screen, name: $name, nav: concat!("nav-", $key), title: $title, action: stringify!($action), icon: $icon, offered: $offered }),*];
 
         /// The action that goes to `screen`, for the palette to show its shortcut.
         pub(crate) fn action_to(screen: Screen) -> Option<Box<dyn Action>> {
@@ -38,15 +40,21 @@ macro_rules! page_list {
 }
 
 page_list! {
-    OpenActivity => Activity, "Activity", "radar", |_| true;
-    OpenBoard => Board, "Board", "blocks", Agents::board_offered;
-    OpenAutomations => Automations, "Automations", "bolt", Agents::automations_offered;
-    OpenBots => Bots, "Bots", "bot", Agents::bots_v2_offered;
+    OpenActivity => Activity, "activity", "Activity", "Go to Activity", "radar", |_| true;
+    OpenBoard => Board, "board", "Board", "Go to Board", "blocks", Agents::board_offered;
+    OpenAutomations => Automations, "automations", "Automations", "Go to Automations", "bolt", Agents::automations_offered;
+    OpenBots => Bots, "bots", "Bots", "Go to Bots", "bot", Agents::bots_v2_offered;
+    OpenDesign => Design, "design", "Designs", "Go to Designs", "pen-tool", Agents::design_offered;
 }
 
 /// The page an action named `action` goes to.
 pub(crate) fn by_action(action: &str) -> Option<&'static Page> {
     PAGES.iter().find(|p| p.action == action)
+}
+
+/// The id of the rail button that goes to `screen`.
+pub(crate) fn nav_id(screen: Screen) -> &'static str {
+    PAGES.iter().find(|p| p.screen == screen).map_or("nav-page", |p| p.nav)
 }
 
 /// The pages pocketd runs what they need for.
@@ -62,6 +70,7 @@ impl Desktop {
             Screen::Board => self.open_board(window, cx),
             Screen::Automations => self.open_automations(window, cx),
             Screen::Bots => self.open_bots(window, cx),
+            Screen::Design => self.resume_design(window, cx),
             Screen::Settings => self.open_settings(&OpenSettings, window, cx),
             Screen::Sessions => {
                 self.screen = Screen::Sessions;
@@ -78,6 +87,7 @@ impl Desktop {
         match screen {
             Screen::Board => self.leave_board(window, cx),
             Screen::Activity => self.leave_activity(cx),
+            Screen::Design => self.toggle_design(window, cx),
             Screen::Sessions | Screen::Automations | Screen::Bots | Screen::Settings => self.go_to_screen(Screen::Sessions, window, cx),
         }
     }
@@ -89,6 +99,7 @@ impl Desktop {
             Screen::Automations => Some(self.automations_page(cx)),
             Screen::Board => Some(self.board_page(window, cx)),
             Screen::Bots => Some(self.bots_page(window, cx)),
+            Screen::Design => Some(self.design_page(window, cx)),
             Screen::Sessions | Screen::Settings => None,
         }
     }
@@ -101,6 +112,7 @@ impl Desktop {
             Screen::Automations => self.escape_automations(cx),
             Screen::Board => self.escape_board(window, cx),
             Screen::Bots => self.escape_bots(cx),
+            Screen::Design => self.escape_design(window, cx),
             Screen::Sessions => return false,
         }
         true
@@ -111,6 +123,7 @@ impl Desktop {
         match self.screen {
             Screen::Board => self.board_key(key, window, cx),
             Screen::Activity => self.activity_key(key, window, cx),
+            Screen::Design => self.design_key(key, window, cx),
             Screen::Sessions | Screen::Automations | Screen::Bots | Screen::Settings => false,
         }
     }
@@ -118,7 +131,7 @@ impl Desktop {
 
 #[cfg(test)]
 mod tests {
-    use super::{by_action, offered};
+    use super::{PAGES, by_action, nav_id, offered};
     use crate::desktop::chrome::Screen;
     use agents::{Agents, Event};
 
@@ -141,6 +154,14 @@ mod tests {
     #[test]
     fn a_pages_action_names_it_in_the_shortcut_table() {
         assert_eq!(by_action("OpenBoard").map(|p| p.title), Some("Go to Board"));
+        assert_eq!(by_action("OpenDesign").map(|p| p.title), Some("Go to Designs"));
         assert!(by_action("OpenSettings").is_none());
+    }
+
+    #[test]
+    fn a_page_can_be_renamed_and_keep_its_rail_buttons_id() {
+        let rail: Vec<_> = PAGES.iter().map(|p| (p.name, nav_id(p.screen))).collect();
+        let kept = [("Activity", "nav-activity"), ("Board", "nav-board"), ("Automations", "nav-automations"), ("Bots", "nav-bots"), ("Designs", "nav-design")];
+        assert_eq!(rail, kept);
     }
 }

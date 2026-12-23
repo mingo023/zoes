@@ -1,7 +1,7 @@
 use crate::desktop::Desktop;
 use crate::desktop::chrome::Screen;
 use crate::sidebar::aside::{
-    Body, GroupBody, GroupFrame, LaneFrame, PinnedFrame, PinnedItem, ProjectFrame, RowMark, SectionsFrame, SidebarEvent, Tail, TreeFrame,
+    Body, DesignsRow, GroupBody, GroupFrame, LaneFrame, PinnedFrame, PinnedItem, ProjectFrame, RowMark, SectionsFrame, SidebarEvent, Tail, TreeFrame,
 };
 use crate::sidebar::filter::FIELD_H;
 use crate::sidebar::fold::Fold;
@@ -484,7 +484,23 @@ impl Desktop {
             manual: self.store.sections.sort == Sort::Manual && !self.by_recency(),
             card: self.sidebar.read(cx).hover.shows(&project_row(p)).filter(|_| self.by_recency()).map(|_| Box::new(self.project_row_card(p, cx))),
             rows,
+            designs: self.designs_row_of(p, cx),
         }
+    }
+
+    /// The registry ids of the checkouts merged into the project `merged`, on this Mac.
+    pub(crate) fn local_project_ids(&self, merged: &str) -> Vec<String> {
+        self.aside.merges.checkouts(merged).iter().filter_map(|c| self.store.ids.get(c)).cloned().collect()
+    }
+
+    /// The Designs row of the project `p`, which counts the designs of every checkout merged into it.
+    fn designs_row_of(&self, p: &str, cx: &App) -> Option<DesignsRow> {
+        if !self.agents.design_offered() {
+            return None;
+        }
+        let design = self.browsers.design.read(cx);
+        let ids = self.local_project_ids(p);
+        Some(DesignsRow { count: design.count_in(&ids), selected: self.screen == Screen::Design && design.scoped_to(&ids) })
     }
 
     fn calm_cards(&self, p: &str, cx: &App) -> Vec<Card> {

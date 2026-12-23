@@ -1,0 +1,9 @@
+<!doctype html>
+<html lang="en"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Tide table</title>
+<style>body{margin:0;background:#0d1b2a;color:#e0e8f0;font:18px system-ui}main{max-width:880px;margin:0 auto;padding:80px 32px}h1{font-size:52px;margin:0 0 32px}
+.bars{display:flex;align-items:flex-end;gap:10px;height:320px}.bar{flex:1;background:#3fa7d6;border-radius:8px 8px 0 0;text-align:center;padding-top:8px;font-size:14px}</style>
+<main id="app"></main>
+<script>
+const tides = [3.1, 4.4, 5.2, 4.9, 3.6, 2.2, 1.4, 1.9, 3.0, 4.6];
+document.getElementById("app").innerHTML = "<h1>Tide table</h1><div class='bars'>" + tides.map((t) => "<div class='bar' style='height:" + t * 18 + "%'>" + t + " m</div>").join("") + "</div>";
+</script></html>

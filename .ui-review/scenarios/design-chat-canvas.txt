@@ -1,0 +1,59 @@
+# A design opened from the library beside its chat, the canvas tools (zoom, pinch, pan, hand, devices, preview, source), a pick, then a page card opened in the editor.
+fixture chat
+env FIXTURE_ONE_SIDEBAR=1 FIXTURE_REGISTRY=1 FIXTURE_DESIGN=1 FIXTURE_CHAT=images-and-pages
+dark
+chat
+wait 600
+click #nav-design
+wait 900
+click #design-card-0194b3a0-0000-7000-8000-000000000001
+wait 1800
+shot design-journey-opened
+click #design-zoom-in
+click #design-zoom-in
+wait 700
+shot design-journey-zoomed
+pinch #design-canvas 0.4
+wait 700
+shot design-journey-pinched
+scroll #design-canvas -80 -60
+wait 500
+shot design-journey-panned
+click #design-hand
+hand-pan #design-canvas 90 50
+wait 500
+shot design-journey-hand
+click #design-zoom
+wait 600
+shot design-journey-zoom-menu
+key escape
+click #design-canvas
+key cmd-0
+wait 700
+shot design-journey-fit
+click #design-phone
+wait 900
+shot design-journey-phone
+click #design-desktop
+click #design-preview
+wait 900
+shot design-journey-preview
+click #design-source
+wait 600
+shot design-journey-source
+# Back on the canvas, a picked headline joins the chat as a chip named for what it is.
+click #design-source-on
+wait 500
+design-pick
+wait 900
+shot design-journey-picked
+key escape
+wait 300
+# The chat's page card opens the editor in one press.
+click #design-library
+wait 900
+chat
+wait 900
+click #page-design-tu-t2
+wait 3000
+shot design-journey-edit-in-design

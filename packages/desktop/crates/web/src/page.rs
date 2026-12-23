@@ -17,6 +17,8 @@ mod control;
 mod linux;
 #[cfg(wkwebview)]
 mod macos;
+#[cfg(wkwebview)]
+pub(crate) use macos::{Frame, snapshot_wide};
 #[cfg(webview)]
 mod native_control;
 #[cfg(any(chromium, webview))]

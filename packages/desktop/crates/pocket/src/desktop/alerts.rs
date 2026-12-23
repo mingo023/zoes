@@ -162,6 +162,8 @@ impl Desktop {
             Event::Down => {
                 if host.is_none() {
                     self.fleet.hosts.unreachable();
+                    self.agents.design.link_down();
+                    self.design_pump(window, cx);
                     #[cfg(any(feature = "cef", target_os = "windows", target_os = "macos"))]
                     {
                         self.disconnect_browser(cx);
@@ -179,6 +181,7 @@ impl Desktop {
             self.fail(message, cx);
         }
         let connected = matches!(ev, Event::Connected { .. });
+        let design_came = host.is_none() && (connected || matches!(ev, Event::Design(_) | Event::DesignAgent(_)));
         let bots_came = host.is_none() && matches!(ev, Event::BotList(_) | Event::GroupList(_));
         let bot_page = if let (Event::BotTimeline { bot, .. }, None) = (&ev, host) { Some(bot.clone()) } else { None };
         let automations = matches!(ev, Event::Automations { .. });
@@ -234,6 +237,10 @@ impl Desktop {
             self.forget_removals(host, cx);
         }
         self.agents.apply_from(host, ev);
+        if design_came {
+            self.leave_unoffered_design();
+            self.design_pump(window, cx);
+        }
         // After the event is taken in: what this pocketd offers is in it, and the one before may have offered more.
         if connected && host.is_none() {
             self.sim_reconnected();

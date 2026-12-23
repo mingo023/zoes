@@ -1,0 +1,53 @@
+# Design library from the rail: a folder, a selection of two, a new folder, a move undone, search, the palette, then a new design.
+fixture sessions
+env FIXTURE_ONE_SIDEBAR=1 FIXTURE_REGISTRY=1 FIXTURE_DESIGN=1
+dark
+click #nav-design
+wait 900
+shot design-journey-library
+click #design-folder-0
+wait 300
+shot design-journey-folder
+click #design-all
+click #design-select
+click #design-card-0194b3a0-0000-7000-8000-000000000001
+click #design-card-0194b3a0-0000-7000-8000-000000000003
+wait 300
+shot design-journey-selected
+key escape
+click #design-new-folder
+wait 300
+type Summer
+shot design-journey-new-folder
+key enter
+wait 600
+shot design-journey-folder-made
+# A card moved by its menu says where it went, and Undo takes it back.
+move #design-card-0194b3a0-0000-7000-8000-000000000001
+hand-click #design-move-0194b3a0-0000-7000-8000-000000000001
+wait 300
+click #design-move-unfiled
+wait 900
+shot design-journey-moved
+click #design-notice-undo
+wait 1500
+shot design-journey-move-undone
+# Search narrows the grid; Escape clears the words and the filter together.
+key /
+type kyo
+wait 600
+shot design-journey-search
+key escape
+wait 400
+shot design-journey-search-cleared
+# The palette finds a design by its title.
+key cmd-k
+type orbit
+wait 500
+shot design-journey-palette
+key escape
+wait 300
+# New design starts a session with the opening words written, unsent.
+click #design-new
+wait 900
+shot design-journey-new-design

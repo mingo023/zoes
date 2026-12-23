@@ -1003,23 +1003,49 @@ func ShowsPage(items []proto.Item, path string) bool {
 // path proposed in the input or returned by another tool.
 func RenderedPage(items []proto.Item, path string) bool {
 	return slices.ContainsFunc(items, func(it proto.Item) bool {
-		c := it.Call
-		if it.Kind != "tool" || c == nil || c.Status != "ok" || c.Output == nil {
-			return false
-		}
-		name := c.Name
-		if name == "" && c.Detail.Kind == "other" {
-			name = c.Detail.Name
-		}
-		switch name {
-		case "mcp__zoes__html_render", "zoes.html_render", "mcp__anywhere__html_render", "anywhere.html_render":
-			var result struct {
-				Path string `json:"path"`
-			}
-			return json.Unmarshal([]byte(*c.Output), &result) == nil && result.Path == path
-		}
-		return false
+		shown, _, ok := renderedPage(it)
+		return ok && shown == path
 	})
+}
+
+func (t *Timeline) RenderedCall(callID string) (path, title string, ok bool) {
+	t.mu.Lock()
+	defer t.mu.Unlock()
+	return RenderedCall(t.items, callID)
+}
+
+func RenderedCall(items []proto.Item, callID string) (path, title string, ok bool) {
+	for _, it := range items {
+		if it.Call != nil && it.Call.ToolUseID == callID {
+			if path, title, ok = renderedPage(it); ok {
+				return path, title, true
+			}
+		}
+	}
+	return "", "", false
+}
+
+func renderedPage(it proto.Item) (path, title string, ok bool) {
+	c := it.Call
+	if it.Kind != "tool" || c == nil || c.Status != "ok" || c.Output == nil {
+		return "", "", false
+	}
+	name := c.Name
+	if name == "" && c.Detail.Kind == "other" {
+		name = c.Detail.Name
+	}
+	switch name {
+	case "mcp__zoes__html_render", "zoes.html_render", "mcp__anywhere__html_render", "anywhere.html_render":
+		var result struct {
+			Path  string `json:"path"`
+			Title string `json:"title"`
+		}
+		if json.Unmarshal([]byte(*c.Output), &result) != nil || result.Path == "" {
+			return "", "", false
+		}
+		return result.Path, result.Title, true
+	}
+	return "", "", false
 }
 
 // markdown reads a reply with the extensions the phone's parser has on. What counts as a link decides what a phone may
