@@ -15,7 +15,7 @@ It needs `cargo`, `bun`, and on Linux `cage`. A full run takes about seven minut
 
 Each scenario gets a fresh fake pocketd (`.ui-review/fixture`) and a fresh `pocket-desktop --capture` in every round, started through verify-zoes's `drive.sh --serve`. The runner sends the app the scenario's lines one at a time. The app has its own home and its own pocketd, so nothing reaches the Zoes you are running. On Linux it draws into `cage`, a headless compositor, at 1280x720 whatever your monitor is.
 
-The fixture listens on a port it picks at random, and now and then another program holds that port. So a round whose fixture fails before the app is started runs once more. Any other failure fails the scenario, and a run with a failed scenario is not saved.
+The fixture listens on a port it picks at random, and now and then another program holds that port. So a round whose fixture fails before the app is started runs once more. Any other failure fails the scenario, and a run with a failed scenario is not saved. Neither is a run during which the app was built again, since its rounds did not all measure the same code.
 
 There are two kinds of measure.
 
@@ -56,7 +56,7 @@ Commit the `.md` and the `.json` of a run worth keeping, such as the one before 
 A scenario is a capture script in `scenarios/<name>.txt`. `packages/desktop/crates/pocket/src/capture/script.rs` has the grammar. The runner adds these lines of its own.
 
 - `fixture <scenario>` names the fake pocketd's scenario. Every file needs one.
-- `env VAR=value …` sets `FIXTURE_*` and `CAPTURE_*` knobs for the fixture and the app.
+- `env VAR=value …` sets `FIXTURE_*` and `CAPTURE_*` knobs for the fixture and the app. The runner drops the ones left in your shell, so a scenario measures only what its file says.
 - `devices <n>` serves `n` emulators for the Simulator.
 - `expect #<id> …` fails the scenario unless an element with each id is on screen. `*` stands for any text. Put one before a measure, to prove that the screen is the one the scenario is about.
 - `bench`, `bench-scroll #<id> <dx> <dy>` and `cpu <ms>` are the measures. A `bench-scroll` scrolls at the middle of the first element on screen with that id.

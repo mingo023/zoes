@@ -1,4 +1,4 @@
-import { existsSync, mkdirSync, readFileSync, readdirSync, rmSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, readFileSync, readdirSync, rmSync, statSync, writeFileSync } from "node:fs";
 import { cpus, homedir, loadavg, totalmem } from "node:os";
 import { basename, dirname, join, resolve } from "node:path";
 import { type Cpu, type Frames, round } from "./measure";
@@ -42,10 +42,12 @@ const chosen = only.length ? all.filter((s) => only.includes(s.name)) : all;
 const scratch = process.env.TMPDIR ?? join(homedir(), ".cache", "zoes-bench");
 const runs = join(scratch, `bench-${process.pid}`);
 mkdirSync(runs, { recursive: true });
-const env: Env = { ...process.env, TMPDIR: scratch, PATH: `${dirname(process.execPath)}:${process.env.PATH}`, CAPTURE_CACHED: "1" };
-if (refresh) delete env.CAPTURE_CACHED;
+const env: Env = { ...process.env, TMPDIR: scratch, PATH: `${dirname(process.execPath)}:${process.env.PATH}` };
 // Inside a Zoes terminal these point at the user's live pocketd.
 for (const name of ["POCKETD_SOCK", "POCKETD_PTY", "POCKETD_PARENT"]) delete env[name];
+// A fixture or capture knob left in the shell would change what every scenario measures, and no report would say so.
+for (const name of Object.keys(env)) if (/^(FIXTURE|CAPTURE)_/.test(name)) delete env[name];
+if (!refresh) env.CAPTURE_CACHED = "1";
 if (linux) {
   if (!Bun.which("cage")) die("a Linux run draws the app in cage, a headless compositor: install cage first");
   // The compositor is the run's own, out of reach of the desktop it was started from.
@@ -55,12 +57,18 @@ if (linux) {
   Object.assign(env, { XDG_RUNTIME_DIR: runtime, WLR_BACKENDS: "headless", WLR_LIBINPUT_NO_DEVICES: "1" });
 }
 
+const git = (...args: string[]) => Bun.spawnSync(["git", "-C", repo, ...args]).stdout.toString().trim();
+const commit = git("rev-parse", "--short=8", "HEAD");
+const dirty = git("status", "--porcelain", "--", "packages/desktop", ".ui-review/fixture") !== "";
+
 console.log("Building pocket-desktop with --features capture");
 // drive.sh builds too, but silently and inside ctl.sh's five-minute wait for the app. So build first, where it shows,
 // as drive.sh does: on half the cores, behind the lock that every session's drive.sh takes.
 const lock = [...(Bun.which("lockf") ? ["lockf", "-k"] : ["flock"]), join(process.env.TMPDIR ?? "/tmp", "verify-zoes-build.lock")];
 const build = ["cargo", "build", "--release", "-j", String(cpus().length >> 1), "-p", "pocket", "--features", "capture", "--manifest-path", join(repo, "packages/desktop/Cargo.toml")];
 if (Bun.spawnSync([...lock, ...build], { env, stdout: "inherit", stderr: "inherit" }).exitCode !== 0) die("the build failed");
+const app = join(repo, "packages/desktop/target/release/pocket-desktop");
+const builtAt = statSync(app).mtimeMs;
 // A build leaves the one-minute load average high after it ends, and the run would read as one on a busy machine.
 for (let waited = 0; loadavg()[0]! > BUSY && waited < 180; waited += 5) {
   if (!waited) console.log(`Waiting for the load average to fall under ${BUSY}, three minutes at most`);
@@ -107,12 +115,11 @@ for (let n = 1; n <= rounds; n++) {
 }
 
 load.end = round(loadavg()[0]!, 2);
-const git = (...args: string[]) => Bun.spawnSync(["git", "-C", repo, ...args]).stdout.toString().trim();
 const report: Report = {
   version: 1,
   at,
-  commit: git("rev-parse", "--short=8", "HEAD"),
-  dirty: git("status", "--porcelain", "--", "packages/desktop", ".ui-review/fixture") !== "",
+  commit,
+  dirty,
   mode: refresh ? "refresh" : "cached",
   rounds,
   load,
@@ -139,6 +146,11 @@ if (failed.length) {
   process.exit(1);
 }
 rmSync(runs, { recursive: true, force: true });
+// drive.sh builds before every round, so code that changed under the run was measured from then on.
+if (statSync(app).mtimeMs !== builtAt) {
+  console.error("Not saved: the app was built again during the run, so its rounds did not all measure the same code.");
+  process.exit(1);
+}
 if (only.length) {
   console.error("Not saved: a report holds the whole suite, and this ran part of it.");
 } else {

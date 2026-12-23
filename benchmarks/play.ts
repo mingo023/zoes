@@ -100,7 +100,8 @@ export async function play(scenario: Scenario, out: string, env: Env): Promise<{
       if (stream.rekeys) throw new Error(`the app could not decode ${stream.id}: it asked for a key frame ${stream.rekeys} times`);
     }
     const root = await element("root");
-    await say("quit");
+    // The app may be gone before its answer to `quit` is written, and drive.sh may end before that answer is read.
+    await say("quit").catch(() => {});
     await Promise.race([drive.exited, Bun.sleep(60_000)]);
     return { measures, window: `${root.w}x${root.h}` };
   } finally {
