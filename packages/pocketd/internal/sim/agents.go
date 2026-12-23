@@ -158,6 +158,9 @@ func (s *Service) on(ctx context.Context, a Agent, says string, t tools.Tool, id
 	}
 	var out ran
 	if err := s.call(ctx, machine, http.MethodPost, "api/tools/"+t.Name, bytes.NewReader(body), &out); err != nil {
+		if t.Name == "device_ui" {
+			s.unheard(a, id, false)
+		}
 		return nil, err
 	}
 	if out.Image != nil {
@@ -248,12 +251,7 @@ func (s *Service) changes(ctx context.Context, a Agent, id, did string) string {
 	if machine == "" {
 		return did + "\n" + s.after(ctx, a, id, false)
 	}
-	key := a.ID + " " + id
-	s.mu.Lock()
-	missed := s.missed[key]
-	s.missed[key] = true
-	s.mu.Unlock()
-	body, err := json.Marshal(looked{a, local, missed})
+	body, err := json.Marshal(looked{a, local, s.unheard(a, id, false)})
 	if err != nil {
 		return did
 	}
@@ -262,10 +260,23 @@ func (s *Service) changes(ctx context.Context, a Agent, id, did string) string {
 	if err := s.call(ctx, machine, http.MethodPost, "api/changes", bytes.NewReader(body), &now); err != nil {
 		return did
 	}
-	s.mu.Lock()
-	delete(s.missed, key)
-	s.mu.Unlock()
+	s.unheard(a, id, true)
 	return did + "\n" + now
+}
+
+// unheard keeps whether an answer to a about the screen of id, a linked machine's device, arrived, and reports
+// whether the one before it didn't. That machine takes what it answers as told.
+func (s *Service) unheard(a Agent, id string, arrived bool) bool {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	key := a.ID + " " + id
+	before := s.missed[key]
+	if arrived {
+		delete(s.missed, key)
+	} else {
+		s.missed[key] = true
+	}
+	return before
 }
 
 // looked is an agent asking the machine a device is on what its last act changed on the screen. Untold is the agent

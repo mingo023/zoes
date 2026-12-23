@@ -1,7 +1,6 @@
 package sim
 
 import (
-	"cmp"
 	"context"
 	"encoding/json"
 	"errors"
@@ -123,17 +122,17 @@ func changed(was, now []line) string {
 
 // screen reads the screen of device id, opened with open, for the agent ctx carries, as a look that leaves it to
 // whoever uses it. A screen that is changing can't always be read, so it is asked a few times. on is the id the
-// device runs under.
-func (s *Service) screen(ctx context.Context, id string, open func(context.Context, string) (device.Session, func(), error)) (lines []line, on string, err error) {
+// device runs under. seen is for when the reading is told: only then is it its agent's look at what the user did.
+func (s *Service) screen(ctx context.Context, id string, open func(context.Context, string) (device.Session, func(), error)) (lines []line, on string, seen func(), err error) {
 	sess, release, err := open(ctx, id)
 	if err != nil {
-		return nil, "", err
+		return nil, "", nil, err
 	}
 	defer release()
 	on = sess.Info().ID
 	ctx, done, err := s.guard(ctx, on, "")
 	if err != nil {
-		return nil, "", err
+		return nil, "", nil, err
 	}
 	var els []device.Element
 	for try := 0; ; try++ {
@@ -141,8 +140,10 @@ func (s *Service) screen(ctx context.Context, id string, open func(context.Conte
 			break
 		}
 	}
-	done(err)
-	return shows(els), on, err
+	if err != nil {
+		return nil, "", nil, err
+	}
+	return shows(els), on, func() { done(nil) }, nil
 }
 
 // told is the screen of device as an agent was last told it, and whether that agent was this one.
@@ -165,10 +166,11 @@ func (s *Service) saw(device, agent string, lines []line) {
 func (s *Service) look(ctx context.Context, args json.RawMessage) (any, error) {
 	var a struct{ Device string }
 	json.Unmarshal(args, &a)
-	lines, on, err := s.screen(ctx, a.Device, s.hub.Acquire)
+	lines, on, seen, err := s.screen(ctx, a.Device, s.hub.Acquire)
 	if err != nil {
 		return nil, err
 	}
+	seen()
 	u, _ := ctx.Value(useKey{}).(*use)
 	s.saw(on, u.agent.ID, lines)
 	return whole(lines), nil
@@ -180,15 +182,14 @@ func (s *Service) after(ctx context.Context, a Agent, device string, untold bool
 	ctx = context.WithValue(ctx, useKey{}, &use{agent: a, tool: "device_ui"})
 	var lines, was []line
 	var on string
+	var seen func()
 	var knew bool
 	err := pause(ctx, s.settle)
 	for try := 0; err == nil; try++ {
 		// Only while it runs: a device turned off since the act stays off.
-		got, at, failed := s.screen(ctx, device, s.hub.Running)
-		if err = failed; err != nil {
+		if lines, on, seen, err = s.screen(ctx, device, s.hub.Running); err != nil {
 			break
 		}
-		lines, on = got, at
 		was, knew = s.told(on, a.ID)
 		// A screen that says nothing new may not have begun to change, or is between two screens, which can be read
 		// as its frames alone: it is read twice more. With nothing told before, there is nothing to wait for.
@@ -197,11 +198,10 @@ func (s *Service) after(ctx context.Context, a Agent, device string, untold bool
 		}
 		err = pause(ctx, s.settle/2)
 	}
-	// A reading counts as its agent's look at what the user did, so one that was made is told even when reading
-	// again failed. A call that ended is told nothing, so nothing is kept as told.
-	if on == "" || ctx.Err() != nil {
-		return "The screen couldn't be read: " + cmp.Or(err, ctx.Err()).Error()
+	if err != nil {
+		return "The screen couldn't be read: " + err.Error()
 	}
+	seen()
 	s.saw(on, a.ID, lines)
 	if knew && !untold {
 		return changed(was, lines)

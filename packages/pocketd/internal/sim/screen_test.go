@@ -129,9 +129,32 @@ func TestAScreenThatCantBeReadYetIsAskedAgain(t *testing.T) {
 	p.unread = 0
 	does(t, s, "a", "device_ui", `{}`)
 	p.midway, p.unread = [][]device.Element{p.screens[0]}, 4
-	if got := does(t, s, "a", "device_press", home); got != "Pressed home\nThe screen didn't change." {
+	if got := does(t, s, "a", "device_press", home); got != "Pressed home\nThe screen couldn't be read: can't read the uiautomator dump: EOF" {
 		t.Fatalf("with the screen read once and then not again: %s", got)
 	}
+}
+
+func TestOnlyAScreenItIsToldIsAnAgentsLookAtWhatTheUserDid(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		p := settingsApp(t)
+		s := serve(t.TempDir(), hub.New(p))
+		defer s.Close()
+		does(t, s, "a", "device_ui", `{}`)
+		userUsesItSoon := func() {
+			time.Sleep(s.settle / 2)
+			s.touched(pixel.ID)
+		}
+		p.midway, p.unread = [][]device.Element{p.screens[0]}, 4
+		go userUsesItSoon()
+		if got := does(t, s, "a", "device_press", home); !strings.Contains(got, "The screen couldn't be read") {
+			t.Fatal(got)
+		}
+		refused(t, ask(s, "a", "device_press", home), "since you last looked")
+		does(t, s, "a", "device_ui", `{}`)
+		go userUsesItSoon()
+		does(t, s, "a", "device_press", home)
+		ok(t, ask(s, "a", "device_press", home))
+	})
 }
 
 func TestAScreenBetweenTwoIsAskedAgainForWhatAnActChanged(t *testing.T) {
@@ -343,6 +366,13 @@ func TestAnAgentThatMissedALinkedMachinesAnswerIsToldTheWholeScreenNext(t *testi
 	}
 	if got := does(t, s, "a", "device_press", press); got != "Pressed home\nThe screen didn't change." {
 		t.Fatal(got)
+	}
+	s.linkedTo("mac").http.CloseIdleConnections()
+	l.dial = func(string) (net.Conn, error) { return nil, errors.New("gone") }
+	refused(t, ask(s, "a", "device_ui", `{"device":"mac~U1"}`), "")
+	l.dial = nil
+	if got := does(t, s, "a", "device_press", press); got != all {
+		t.Fatalf("after a look whose answer didn't arrive: %s", got)
 	}
 }
 
