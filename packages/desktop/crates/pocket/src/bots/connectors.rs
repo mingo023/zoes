@@ -10,6 +10,8 @@ use gpui_kit::component::input::{Input, InputEvent, InputState};
 use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::*;
 use serde_json::{Value, json};
+use std::cell::Cell;
+use std::rc::Rc;
 use theme::*;
 use ui::Variant;
 
@@ -40,6 +42,8 @@ pub(crate) struct ConnectorsView {
     /// The form shows.
     adding: bool,
     opener: FocusHandle,
+    /// How wide the rows were last laid out.
+    width: Rc<Cell<f32>>,
     writes: Writes,
     _subs: Vec<Subscription>,
 }
@@ -47,8 +51,7 @@ pub(crate) struct ConnectorsView {
 impl ConnectorsView {
     pub(crate) fn new(writes: Writes, window: &mut Window, cx: &mut Context<Self>) -> Self {
         let field = |placeholder: &'static str, window: &mut Window, cx: &mut Context<Self>| cx.new(|cx| InputState::new(window, cx).placeholder(placeholder));
-        let (name, url, token) =
-            (field("Name, as linear", window, cx), field("https://mcp.example.com/mcp", window, cx), field("Token (optional)", window, cx));
+        let (name, url, token) = (field("linear", window, cx), field("https://example.com", window, cx), field("Token (optional)", window, cx));
         let subs = [&name, &url, &token]
             .map(|input| {
                 cx.subscribe(input, |this, _, ev: &InputEvent, cx| {
@@ -59,7 +62,7 @@ impl ConnectorsView {
                 })
             })
             .into();
-        Self { bot: None, name, url, token, error: None, adding: false, opener: cx.focus_handle().tab_stop(true), writes, _subs: subs }
+        Self { bot: None, name, url, token, error: None, adding: false, opener: cx.focus_handle().tab_stop(true), width: Rc::default(), writes, _subs: subs }
     }
 
     pub(crate) fn set(&mut self, bot: &BotInfo, cx: &mut Context<Self>) {
@@ -155,8 +158,19 @@ impl ConnectorsView {
     }
 }
 
+/// Whether a connector's name, its state and its button fit on one line `room` wide, 0 before it is known.
+fn on_one_line(room: f32, name: &str, window: &Window) -> bool {
+    let wide = |text: &str, size: f32, weight: FontWeight| {
+        let mut style = window.text_style();
+        style.font_weight = weight;
+        window.text_system().shape_line(text.to_string().into(), px(size), &[style.to_run(text.len())], None).width.as_f32()
+    };
+    let button = wide("Removing…", 13., FontWeight::MEDIUM) + 20.;
+    room == 0. || 10. + 14. + 8. + wide(name, 13., FontWeight::NORMAL) + 8. + wide("Connected", 12., FontWeight::NORMAL) + 8. + button + 4. <= room
+}
+
 impl Render for ConnectorsView {
-    fn render(&mut self, _: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+    fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         let Some(bot) = self.bot.clone() else { return div() };
         let rows = bot.connectors.iter().map(|name| {
             let (id, old) = (bot.id.clone(), name.clone());
@@ -165,17 +179,16 @@ impl Render for ConnectorsView {
                 .landed(move |a| a.bots.bot(&held).is_none_or(|b| !b.connectors.contains(&gone)));
             let remove = small("bot-connector-remove", Variant::Ghost, None, self.writes.label(&key, "Remove", "Removing…"));
             let remove = self.writes.press(&key, remove, cx.listener(move |this, _: &ClickEvent, _, cx| this.writes.send(write.clone(), cx)));
-            let row = div()
-                .min_h(px(40.))
-                .pl(px(10.))
-                .pr(px(4.))
-                .flex()
-                .items_center()
-                .gap(px(8.))
-                .child(icon("link", 14., TEXT_2))
-                .child(div().flex_1().min_w_0().truncate().text_size(px(13.)).text_color(TEXT).child(name.clone()))
-                .child(div().flex_none().text_size(px(12.)).text_color(SUCCESS_TEXT).child("Connected"))
-                .child(remove);
+            let connected = div().flex_none().text_size(px(12.)).line_height(px(17.)).text_color(SUCCESS_TEXT).child("Connected");
+            let name_of = div().flex_1().min_w_0().text_size(px(13.)).line_height(px(19.)).text_color(TEXT).child(name.clone());
+            let head = div().flex().gap(px(8.)).child(div().h(px(19.)).flex().flex_none().items_center().child(icon("link", 14., TEXT_2))).child(name_of);
+            let row = div().pl(px(10.)).pr(px(4.)).flex();
+            let row = if on_one_line(self.width.get(), name, window) {
+                row.min_h(px(40.)).items_center().gap(px(8.)).child(head.flex_1().min_w_0()).child(connected).child(remove)
+            } else {
+                let foot = div().pl(px(22.)).flex().items_center().justify_between().gap(px(8.)).child(connected).child(remove);
+                row.py(px(6.)).flex_col().gap(px(4.)).child(head).child(foot)
+            };
             named(record(super::manage::logic::Group::Skills, "connector-", name), row).children(self.writes.note(&key))
         });
         let rows: Vec<_> = rows.collect();
@@ -189,7 +202,23 @@ impl Render for ConnectorsView {
             ));
             div().px(px(10.)).pt(px(4.)).flex().child(add)
         });
-        div().when(rows.is_empty(), |d| d.child(line("No connectors yet"))).children(rows).children(add).children(self.adding.then(|| self.form(&bot.id, cx)))
+        let width = self.width.clone();
+        let probe = canvas(
+            move |bounds, window, _| {
+                let w = bounds.size.width.as_f32();
+                if width.replace(w) != w {
+                    window.refresh();
+                }
+            },
+            |_, _, _, _| {},
+        );
+        div()
+            .relative()
+            .child(probe.absolute().inset_0())
+            .when(rows.is_empty(), |d| d.child(line("No connectors yet")))
+            .children(rows)
+            .children(add)
+            .children(self.adding.then(|| self.form(&bot.id, cx)))
     }
 }
 

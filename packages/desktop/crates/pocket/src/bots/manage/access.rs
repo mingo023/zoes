@@ -28,11 +28,23 @@ fn aside(text: &'static str) -> Div {
     div().flex_none().text_size(px(12.)).text_color(TEXT_2).child(text)
 }
 
-/// A thing listed under a part, with Remove.
+/// A thing listed under a part, in full, with Remove beside its first line.
 fn listed(id: SharedString, text: &str, mono: bool, remove: Stateful<Div>) -> Stateful<Div> {
-    let name =
-        div().flex_1().min_w_0().truncate().text_size(px(13.)).line_height(px(19.)).text_color(TEXT).when(mono, |d| d.font_family(MONO).text_size(px(12.)));
-    div().id(id).min_h(px(36.)).pl(px(10.)).pr(px(4.)).flex().items_center().gap(px(8.)).child(name.child(text.to_string())).child(remove)
+    let (size, line) = if mono { (12., 17.) } else { (13., 19.) };
+    let name = div().flex_1().min_w_0().my(px((26. - line) / 2.)).text_size(px(size)).line_height(px(line)).text_color(TEXT);
+    let name = name.when(mono, |d| d.font_family(MONO)).child(text.to_string());
+    div().id(id).min_h(px(36.)).py(px(5.)).pl(px(10.)).pr(px(4.)).flex().items_start().gap(px(8.)).child(name).child(remove.flex_none())
+}
+
+/// What `path` is called among `all`: its folder's name, after as much of the way to it as tells it from its namesakes.
+fn told_apart(path: &str, all: &[String]) -> String {
+    let tail = |p: &str, n: usize| {
+        let parts: Vec<&str> = p.split(['/', '\\']).filter(|s| !s.is_empty()).collect();
+        parts[parts.len().saturating_sub(n)..].join("/")
+    };
+    let most = path.split(['/', '\\']).count();
+    let mut names = (1..=most).map(|n| (n, tail(path, n)));
+    names.find(|(n, name)| all.iter().all(|o| o == path || tail(o, *n) != *name)).map_or_else(|| path.to_string(), |(_, name)| name)
 }
 
 impl Desktop {
@@ -391,7 +403,12 @@ impl Desktop {
             .map(|(i, p)| {
                 let rest = bot.projects.iter().filter(|o| *o != p).cloned().collect();
                 let remove = small(("bot-project-remove", i), Variant::Ghost, None, "Remove");
-                listed(record(Group::Access, "project-", p), &basename(p), false, writes.press(&key, remove, Self::set_projects(&bot.id, rest, cx)))
+                listed(
+                    record(Group::Access, "project-", p),
+                    &told_apart(p, &bot.projects),
+                    false,
+                    writes.press(&key, remove, Self::set_projects(&bot.id, rest, cx)),
+                )
             })
             .collect();
         let open = self.bot_screens.menu == Some(Menu::Project);
@@ -494,5 +511,16 @@ impl Desktop {
             .child(self.bot_projects(bot, cx))
             .child(self.listed_rows(bot, true, cx))
             .child(self.listed_rows(bot, false, cx))
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::told_apart;
+
+    #[test]
+    fn folders_of_one_name_are_told_apart_by_what_they_are_in() {
+        let all: Vec<String> = ["/work/shop/web", "/work/blog/web", "/work/tools", "/web"].map(str::to_string).to_vec();
+        assert_eq!(all.iter().map(|p| told_apart(p, &all)).collect::<Vec<_>>(), ["shop/web", "blog/web", "tools", "web"]);
     }
 }
