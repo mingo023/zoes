@@ -25,8 +25,7 @@ type MemoryDraft struct {
 	Replaces string `json:"replaces,omitempty"`
 	Previous string `json:"previous,omitempty"`
 	Quote    string `json:"quote"`
-	// BotTask is the task the owner said Quote on, "" for none.
-	BotTask string `json:"botTask,omitempty"`
+	BotTask  string `json:"botTask,omitempty"`
 }
 
 var (

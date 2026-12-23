@@ -123,7 +123,6 @@ func TestWorkAndGoalsAnOlderPocketdLeftAreReadInTheNewTaskList(t *testing.T) {
 	if err := os.WriteFile(filepath.Join(h.Home, "gate"), nil, 0o600); err != nil {
 		t.Fatal(err)
 	}
-	// It ended handing nothing in, which its owner is told rather than it counting as done.
 	h.eventually("the running worker's end on its task", func() bool {
 		r := listed()["Slow"]
 		return r.State == proto.WorkStateNeeds && r.Reason == proto.WorkReasonNotHandedIn

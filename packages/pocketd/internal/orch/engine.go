@@ -27,7 +27,7 @@ type Change struct {
 	Delegations []Delegation
 	Queues      []string // sessions whose queue changed
 	Comments    []string // tasks a comment was added to
-	Requests    []string // sessions that asked something, or whose ask was settled
+	Requests    []string
 }
 
 // Engine runs commands: one transaction per command, then its effects in
@@ -71,7 +71,7 @@ type Engine struct {
 	PR func(session string) proto.PRRef
 	// Diff is what session changed on its worktree's branch.
 	Diff func(session string) proto.WorkDiff
-	// Keep says session's work isn't done with though its parent closed, so it stays open.
+	// True keeps session open though its parent closed.
 	Keep func(session string) bool
 }
 

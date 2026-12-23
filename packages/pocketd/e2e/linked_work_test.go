@@ -23,7 +23,6 @@ import (
 
 var workSeq atomic.Int64
 
-// work is one bottask.* verb and its reply.
 func work[T any](p *Phone, verb, bot string, fields map[string]any) T {
 	p.t.Helper()
 	n := workSeq.Add(1)
@@ -32,7 +31,6 @@ func work[T any](p *Phone, verb, bot string, fields map[string]any) T {
 	return answerTo[T](p, fmt.Sprintf("work-%d", n), msg)
 }
 
-// workRefused is the code and words a verb is refused with.
 func workRefused(p *Phone, verb, bot string, fields map[string]any) (string, string) {
 	p.t.Helper()
 	n := workSeq.Add(1)
@@ -95,7 +93,6 @@ func TestEveryActionOnALinkedBotsTaskRunsOnItsHostAndWhatItSaidOutlastsTheLink(t
 		maps.Copy(msg, fields)
 		return work[proto.WorkList](p, "bottask.list", "", msg)
 	}
-	// session is the tagged id of task's newest session.
 	session := func(task string) string {
 		t.Helper()
 		var id string
@@ -125,7 +122,6 @@ func TestEveryActionOnALinkedBotsTaskRunsOnItsHostAndWhatItSaidOutlastsTheLink(t
 		return in(task, proto.WorkStateReview)
 	}
 
-	// planned is the id of the one task in state whose title is title, run by host ("" for this computer).
 	planned := func(state, title, on string) (id string) {
 		t.Helper()
 		mac.eventually(title+" "+state+" on "+on, func() bool {
@@ -140,7 +136,6 @@ func TestEveryActionOnALinkedBotsTaskRunsOnItsHostAndWhatItSaidOutlastsTheLink(t
 		return id
 	}
 
-	// What waits its turn moves with the bot.
 	p.Send(map[string]any{"type": "bot.update", "id": "hold", "botId": bot, "patch": map[string]any{"paused": true}})
 	waitBot(p, "the bot paused", bot, func(b proto.BotInfo) bool { return b.Paused })
 	work[proto.WorkDone](p, "bottask.create", bot, map[string]any{"project": mac.Repo, "text": "Feed the cat"})
@@ -174,7 +169,6 @@ func TestEveryActionOnALinkedBotsTaskRunsOnItsHostAndWhatItSaidOutlastsTheLink(t
 	})
 	in(first, proto.WorkStateNeeds)
 
-	// Pausing it here holds its queue there.
 	pause := func(paused bool) {
 		t.Helper()
 		p.Send(map[string]any{"type": "bot.update", "id": fmt.Sprint("pause-", paused), "botId": bot, "patch": map[string]any{"paused": paused}})
@@ -197,7 +191,6 @@ func TestEveryActionOnALinkedBotsTaskRunsOnItsHostAndWhatItSaidOutlastsTheLink(t
 	in(third, proto.WorkStateNeeds)
 	in(second, proto.WorkStateNeeds)
 
-	// A turn that hangs holds the one place, so the next waits until it is started.
 	say(session(first), "hang")
 	in(first, proto.WorkStateWorking)
 	fourth := create("Water the plants")
@@ -225,7 +218,6 @@ func TestEveryActionOnALinkedBotsTaskRunsOnItsHostAndWhatItSaidOutlastsTheLink(t
 		t.Fatalf("comments = %+v", comments)
 	}
 
-	// The host's ask is answered here by the id the task gives it.
 	asking := session(second)
 	say(asking, "run ls")
 	var asked proto.WorkOpenAsk
@@ -256,14 +248,11 @@ func TestEveryActionOnALinkedBotsTaskRunsOnItsHostAndWhatItSaidOutlastsTheLink(t
 			return len(l.Hosts) == 1 && l.Hosts[0].State == proto.WorkHostOnline
 		})
 	}
-	// An ask already mirrored here stays answerable past a reconnect.
 	dropLink(t, mac, host)()
 	online()
 	answer("allow", asked.RequestID, nil)
 	mac.eventually("the ask answered", func() bool { return len(get(second).Asks) == 0 })
 
-	// One opened while the link is down, by a task this computer never heard of, is answered once the link is back,
-	// with no bottask.get from here.
 	hostScript(t, host, "linked-ask", "ask Which shelf?")
 	relink := dropLink(t, mac, host)
 	mac.eventually("the host offline", func() bool {
@@ -355,7 +344,6 @@ func TestEveryActionOnALinkedBotsTaskRunsOnItsHostAndWhatItSaidOutlastsTheLink(t
 	do("bottask.approve", second, map[string]any{"revision": get(second).Revision})
 	in(second, proto.WorkStateApproved)
 
-	// And back, where the host's finished tasks stay readable and nothing more.
 	pause(true)
 	last := create("Close the gate")
 	p.Send(map[string]any{"type": "bot.update", "id": "home", "botId": bot, "patch": map[string]any{"host": ""}})
@@ -374,13 +362,11 @@ func TestEveryActionOnALinkedBotsTaskRunsOnItsHostAndWhatItSaidOutlastsTheLink(t
 	}
 }
 
-// hostScript is fakeScript for a linked host, whose agents run with its user's home.
 func hostScript(t *testing.T, host *Harness, name string, lines ...string) {
 	t.Helper()
 	fakeScript(t, &Harness{Home: host.UserHome()}, name, lines...)
 }
 
-// hostGh is fakeGh for a linked host, one that also confirms the merge its API is asked for.
 func hostGh(h *Harness) {
 	user := &Harness{t: h.t, Home: h.UserHome()}
 	fakeGh(user)
@@ -480,7 +466,6 @@ func TestASearchOfALinkedHostThatIsAwayMatchesWhatATaskAsksUntilTheTaskIsGone(t 
 	}
 	work[proto.WorkList](p, "bottask.list", "", nil)
 
-	// Made on the host and never opened from here.
 	made := work[proto.WorkDone](there, "bottask.create", bot, map[string]any{"project": host.Repo, "text": "Tidy the shed\n\nThen water the ferns by the door."})
 	p.WaitFor("the task mirrored", func(m Message) bool {
 		var c proto.WorkChanged
@@ -530,7 +515,6 @@ func TestASearchOfALinkedHostThatIsAwayMatchesWhatATaskAsksUntilTheTaskIsGone(t 
 	}
 }
 
-// The desktop sends what the owner asks a worker to change through its own pocketd, whichever computer the worker is on.
 func TestTheOwnersWordToAWorkerOnALinkedHostIsSentOnToIt(t *testing.T) {
 	mac, host := linkedHost(t)
 	there := host.Owner(proto.CapOrchestrator)
@@ -551,7 +535,6 @@ func TestTheOwnersWordToAWorkerOnALinkedHostIsSentOnToIt(t *testing.T) {
 	})
 }
 
-// Here no delegation of this computer's names the worker: the bot's own pocketd on the host started it.
 func TestTheOwnersWordToAHostedBotsWorkerIsSentOnToIt(t *testing.T) {
 	mac, host := linkedHost(t, hostGh)
 	p := mac.Owner(proto.CapBotsV2, proto.CapOrchestrator, proto.CapBotTasksV2, proto.CapDelivery)
@@ -584,7 +567,7 @@ func TestTheOwnersWordToAHostedBotsWorkerIsSentOnToIt(t *testing.T) {
 	})
 }
 
-// hostHold reads how the copy of bot on host is paused and whether its queue is held; the host lists it for nobody.
+// The host lists the copy for nobody.
 func hostHold(t *testing.T, host *Harness, bot string) (paused, held bool) {
 	t.Helper()
 	db, err := sql.Open("sqlite", "file:"+statedb.Path(host.Home)+"?_pragma=busy_timeout(5000)")
@@ -598,7 +581,6 @@ func hostHold(t *testing.T, host *Harness, bot string) (paused, held bool) {
 	return paused, held
 }
 
-// The owner's pocketd tells a host of a pause before it first ships a bot there, is refused, and doesn't tell it again.
 func TestAPausedBotShippedToAHostStartsNoTaskThere(t *testing.T) {
 	_, host := linkedHost(t)
 	db, err := statedb.Open(t.TempDir())

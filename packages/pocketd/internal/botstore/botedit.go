@@ -221,7 +221,7 @@ func patched(b Bot, p BotPatch, now int64) (Bot, error) {
 // botstore, so botstore can't import proto.
 const MaxOpenAtOnce = 12
 
-// MaxTasksAtOnce bounds how many tasks of its queue a bot works on at once; it repeats proto.MaxTasksAtOnce.
+// Repeats proto.MaxTasksAtOnce.
 const MaxTasksAtOnce = 20
 
 // checkBot refuses a bot no row may hold: no name, an access a bot can't have, an unknown GitHub identity or code

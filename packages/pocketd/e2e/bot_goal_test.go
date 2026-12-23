@@ -23,8 +23,6 @@ func toolReply(p *Phone, home, call string) string {
 	return strings.TrimPrefix(text, "echo: ")
 }
 
-// A bot opens a goal, runs a worker on it, can't call it done itself as it is a task's, and sends the failure back to
-// the worker once; a restart keeps the goal and its attempt, and the owner closes it.
 func TestABotFollowsOneGoalThroughAWorkerARetryAndARestart(t *testing.T) {
 	h := Start(t, launchReady(""))
 	phone := h.Owner(proto.CapBotsV2, proto.CapOrchestrator)

@@ -43,8 +43,7 @@ type Scheduler struct {
 	Post func(runID string, a proto.Automation) (res launch.Result, after int64, entry string, ok bool)
 	// Home puts the prompt of a bot's automation that reports to its Home chat there, as Post does for a session.
 	Home func(runID string, a proto.Automation) (res launch.Result, after int64, entry string, ok bool)
-	// Task opens the bot task of a firing of a bot's automation and has start give it its session. While the last
-	// firing's task is unfinished it calls no start: skipped is true and task is that one.
+	// While the last firing's task is unfinished it calls no start: skipped is true and task is that one.
 	Task func(a proto.Automation, start func(task string) (session string, err error)) (task string, skipped bool, err error)
 	// Turn follows a posted run's own turn, as TurnWatcher finds it, not the session's earlier ones.
 	Turn func(after int64, prompt, entry string) Watcher
@@ -148,7 +147,6 @@ func (s *Scheduler) Resume() {
 	}
 }
 
-// sent is a run's prompt on its way to an agent.
 type sent struct {
 	res           launch.Result
 	after         int64
@@ -211,7 +209,6 @@ func (s *Scheduler) send(runID string, a proto.Automation) sent {
 	return x
 }
 
-// follow records where a run went and watches it there until it finishes.
 func (s *Scheduler) follow(runID string, a proto.Automation, x sent) {
 	s.update(runID, func(r *proto.Run) {
 		r.Access = cmp.Or(a.Access, "settings")

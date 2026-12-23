@@ -18,7 +18,6 @@ type querier interface {
 
 type scanner interface{ Scan(dest ...any) error }
 
-// asJSON stores v; nothing for the zero of a pointer.
 func asJSON(v any) string {
 	b, _ := json.Marshal(v)
 	if string(b) == "null" {
@@ -56,8 +55,8 @@ const taskCols = `id, bot_id, title, request, files, project, origin, origin_id,
 func scanTask(row scanner) (Task, error) {
 	var t Task
 	var files, decision string
-	if err := row.Scan(&t.ID, &t.BotID, &t.Title, &t.Request, &files, &t.Project, &t.Origin, &t.OriginID, &t.OriginName, &t.GoalID, &t.State, &t.Reason, &t.ReasonText, &t.ReasonBranch,
-		&t.Round, &t.Reminded, &t.StartFails, &t.Standing, &t.Skipped, &t.ChangedSince, &t.QueueOrd, &t.Owes, &t.LastReply, &decision, &t.CreatedAt, &t.StateAt, &t.UpdatedAt); err != nil {
+	if err := row.Scan(&t.ID, &t.BotID, &t.Title, &t.Request, &files, &t.ProjectID, &t.Origin, &t.OriginID, &t.OriginName, &t.GoalID, &t.State, &t.Reason, &t.ReasonText, &t.ReasonBranch,
+		&t.Round, &t.RemindedRound, &t.StartFailsInARow, &t.Standing, &t.Skipped, &t.ChangedSince, &t.QueueOrd, &t.Owes, &t.LastReply, &decision, &t.CreatedAt, &t.StateAt, &t.UpdatedAt); err != nil {
 		return t, err
 	}
 	return t, errors.Join(fromJSON(files, &t.Files), fromJSON(decision, &t.Decision))
@@ -86,7 +85,7 @@ func putTask(tx *orch.Tx, t Task) error {
 		ON CONFLICT (id) DO UPDATE SET title = excluded.title, project = excluded.project, goal_id = excluded.goal_id, state = excluded.state, reason = excluded.reason, reason_text = excluded.reason_text, reason_branch = excluded.reason_branch, round = excluded.round,
 			reminded = excluded.reminded, start_fails = excluded.start_fails, standing = excluded.standing, skipped = excluded.skipped, changed_since = excluded.changed_since, queue_ord = excluded.queue_ord,
 			owes = excluded.owes, last_reply = excluded.last_reply, decision = excluded.decision, state_at = excluded.state_at, updated_at = excluded.updated_at`,
-		t.ID, t.BotID, t.Title, t.Request, asJSON(t.Files), t.Project, t.Origin, t.OriginID, t.OriginName, t.GoalID, t.State, t.Reason, t.ReasonText, t.ReasonBranch, t.Round, t.Reminded, t.StartFails, t.Standing,
+		t.ID, t.BotID, t.Title, t.Request, asJSON(t.Files), t.ProjectID, t.Origin, t.OriginID, t.OriginName, t.GoalID, t.State, t.Reason, t.ReasonText, t.ReasonBranch, t.Round, t.RemindedRound, t.StartFailsInARow, t.Standing,
 		t.Skipped, t.ChangedSince, t.QueueOrd, t.Owes, t.LastReply, asJSON(t.Decision), t.CreatedAt, t.StateAt, t.UpdatedAt)
 	return err
 }
@@ -96,14 +95,13 @@ const runCols = `id, task_id, round, kind, actor, actor_name, agent, session_id,
 func scanRun(row scanner) (Run, error) {
 	var r Run
 	var usage string
-	if err := row.Scan(&r.ID, &r.TaskID, &r.Round, &r.Kind, &r.Actor, &r.ActorName, &r.Agent, &r.Session, &r.Worker, &r.BranchID, &r.State, &r.Report, &r.Error, &r.WorkedMs,
+	if err := row.Scan(&r.ID, &r.TaskID, &r.Round, &r.Kind, &r.Actor, &r.ActorName, &r.Agent, &r.Session, &r.DelegationID, &r.BranchID, &r.State, &r.Report, &r.Error, &r.WorkedMs,
 		&usage, &r.LastTurn, &r.Turn, &r.Told, &r.Continued, &r.Counted, &r.StartedAt, &r.EndedAt); err != nil {
 		return r, err
 	}
 	return r, fromJSON(usage, &r.Usage)
 }
 
-// runs are a task's, oldest first.
 func runs(q querier, taskID string) ([]Run, error) {
 	return all(q, scanRun, `SELECT `+runCols+` FROM bot_task_runs WHERE task_id = ? ORDER BY started_at, rowid`, taskID)
 }
@@ -112,7 +110,7 @@ func putRun(tx *orch.Tx, r Run) error {
 	_, err := tx.Exec(`INSERT INTO bot_task_runs (`+runCols+`) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
 		ON CONFLICT (id) DO UPDATE SET round = excluded.round, session_id = excluded.session_id, worker_id = excluded.worker_id, branch_id = excluded.branch_id, state = excluded.state, report = excluded.report,
 			error = excluded.error, worked_ms = excluded.worked_ms, usage = excluded.usage, last_turn = excluded.last_turn, turn = excluded.turn, told = excluded.told, counted = excluded.counted, ended_at = excluded.ended_at`,
-		r.ID, r.TaskID, r.Round, r.Kind, r.Actor, r.ActorName, r.Agent, r.Session, r.Worker, r.BranchID, r.State, r.Report, r.Error, r.WorkedMs, asJSON(r.Usage), r.LastTurn, r.Turn, r.Told,
+		r.ID, r.TaskID, r.Round, r.Kind, r.Actor, r.ActorName, r.Agent, r.Session, r.DelegationID, r.BranchID, r.State, r.Report, r.Error, r.WorkedMs, asJSON(r.Usage), r.LastTurn, r.Turn, r.Told,
 		r.Continued, r.Counted, r.StartedAt, r.EndedAt)
 	return err
 }
@@ -139,7 +137,6 @@ func putBranch(tx *orch.Tx, b Branch) error {
 	return err
 }
 
-// handins are a task's, oldest first.
 func handins(q querier, taskID string) ([]Handin, error) {
 	return all(q, func(row scanner) (Handin, error) {
 		var h Handin
@@ -172,7 +169,6 @@ func putProof(tx *orch.Tx, p Proof) error {
 	return err
 }
 
-// comments are a task's that where picks, newest first.
 func comments(q querier, taskID, where string, args ...any) ([]Comment, error) {
 	return all(q, func(row scanner) (Comment, error) {
 		var c Comment
@@ -207,7 +203,6 @@ func putFinding(tx *orch.Tx, f Finding) error {
 	return err
 }
 
-// logEvent keeps e once for its id, a new one for "".
 func logEvent(tx *orch.Tx, t Task, e proto.WorkEvent) error {
 	if e.ID == "" {
 		// Ids in the order they are written: many events share a millisecond.
@@ -232,7 +227,7 @@ func mark(tx *orch.Tx, name string, at int64) error {
 	return err
 }
 
-// ofTask picks a task's delegations. SQLite uses their partial index only when told what it leaves out.
+// SQLite uses the delegations' partial index only when told what it leaves out.
 const ofTask = `bot_task = ? AND bot_task != ''`
 
 // dropTask removes the task with everything it owns but its files, which it names.

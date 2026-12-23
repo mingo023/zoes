@@ -181,8 +181,7 @@ func (s *Subagents) Restored(shown []proto.Item, fn func([]timeline.Event)) {
 	}
 }
 
-// Written passes fn each line the sub-agents wrote by until that no earlier call passed, for Turns.Others: a
-// transcript read again counts each under the same turn. Only one goroutine calls it.
+// For Turns.Others: a transcript read again counts each line under the same turn. Only one goroutine calls it.
 func (s *Subagents) Written(until time.Time, fn func(Line)) {
 	for _, name := range s.transcripts() {
 		f, err := os.Open(name)

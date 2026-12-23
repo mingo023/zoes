@@ -8,7 +8,6 @@ import (
 	"pocketd/internal/proto"
 )
 
-// runs has session run command while do goes on, as its agent records it.
 func (b *bench) runs(session, command string, do func()) {
 	b.t.Helper()
 	b.mu.Lock()
@@ -52,7 +51,7 @@ func TestOnlyACommitARunIsSeenToMakeTakesTheTaskOutOfReview(t *testing.T) {
 	for name, c := range map[string]struct {
 		agent string
 		run   func(b *bench, id, worker string) (session string)
-		while string // the command the run is at when the commit is made
+		while string
 		ours  bool
 	}{
 		"the owner's, during a comment's turn":              {"", comment, "", false},
@@ -126,7 +125,7 @@ func TestWhichCommandsCanMakeACommit(t *testing.T) {
 		"git add -A":                                         false,
 		"echo commit":                                        false,
 	} {
-		if commits.MatchString(command) != want {
+		if gitCommitCommand.MatchString(command) != want {
 			t.Errorf("%s: %v", command, !want)
 		}
 	}

@@ -137,11 +137,10 @@ type (
 		// Project is the project the call names, for a caller in none; a path here, ignored with an Environment.
 		Project string `json:"project,omitempty"`
 		// Goal is the goal the task works toward; a hand-off with one makes the bot it goes to answer for it.
-		Goal string `json:"goal,omitempty"`
-		// BotTask is the bot task it is a run of. Started says its owner already let that task start.
+		Goal    string `json:"goal,omitempty"`
 		BotTask string `json:"botTask,omitempty"`
 		Started bool   `json:"started,omitempty"`
-		// Worktree, or Branch in a new worktree, is where a new worker goes on with another's work. Only pocketd sets them.
+		// Only pocketd sets them.
 		Worktree string `json:"worktree,omitempty"`
 		Branch   string `json:"branch,omitempty"`
 	}
@@ -159,7 +158,7 @@ type (
 		CompletionWake string         `json:"completionWake,omitempty"`
 		WorkState      string         `json:"workState,omitempty"`
 		Stopped        bool           `json:"stopped,omitempty"`
-		Lost           bool           `json:"lost,omitempty"` // nobody asked for the cancel
+		Lost           bool           `json:"lost,omitempty"`
 		// Turn is the child's turn whose end settles the task.
 		Turn int64 `json:"turn,omitempty"`
 		// Brief is the prompt a follow-up opens with.
@@ -1038,7 +1037,6 @@ func launchEffect(t Delegation, parent Session, fromBot bool) Effect {
 	return e
 }
 
-// continueEffect has launch e run in p's worktree, or in a new one on its branch.
 func continueEffect(e Effect, p DelegatePayload) Effect {
 	var l LaunchPayload
 	json.Unmarshal(e.Payload, &l)
@@ -1405,7 +1403,6 @@ func WakeText(tasks []Delegation) string {
 	return b.String()
 }
 
-// clipped is text's first limit bytes at most, cut between characters.
 func clipped(text string, limit int) string {
 	if len(text) <= limit {
 		return text

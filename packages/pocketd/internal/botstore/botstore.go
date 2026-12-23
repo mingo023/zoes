@@ -22,7 +22,7 @@ const (
 	Owner = "owner"
 
 	KindChat, KindDelegated, KindWorker, KindAutomation, KindTask = "chat", "delegated", "worker", "automation", "task"
-	// KindReview is a second opinion on a task's branch. It runs at ask, whatever its bot's access.
+	// It runs at ask, whatever its bot's access.
 	KindReview                 = "review"
 	IdentityApp, IdentityOwner = "app", "owner"
 	// MaxChainDepth is how many hops a bot chain may go below its root; plain sessions keep orch.Limits.Depth.
@@ -80,13 +80,12 @@ type Bot struct {
 	// Brief is what the bot that made it said to start with; its kickoff turn carries it.
 	Brief string
 	// Reviews lets pocketd read the bot's work for failures worth a next step, shown as suggestions.
-	Reviews bool
-	// TasksAtOnce is how many tasks of its queue it works on at once.
+	Reviews     bool
 	TasksAtOnce int
 	CreatedAt   int64
 	Position    int
-	// QueueHeld is the owner's pause as a copy of their bot has it: it holds the task queue alone, so Paused stays false
-	// there and everything else runs as the owner's computer decides.
+	// Set on a copy only, for its owner's pause. It holds the task queue alone, so Paused stays false there and
+	// everything else runs as the owner's computer decides.
 	QueueHeld bool
 }
 

@@ -53,7 +53,6 @@ func TestAnotherComputersPocketdReachesOnlyTheBotsItRunsHere(t *testing.T) {
 	}
 
 	list := proto.BotTaskRequest{Type: "bottask.list", BotIDs: []string{mine, theirs, "gone", third}}
-	// "gone" may yet be opened here, so it is watched.
 	if watch, err := c.scopeToComputer(&list); err != nil || !slices.Equal(list.BotIDs, []string{theirs}) || !slices.Equal(watch, []string{theirs, "gone"}) {
 		t.Fatalf("list = %v, watched %v, %v", list.BotIDs, watch, err)
 	}
@@ -94,7 +93,6 @@ func TestALinkedHostsRowsAreCountedFilteredAndPagedWithThisComputers(t *testing.
 	if got, counts, _ := ids(proto.BotTaskRequest{}); !slices.Equal(got, []string{"1", "2"}) || counts != (proto.WorkCounts{Needs: 1, Review: 1}) {
 		t.Fatalf("all = %v, %+v", got, counts)
 	}
-	// This computer's list comes filtered; the states asked for filter the host's here, and narrow no count.
 	if got, counts, _ := ids(proto.BotTaskRequest{States: []string{proto.WorkStateNeeds}}); !slices.Equal(got, []string{"1"}) || counts.Review != 1 {
 		t.Fatalf("needing = %v, %+v", got, counts)
 	}

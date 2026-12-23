@@ -308,7 +308,7 @@ func (h *Host) Proof(ctx context.Context, botID, id string) (proto.BotProof, err
 	return h.prove(ctx, b, s.Cwd, s.Branch, t.PR)
 }
 
-// prove is what to check before merging the pull request of branch, checked out at tree. It must be known when that isn't zero.
+// When known isn't zero, the pull request must be that one.
 func (h *Host) prove(ctx context.Context, b botstore.Bot, tree, branch string, known proto.PRRef) (proto.BotProof, error) {
 	if h.ReadProof == nil {
 		return proto.BotProof{Problem: string(github.NoPR)}, nil

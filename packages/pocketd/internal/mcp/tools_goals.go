@@ -86,8 +86,7 @@ func goalCommand(kind string) func(context.Context, *Call) (any, error) {
 	}
 }
 
-// openGoalTask opens the task a new goal is the criteria of. A goal stays one without it when its session may open
-// none, such as one already on a task.
+// A goal stays one without a task when its session may open none, such as one already on a task.
 func openGoalTask(c *Call, view map[string]any, n bottask.NewTask) {
 	t, err := c.Tasks.Open(c.Caller.ID, n)
 	if err != nil {

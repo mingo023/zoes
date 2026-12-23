@@ -61,9 +61,8 @@ type remote struct {
 	ready  chan struct{}
 	client *Client
 	// listed closes once the host has answered with its sessions and open asks, or can't.
-	listed chan struct{}
-	// readBy, set while Follow adopts, cuts the timeline read short.
-	readBy time.Time
+	listed       chan struct{}
+	readDeadline time.Time
 	// prev is the host's remote before this one, whose cursors this one takes up once finished closes.
 	prev     *remote
 	finished chan struct{}
@@ -439,8 +438,8 @@ func (r *remote) page(theirs string) bool {
 
 func (r *remote) timeline(theirs, from string, seq int64) (proto.AgentTimeline, error) {
 	by := time.Now().Add(10 * time.Second)
-	if !r.readBy.IsZero() {
-		by = r.readBy
+	if !r.readDeadline.IsZero() {
+		by = r.readDeadline
 	}
 	ctx, cancel := context.WithDeadline(context.Background(), by)
 	defer cancel()

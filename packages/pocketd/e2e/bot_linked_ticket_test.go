@@ -18,8 +18,7 @@ func openCall(title string) string {
 	return `mcp bot_task_open {"title":"` + title + `","request":"Look"}`
 }
 
-// movedBot is a bot that filed a ticket per title here and was then moved to a linked computer: theirs is its Home
-// chat's id there.
+// theirs is its Home chat's id on the linked computer.
 func movedBot(t *testing.T, mac *Harness, titles ...string) (phone *Phone, bot, home, theirs string, tickets []proto.Ticket) {
 	t.Helper()
 	phone = mac.Owner(proto.CapBotsV2, proto.CapOrchestrator, proto.CapBoard, proto.CapBoardComments)
@@ -35,7 +34,6 @@ func movedBot(t *testing.T, mac *Harness, titles ...string) (phone *Phone, bot, 
 	return phone, bot, b.HomeAgentID, theirs, tickets
 }
 
-// saidThere waits for the end of the turn of id that says text.
 func saidThere(h *Harness, p *Phone, id, text string) {
 	h.eventually("the end of the turn that says "+text, func() bool {
 		items := scriptedItems(p, id)
@@ -58,8 +56,6 @@ func refusals(t *testing.T, p *Phone, id string) (refused int) {
 	return refused
 }
 
-// A bot's ticket turn opens no task on the linked computer either, where the wake arrives as a prompt from this one,
-// nor does the turn its worker there wakes. The owner's turns there open tasks as before, sent from either computer.
 func TestAMovedBotsTicketTurnOpensNoTaskOnTheLinkedComputer(t *testing.T) {
 	mac, host := linkedHost(t)
 	phone, bot, home, theirs, tickets := movedBot(t, mac, "moved-ticket")
@@ -91,8 +87,6 @@ func TestAMovedBotsTicketTurnOpensNoTaskOnTheLinkedComputer(t *testing.T) {
 	}
 }
 
-// A hand-off a ticket turn makes to a bot on the linked computer is answered, also when it waited for the owner's turn
-// there, and neither the turn that answers it nor the one its answer wakes here opens a task.
 func TestAHandOffFromATicketTurnToABotOnALinkedHostIsAnsweredAndOpensNoTask(t *testing.T) {
 	mac, host := linkedHost(t)
 	phone := mac.Owner(proto.CapBotsV2, proto.CapOrchestrator, proto.CapBotTasksV2, proto.CapBoard, proto.CapBoardComments)
@@ -141,7 +135,7 @@ func TestAHandOffFromATicketTurnToABotOnALinkedHostIsAnsweredAndOpensNoTask(t *t
 	}
 }
 
-// linkTo is a second connection from the parent's pocketd, for what its own queue would otherwise hold back.
+// A second connection from the parent's pocketd, for what its own queue would otherwise hold back.
 func linkTo(host *Harness) *Phone {
 	p := host.DialOwner()
 	p.Send(map[string]any{"type": "hello", "id": "h", "clientId": "pocketd-host-link", "protocolVersion": 3})
@@ -149,8 +143,6 @@ func linkTo(host *Harness) *Phone {
 	return p
 }
 
-// A ticket's wake that waits behind a turn on the linked computer is still one after its pocketd restarts, and arrives
-// once, whether this computer holds it meanwhile or the one it was sent to.
 func TestATicketWakeWaitingForALinkedComputerOpensNoTaskAfterARestart(t *testing.T) {
 	mac, host := linkedHost(t)
 	phone, bot, home, theirs, tickets := movedBot(t, mac, "late-ticket")

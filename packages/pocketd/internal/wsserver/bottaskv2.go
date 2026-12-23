@@ -22,18 +22,14 @@ import (
 	"pocketd/internal/registry"
 )
 
-// BotTasks are the tasks of this computer's bots, and what linked hosts last said of theirs.
 type BotTasks interface {
 	bottask.Service
 	hosts.TaskMirror
 	NeedsBranch(project, name string) bool
 }
 
-// workTimeout bounds one bottask.* request, a forwarded one included.
 const workTimeout = 3 * time.Minute
 
-// botTaskVerb serves bot.starters and the bottask.* verbs: to the owner's clients, and to the owner's pocketd on another
-// computer for the bots it runs here.
 func (c *conn) botTaskVerb(m proto.ClientMessage) error {
 	s := c.s
 	if s.BotTasks == nil || s.Bots == nil || !slices.Contains(c.caps, proto.CapBotTasksV2) {
@@ -88,9 +84,8 @@ func (c *conn) botTaskVerb(m proto.ClientMessage) error {
 	return nil
 }
 
-// scopeToComputer holds another computer's pocketd to the bots it runs here. The link says nothing of which computer it
-// is, so the first bot it names does. A list keeps those of its bots that are here; watch has as well those never opened
-// here, whose tasks are told of once they are.
+// The link says nothing of which computer it is, so the first bot it names does. watch has as well the bots never
+// opened here, whose tasks are told of once they are.
 func (c *conn) scopeToComputer(r *proto.BotTaskRequest) (watch []string, err error) {
 	named := r.BotIDs
 	if r.Type != "bottask.list" {
@@ -141,15 +136,12 @@ func (s *Server) registryFile() registry.File {
 	return s.Registry.Load()
 }
 
-// watchWork has this conn told of the changes to the tasks of bots, or of every task for none named.
 func (c *conn) watchWork(bots []string) {
 	if _, watched := c.s.workFeeds.Swap(c, bots); !watched {
 		context.AfterFunc(c.ctx, func() { c.s.workFeeds.Delete(c) })
 	}
 }
 
-// BotTasksChanged is bottask.Tasks.Notify, and hears linked hosts' changes: it tells the watching conns what to read
-// again.
 func (s *Server) BotTasksChanged(botID, taskID string, sections ...string) {
 	msg := proto.NewWorkChanged(botID, taskID, sections)
 	s.workFeeds.Range(func(k, v any) bool {
@@ -163,8 +155,6 @@ func (s *Server) BotTasksChanged(botID, taskID string, sections ...string) {
 	}
 }
 
-// attentionChanged has the bot list sent again when a task of botID, or of any bot for "", began or stopped waiting on
-// its owner.
 func (s *Server) attentionChanged(botID string) {
 	if s.Bots == nil {
 		return
@@ -185,7 +175,6 @@ func (s *Server) attentionChanged(botID string) {
 	}
 }
 
-// attention is needs or review when a task of b waits on its owner, needs first, else "".
 func (s *Server) attention(b botstore.Bot) string {
 	if s.BotTasks == nil {
 		return ""
@@ -208,7 +197,6 @@ func (s *Server) attention(b botstore.Bot) string {
 	return most
 }
 
-// mirrorRows are the rows linked hosts told of bot botID, each naming its host.
 func (s *Server) mirrorRows(botID string) []proto.WorkRow {
 	kept, err := s.BotTasks.MirrorRows(botID)
 	if err != nil {
@@ -225,7 +213,6 @@ func (s *Server) mirrorRows(botID string) []proto.WorkRow {
 	return rows
 }
 
-// workDone answers request id with err, keeping its code.
 func (c *conn) workDone(id string, err error) {
 	var refused *proto.Error
 	var failure *orch.Failure
@@ -250,7 +237,7 @@ func (c *conn) workDone(id string, err error) {
 	}
 }
 
-// work answers r. linked says another computer's pocketd asks, which never gets an answer from a third.
+// linked: another computer's pocketd asks, which never gets an answer from a third.
 func (s *Server) work(ctx context.Context, r proto.BotTaskRequest, linked bool) (any, error) {
 	if r.Type == "bottask.list" {
 		if !linked {
@@ -295,7 +282,6 @@ func isNotFound(err error) bool {
 	return errors.As(err, &f) && f.Code == orch.CodeNotFound
 }
 
-// workHere answers r from the tasks kept here.
 func (s *Server) workHere(ctx context.Context, r proto.BotTaskRequest) (any, error) {
 	t := s.BotTasks
 	switch r.Type {
@@ -357,10 +343,8 @@ func isRead(verb string) bool {
 	return false
 }
 
-// workAway answers r on a task that host keeps: it has the host answer, or for a read shows what it last said.
 func (s *Server) workAway(ctx context.Context, b botstore.Bot, host string, r proto.BotTaskRequest) (any, error) {
 	if host != b.RunsOn {
-		// The bot moved: its task stayed where it was opened, and can only be shown.
 		if !isRead(r.Type) {
 			return nil, &orch.Failure{Code: orch.CodeUnavailable, Message: "This task stayed on " + s.hostName(host) + ", where it was opened. It can only be shown."}
 		}
@@ -391,17 +375,14 @@ func (s *Server) hostName(id string) string {
 	return id
 }
 
-// followWait is the longest a bottask.get or a prompt waits for this computer to follow a session of a linked host.
 const followWait = 3 * time.Second
 
-// workThere has the pocketd of host answer r, and keeps what it says.
 func (s *Server) workThere(ctx context.Context, b botstore.Bot, host string, r proto.BotTaskRequest) (any, error) {
 	if s.TaskHosts == nil {
 		return nil, &orch.Failure{Code: orch.CodeUnavailable, Message: "Linked hosts are off"}
 	}
 	switch r.Type {
 	case "bottask.file":
-		// Kept here once opened.
 		if f, ok := s.keptFile(b.ID, r); ok {
 			return f, nil
 		}
@@ -452,8 +433,6 @@ func (s *Server) keptFile(botID string, r proto.BotTaskRequest) (proto.WorkBlob,
 	return proto.NewWorkBlob(r.ID, botID, r.TaskID, r.FileID, name, data), true
 }
 
-// keepReply mirrors what host answered r with, so the list shows a change at once and an offline host's task still
-// shows what a client opened.
 func (s *Server) keepReply(host string, r proto.BotTaskRequest, raw []byte, reply any) {
 	save := func(taskID, part string, body []byte) {
 		if err := s.BotTasks.SaveMirror(bottask.Mirrored{Host: host, BotID: r.BotID, TaskID: taskID, Part: part, Body: body, UpdatedAt: time.Now().UnixMilli()}); err != nil {
@@ -495,7 +474,6 @@ func (s *Server) keepReply(host string, r proto.BotTaskRequest, raw []byte, repl
 	}
 }
 
-// fromHost is reply raw of host under request id id, with the host's session and ask ids tagged.
 func (s *Server) fromHost(host, id string, raw []byte) (any, error) {
 	var head struct{ Type string }
 	if err := json.Unmarshal(raw, &head); err != nil {
@@ -556,7 +534,7 @@ func decodeReply[T any](raw []byte, change func(*T)) (any, error) {
 	return v, nil
 }
 
-// hostRow is a row of host as this computer shows it: the project under its id here, matched by name.
+// The project is under its id here, matched by name.
 func hostRow(r *proto.WorkRow, host string, f registry.File) {
 	r.Host = host
 	if id := projectNamed(f, r.ProjectName); id != "" {
@@ -564,7 +542,6 @@ func hostRow(r *proto.WorkRow, host string, f registry.File) {
 	}
 }
 
-// workSaved answers a read from what host last said, marked as a copy.
 func (s *Server) workSaved(b botstore.Bot, host string, r proto.BotTaskRequest) (any, error) {
 	gone := &orch.Failure{Code: orch.CodeUnavailable, Message: s.hostName(host) + " needs to be online to show this."}
 	var part string
@@ -614,7 +591,6 @@ func (s *Server) workSaved(b botstore.Bot, host string, r proto.BotTaskRequest) 
 	return reply, err
 }
 
-// workList lists this computer's tasks and the mirrored ones of linked hosts as one.
 func (s *Server) workList(ctx context.Context, r proto.BotTaskRequest) (proto.WorkList, error) {
 	bots, err := s.Bots.Bots()
 	if err != nil {
@@ -695,7 +671,6 @@ func (s *Server) workList(ctx context.Context, r proto.BotTaskRequest) (proto.Wo
 	return proto.NewWorkList(r.ID, l.Rows, l.Counts, l.Hosts, l.Cursor), nil
 }
 
-// matchedThere are the tasks of online hosts that match r's query, as each host says now.
 func (s *Server) matchedThere(ctx context.Context, asked map[string][]string, r proto.BotTaskRequest) map[[2]string]bool {
 	matched := map[[2]string]bool{}
 	if r.Query == "" || s.TaskHosts == nil {
@@ -717,7 +692,7 @@ func (s *Server) matchedThere(ctx context.Context, asked map[string][]string, r 
 	return matched
 }
 
-// everyRow reads the list r asks a host for, page by page, up to the first that fails.
+// Up to the first page that fails.
 func everyRow(call func(proto.BotTaskRequest) (json.RawMessage, error), r proto.BotTaskRequest) ([]proto.WorkRow, error) {
 	var rows []proto.WorkRow
 	for {
@@ -736,8 +711,6 @@ func everyRow(call func(proto.BotTaskRequest) (json.RawMessage, error), r proto.
 	}
 }
 
-// mergeWork is local, the whole of this computer's answer to r, with away's rows that r asks for, sorted and cut to r's
-// page.
 func mergeWork(local proto.WorkList, away []proto.WorkRow, r proto.BotTaskRequest, matched map[[2]string]bool) (proto.WorkList, error) {
 	here := map[[2]string]bool{}
 	for _, row := range local.Rows {
@@ -766,8 +739,7 @@ func mergeWork(local proto.WorkList, away []proto.WorkRow, r proto.BotTaskReques
 	return proto.WorkList{Rows: rows, Counts: counts, Cursor: next}, err
 }
 
-// moveWork opens the planned tasks of bot botID, moved from from to to, again where it now runs, and closes them where
-// they were. A task that can't be opened again stays.
+// A task that can't be opened again stays.
 func (s *Server) moveWork(ctx context.Context, botID, from string) {
 	if s.BotTasks == nil {
 		return
@@ -822,10 +794,8 @@ func queuePosition(r proto.WorkRow) int {
 	return r.Queue.Position
 }
 
-// moveWait is how long a moved bot has to open where it now runs.
 const moveWait = 2 * time.Minute
 
-// waitMoved is bot botID once the computer it moved to has it, which it does once its Home chat opened there.
 func (s *Server) waitMoved(ctx context.Context, botID string) (botstore.Bot, error) {
 	ctx, cancel := context.WithTimeout(ctx, moveWait)
 	defer cancel()

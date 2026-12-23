@@ -271,7 +271,6 @@ func (c *conn) promptPayload(m proto.ClientMessage) orch.SendPayload {
 	return orch.SendPayload{Text: m.Text, Mode: mode, Origin: origin, Refs: m.Refs, Handoff: m.Handoff}
 }
 
-// fromParent says c is the pocketd of the computer this one is linked to.
 func (c *conn) fromParent() bool {
 	return c.clientID == "pocketd-host-link" && c.direct == nil && c.who.Kind == peer.Owner
 }
@@ -300,8 +299,7 @@ func logRefused(session string, err error) {
 	log.Printf("prompt refused: session=%.8s code=%s reason=%s", session, f.Code, f.Message)
 }
 
-// remoteSession says m prompts a linked host's session, a bot's Home chat or a worker started there. It takes the
-// owner's messages here, so that what is sent while its host is away waits for it.
+// It takes the owner's messages here, so what is sent while its host is away waits for it.
 func (c *conn) remoteSession(e *orch.Engine, m proto.ClientMessage) bool {
 	if m.Type != "agent.prompt" || !hosts.Tagged(m.AgentID) {
 		return false

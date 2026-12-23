@@ -10,7 +10,6 @@ import (
 	"pocketd/internal/proto"
 )
 
-// taskEngine has a bot's Home chat "home" mid-turn, whose workers run in "child-1".
 func taskEngine(t *testing.T) (*Engine, *Store, *fakeEffector, *Sink) {
 	t.Helper()
 	s := openTest(t)

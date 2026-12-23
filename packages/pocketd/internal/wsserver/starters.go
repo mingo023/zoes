@@ -51,8 +51,7 @@ const starterWakeID = "starter_"
 
 var errNoProject = errors.New("Choose a project to turn this on.")
 
-// starterWakes are the starter schedules that have no project yet, each as an automation that is off and in no
-// folder. Only clients are told of them: the scheduler has none to fire.
+// Only clients are told of them: the scheduler has none to fire.
 func (s *Server) starterWakes() []proto.Automation {
 	if s.Bots == nil {
 		return nil

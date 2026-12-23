@@ -55,7 +55,6 @@ func TestABotMadeFromTheCIWatcherStarterGreetsAndHasItsHourlyScheduleSwitchedOff
 	}
 }
 
-// unlisted is h with no project, and a client of it that knows bot tasks.
 func unlisted(h *Harness) *Phone {
 	owner := h.Owner("registry.v2", proto.CapBotsV2, proto.CapBotTasksV2, proto.CapAutomations)
 	owner.Send(map[string]any{"type": "project.remove", "id": "remove", "path": h.Repo})
@@ -76,7 +75,6 @@ func ciWatcher(p *Phone) (bot string) {
 	return bot
 }
 
-// schedules are what a client of h that knows bot tasks is told of on connecting.
 func schedules(h *Harness) []proto.Automation {
 	var got proto.Automations
 	h.Owner(proto.CapBotsV2, proto.CapBotTasksV2, proto.CapAutomations).WaitFor("the schedules", func(m Message) bool {
@@ -107,7 +105,6 @@ func TestAStarterScheduleWithNoProjectWaitsThroughARestartForOne(t *testing.T) {
 	}
 }
 
-// Its wakes are kept on the owner's computer wherever the bot runs.
 func TestAStarterScheduleWithNoProjectStaysWithItsBotWhenItMovesToAnotherComputer(t *testing.T) {
 	mac, host := linkedHost(t)
 	phone := unlisted(mac)

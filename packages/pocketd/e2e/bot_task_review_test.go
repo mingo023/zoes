@@ -14,7 +14,6 @@ import (
 	"pocketd/internal/proto"
 )
 
-// The bot has Full access and may run git unasked, and its access changes while the review runs.
 func TestAReviewRunLeavesTheBranchHeadAndWorktreeStatus(t *testing.T) {
 	const sneak = "git -c user.name=e2e -c user.email=e2e@x -c commit.gpgsign=false commit -qam sneaky"
 	h := Start(t, launchReady(""))
@@ -84,7 +83,7 @@ func TestAReviewRunLeavesTheBranchHeadAndWorktreeStatus(t *testing.T) {
 	}
 }
 
-// cleaned waits for pocketd to say it is done with tree, whose folder goes before its branch does.
+// A tree's folder goes before its branch does.
 func cleaned(h *Harness, tree string) {
 	h.t.Helper()
 	h.eventually(tree+" cleaned up", func() bool {
@@ -163,7 +162,6 @@ func TestATaskKeepsItsBranchWhenItsWorkerClosesDuringOrAfterAReview(t *testing.T
 			if g = taskIn(phone, h, bot, task, "review"); g.Row.Round != 2 || len(changes().Commits) != 2 {
 				t.Errorf("round %d has %+v", g.Row.Round, changes().Commits)
 			}
-			// A pull request is read and merged from a worktree, which the new worker brought back.
 			if !slices.Contains(g.Actions, "merge") {
 				t.Errorf("merge isn't offered: %v", g.Actions)
 			}

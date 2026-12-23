@@ -20,10 +20,9 @@ import (
 	"pocketd/internal/proto"
 )
 
-// requestsKept is how long a request id answers with what it did.
 const requestsKept = 7 * 24 * time.Hour
 
-// Do runs r once per bot and RequestID: the check of what it was decided on, its change and its answer are one write.
+// The revision check, the change and the answer are one write.
 func (s *Tasks) Do(ctx context.Context, r proto.BotTaskRequest) (proto.WorkDone, error) {
 	b, err := s.botFor(r.BotID)
 	if err != nil {
@@ -105,7 +104,6 @@ func (s *Tasks) answer(tx *orch.Tx, r proto.BotTaskRequest, hash string, done pr
 	return err
 }
 
-// projectFor is the id of the project a task of b is for, given by its path as delegations have it, or b's own for "".
 func (s *Tasks) projectFor(b botstore.Bot, path string) (string, error) {
 	id := b.Project
 	if path != "" {
@@ -125,7 +123,7 @@ func (s *Tasks) create(b botstore.Bot, r proto.BotTaskRequest, hash string) (pro
 	if err != nil {
 		return proto.WorkDone{}, err
 	}
-	t := Task{ID: newID("bt_"), BotID: b.ID, Title: titleOf(r.Text), Request: strings.TrimSpace(r.Text), Project: project, Origin: proto.WorkOriginOwner}
+	t := Task{ID: newID("bt_"), BotID: b.ID, Title: titleOf(r.Text), Request: strings.TrimSpace(r.Text), ProjectID: project, Origin: proto.WorkOriginOwner}
 	if r.SuggestionID != "" {
 		t.Origin, t.OriginID = proto.WorkOriginSuggestion, r.SuggestionID
 	}
@@ -175,7 +173,6 @@ func (s *Tasks) create(b botstore.Bot, r proto.BotTaskRequest, hash string) (pro
 	return done, nil
 }
 
-// putNew writes a task just opened, with a goal beneath it for its criteria.
 func putNew(tx *orch.Tx, t *Task, criteria []string, by proto.WorkActor) error {
 	if len(criteria) > 0 && t.GoalID == "" {
 		g := orch.Goal{ID: "goal_" + t.ID, Owner: t.BotID, Text: t.Title, State: orch.GoalOpen, Attempts: []orch.Attempt{}, History: []orch.GoalEvent{}, CreatedAt: t.CreatedAt, UpdatedAt: t.CreatedAt}
@@ -193,13 +190,11 @@ func putNew(tx *orch.Tx, t *Task, criteria []string, by proto.WorkActor) error {
 	return logEvent(tx, *t, proto.WorkEvent{Kind: proto.WorkEventOpened, Actor: by, At: t.CreatedAt, Text: clip(t.Request, 600)})
 }
 
-// titleOf is the first line of what was asked, cut to a title.
 func titleOf(text string) string {
 	line, _, _ := strings.Cut(strings.TrimSpace(text), "\n")
 	return clip(line, 120)
 }
 
-// change runs every verb but create on the task as it is now.
 func (s *Tasks) change(ctx context.Context, r proto.BotTaskRequest, hash string) (proto.WorkDone, error) {
 	merges := r.Type == "bottask.merge"
 	claim := s.merging(r.TaskID)
@@ -215,7 +210,7 @@ func (s *Tasks) change(ctx context.Context, r proto.BotTaskRequest, hash string)
 	}
 	s.logRuns(v)
 	warned := r.RunsRevision != "" && (r.Type == "bottask.stop" || r.Type == "bottask.close")
-	merged := merges && claim.pr != nil
+	merged := merges && claim.merged != nil
 	if r.Revision != "" && r.Revision != s.revision(v) && !merged || warned && r.RunsRevision != s.runsNow(ctx, v) {
 		return proto.WorkDone{}, refuse(proto.CodeStale, "This task changed since you read it. Look at it again, then decide")
 	}
@@ -270,7 +265,6 @@ func (s *Tasks) change(ctx context.Context, r proto.BotTaskRequest, hash string)
 	return done, nil
 }
 
-// verb steps v as r asks. after is what else goes in the same write, nil for nothing.
 func (s *Tasks) verb(ctx context.Context, v *view, r proto.BotTaskRequest) (after func(*orch.Tx) error, err error) {
 	say := func(kind, text string) { v.log(kind, byOwner, proto.WorkEvent{Text: clip(text, 600)}) }
 	switch r.Type {
@@ -332,7 +326,7 @@ func (s *Tasks) verb(ctx context.Context, v *view, r proto.BotTaskRequest) (afte
 		if !launch.CanRunBots(r.Agent) {
 			return nil, refuse(orch.CodeInvalid, "This agent can't give a second opinion")
 		}
-		if err := v.step(Event{Kind: evReview, Diff: changed(*b)}); err != nil {
+		if err := v.step(Event{Kind: evSecondOpinion, Diff: changed(*b)}); err != nil {
 			return nil, err
 		}
 		v.runs = append(v.runs, &Run{ID: newID("br_"), TaskID: v.ID, Round: v.Round, Kind: proto.WorkRunReview, Actor: r.Agent, ActorName: "Second opinion", Agent: r.Agent, BranchID: b.ID,
@@ -379,7 +373,6 @@ func (s *Tasks) sendBack(v *view, r proto.BotTaskRequest) (after func(*orch.Tx) 
 	}, nil
 }
 
-// queue is the bot's planned tasks that wait their turn, in order.
 func queue(q querier, bot string) ([]string, error) {
 	return all(q, func(row scanner) (id string, err error) { return id, row.Scan(&id) },
 		`SELECT id FROM bot_tasks WHERE bot_id = ? AND state = ? AND queue_ord IS NOT NULL ORDER BY queue_ord, id`, bot, proto.WorkStatePlanned)
@@ -409,7 +402,6 @@ func move(tx *orch.Tx, t Task, before string) error {
 	return requeue(tx, slices.Insert(ids, at, t.ID))
 }
 
-// revision names what an owner decides on: v's round, state and last hand-in, and where its branches are.
 func (s *Tasks) revision(v *view) string {
 	h := sha256.New()
 	id := ""
@@ -427,7 +419,6 @@ func (s *Tasks) revision(v *view) string {
 	return hex.EncodeToString(h.Sum(nil))
 }
 
-// unlanded is how many commits of b the mainline lacks, as its owner is told.
 func unlanded(b Branch, pr *proto.WorkPRState) int {
 	if pr != nil && pr.State == "MERGED" { // git can't tell a squash merge
 		return 0
@@ -435,7 +426,6 @@ func unlanded(b Branch, pr *proto.WorkPRState) int {
 	return unmerged(b)
 }
 
-// runsRevision names what Stop and Close warn about: the active runs, and left, each branch's unlanded commits.
 func runsRevision(v *view, left map[string]int) string {
 	var parts []string
 	for _, r := range v.runs {

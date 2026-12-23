@@ -24,7 +24,6 @@ const (
 	refComment = "comment"
 )
 
-// touch has task id looked at soon, once however often it is asked for.
 func (s *Tasks) touch(ids ...string) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
@@ -62,15 +61,13 @@ func (s *Tasks) stopped() bool {
 	return s.done
 }
 
-// skips says a look at task id has to wait: Fire or a merge has it, and looks once it is done.
 func (s *Tasks) skips(id string) bool {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	return s.done || slices.Contains(s.held, id) || s.merges[id] != nil
 }
 
-// look brings task id level with its sessions: it reads what they came to, steps the task and does what that leaves to
-// do. It decides from what is there now, so a missed or repeated look changes nothing.
+// Decides from what is there now, so a missed or repeated look changes nothing.
 func (s *Tasks) look(id string) {
 	if s.skips(id) {
 		return
@@ -92,8 +89,8 @@ func (s *Tasks) look(id string) {
 		return
 	}
 	s.pay(v)
-	if v.again > 0 {
-		s.touchIn(v.again, id)
+	if v.lookAgainIn > 0 {
+		s.touchIn(v.lookAgainIn, id)
 	}
 }
 
@@ -108,7 +105,6 @@ func (s *Tasks) read(id string) (*view, error) {
 	return v, s.observe(v)
 }
 
-// commit writes v and tells whoever listens.
 func (s *Tasks) commit(v *view) error {
 	var files []string
 	if err := s.store.Tx(func(tx *orch.Tx) (err error) {
@@ -127,7 +123,6 @@ func (s *Tasks) commit(v *view) error {
 	return nil
 }
 
-// changed tells clients of v's writes, and the queue when v's state moved.
 func (s *Tasks) changed(v *view) {
 	if len(v.sections) > 0 {
 		s.notify(v.BotID, v.ID, v.sections...)
@@ -138,7 +133,6 @@ func (s *Tasks) changed(v *view) {
 	}
 }
 
-// observe brings v's runs, branches and asks level with their sessions.
 func (s *Tasks) observe(v *view) error {
 	var err error
 	if v.workers, err = s.store.Delegations(ofTask+` ORDER BY created_at, rowid`, v.ID); err != nil {
@@ -185,9 +179,9 @@ func delegationOf(v *view, id string) *orch.Delegation {
 const continuePrefix = "bt_continue_"
 
 func (s *Tasks) observeWorker(v *view, d orch.Delegation) {
-	i := slices.IndexFunc(v.runs, func(r *Run) bool { return r.Worker == d.TaskID })
+	i := slices.IndexFunc(v.runs, func(r *Run) bool { return r.DelegationID == d.TaskID })
 	if i < 0 {
-		r := &Run{ID: newID("br_"), TaskID: v.ID, Round: v.Round, Kind: proto.WorkRunWorker, Actor: d.Title, ActorName: d.Title, Agent: d.Agent, Worker: d.TaskID,
+		r := &Run{ID: newID("br_"), TaskID: v.ID, Round: v.Round, Kind: proto.WorkRunWorker, Actor: d.Title, ActorName: d.Title, Agent: d.Agent, DelegationID: d.TaskID,
 			Continued: strings.HasPrefix(d.ClientRequestID, continuePrefix), StartedAt: d.CreatedAt}
 		if !d.AwaitsStart && len(runsIn(v, cmp.Or(d.ChildID, d.TaskID))) == 0 && d.CreatedAt > v.StateAt {
 			v.fresh, v.freshWork = true, true
@@ -223,8 +217,6 @@ func (s *Tasks) observeWorker(v *view, d orch.Delegation) {
 	}
 }
 
-// sessions are those that may hold a turn of v: its runs', its workers' parents and its bot's Home chat, where a wake
-// or a comment lands.
 func (s *Tasks) sessions(v *view) []string {
 	var out []string
 	add := func(id string) {
@@ -244,7 +236,6 @@ func (s *Tasks) sessions(v *view) []string {
 	return out
 }
 
-// homeOf is the bot's newest Home chat, open or not; "" when it never had one.
 func (s *Tasks) homeOf(bot string) string {
 	chats, err := s.store.HomeChats(bot)
 	if err != nil || len(chats) == 0 {
@@ -253,7 +244,6 @@ func (s *Tasks) homeOf(bot string) string {
 	return chats[len(chats)-1].ID
 }
 
-// roundAt is when v's round began, 0 for the first.
 func (s *Tasks) roundAt(v *view) (int64, error) {
 	if v.Round < 2 {
 		return 0, nil
@@ -269,8 +259,6 @@ func runsIn(v *view, session string) []*Run {
 	return slices.DeleteFunc(slices.Clone(v.runs), func(r *Run) bool { return r.Session != session })
 }
 
-// observeSession counts the turns of session that were for v. A Home chat is its bot's for everything, so only a turn
-// that named the task, or was prompted for it, counts there; every turn of a session of the task's own does.
 func (s *Tasks) observeSession(v *view, session string, refs []string, roundAt int64) error {
 	in := runsIn(v, session)
 	home := s.store.HomeOf(session)
@@ -293,7 +281,7 @@ func (s *Tasks) observeSession(v *view, session string, refs []string, roundAt i
 	if err != nil {
 		return err
 	}
-	v.pending = v.pending || waiting
+	v.promptPending = v.promptPending || waiting
 	turns, err := s.store.TurnsAfter(session, after)
 	if err != nil {
 		return err
@@ -312,21 +300,20 @@ func (s *Tasks) observeSession(v *view, session string, refs []string, roundAt i
 		s.observeTurn(v, session, t, said, roundAt)
 	}
 	for _, r := range runsIn(v, session) {
-		if r.Worker == "" && r.State == proto.WorkRunStarting {
+		if r.DelegationID == "" && r.State == proto.WorkRunStarting {
 			s.observeStart(v, r, waiting)
 		}
 	}
 	return nil
 }
 
-// botsOwn says session is one of the bot's own, which a worker of the task was started from.
 func (s *Tasks) botsOwn(v *view, session string) bool {
 	run, err := s.bots.RunOfAgent(session)
 	return err == nil && run.BotID == v.BotID && run.Kind != botstore.KindWorker
 }
 
 func (s *Tasks) observeTurn(v *view, session string, t orch.Turn, refs []string, roundAt int64) {
-	v.StartFails = 0
+	v.StartFailsInARow = 0
 	end := cmp.Or(t.EndedAt, v.now)
 	var r *Run
 	for _, x := range runsIn(v, session) {
@@ -343,14 +330,14 @@ func (s *Tasks) observeTurn(v *view, session string, t orch.Turn, refs []string,
 		v.runs = append(v.runs, r)
 	}
 	if t.EndedAt == 0 {
-		if r.Worker == "" {
+		if r.DelegationID == "" {
 			r.State, r.EndedAt = proto.WorkRunWorking, 0
 		}
 		return
 	}
 	usage, written := s.store.TurnResult(session, t)
 	if !written && v.now-t.EndedAt < resultShown.Milliseconds() {
-		v.again = 200 * time.Millisecond
+		v.lookAgainIn = 200 * time.Millisecond
 		return
 	}
 	r.LastTurn = t.ID
@@ -361,7 +348,7 @@ func (s *Tasks) observeTurn(v *view, session string, t orch.Turn, refs []string,
 		v.comments = append(v.comments, Comment{TaskID: v.ID, SentAt: v.now, WorkComment: proto.WorkComment{ID: "reply_" + strconv.FormatInt(t.ID, 10), Round: v.Round,
 			Kind: proto.WorkCommentReply, Author: v.BotID, Text: reply, At: t.EndedAt}})
 	}
-	if r.Worker != "" {
+	if r.DelegationID != "" {
 		return
 	}
 	if s.store.Holds(session, s.now()) && s.store.LastTurn(session).ID == t.ID {
@@ -392,10 +379,9 @@ func plus(a, b *proto.TurnUsage) *proto.TurnUsage {
 	return &proto.TurnUsage{InputTokens: a.InputTokens + b.InputTokens, OutputTokens: a.OutputTokens + b.OutputTokens, CacheReadTokens: a.CacheReadTokens + b.CacheReadTokens}
 }
 
-// observeStart fails own run r when its first turn never came.
 func (s *Tasks) observeStart(v *view, r *Run, waiting bool) {
 	open := r.Session != "" && s.host.SessionOpen(r.Session)
-	if waiting || open && v.now-r.StartedAt < s.wait.Lost.Milliseconds() {
+	if waiting || open && v.now-r.StartedAt < s.wait.FirstPromptTimeout.Milliseconds() {
 		return
 	}
 	if held := s.store.Holds(r.Session, s.now()); held {
@@ -407,7 +393,6 @@ func (s *Tasks) observeStart(v *view, r *Run, waiting bool) {
 	}
 }
 
-// observeAsks finds what r's session waits on its owner for. In a Home chat only r's own turn asks for the task.
 func (s *Tasks) observeAsks(v *view, r *Run) error {
 	if r.Session == "" {
 		return nil
@@ -416,7 +401,7 @@ func (s *Tasks) observeAsks(v *view, r *Run) error {
 	if err != nil || len(open) == 0 {
 		return err
 	}
-	if r.Worker == "" && r.State != proto.WorkRunWorking {
+	if r.DelegationID == "" && r.State != proto.WorkRunWorking {
 		return nil
 	}
 	for _, q := range open {
@@ -431,15 +416,14 @@ func (s *Tasks) observeAsks(v *view, r *Run) error {
 	return nil
 }
 
-// ended says r ended since v was read.
 func (s *Tasks) ended(v *view, r *Run) bool {
 	i := slices.IndexFunc(v.wasRuns, func(w Run) bool { return w.ID == r.ID })
 	return r.EndedAt != 0 && (i < 0 || v.wasRuns[i].EndedAt != r.EndedAt)
 }
 
-// observeBranch keeps the branch worker r is on: pocketd renames both it and its worktree once it knows what the work is.
+// pocketd renames the branch and its worktree once it knows what the work is.
 func (s *Tasks) observeBranch(v *view, r *Run) {
-	d := delegationOf(v, r.Worker)
+	d := delegationOf(v, r.DelegationID)
 	if d == nil || d.Isolation != "worktree" {
 		return
 	}
@@ -466,12 +450,11 @@ func (s *Tasks) observeBranch(v *view, r *Run) {
 	if d.PR != (proto.PRRef{}) {
 		b.PR = d.PR
 	}
-	if v.Project == "" {
-		v.Project = s.projectAt(project)
+	if v.ProjectID == "" {
+		v.ProjectID = s.projectAt(project)
 	}
 }
 
-// projectAt is the id of the project whose main checkout is path, "" for none.
 func (s *Tasks) projectAt(path string) string {
 	for _, p := range s.host.ProjectList() {
 		if p.Path == path {
@@ -481,7 +464,6 @@ func (s *Tasks) projectAt(path string) string {
 	return ""
 }
 
-// checkoutOf is the main checkout of a project given by its path or its name.
 func (s *Tasks) checkoutOf(project string) string {
 	for _, p := range s.host.ProjectList() {
 		if p.Path == project || p.Name == project {

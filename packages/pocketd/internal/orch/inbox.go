@@ -233,7 +233,6 @@ func questionChoices(raw json.RawMessage, answers map[string]string) (string, st
 	return excerpt(strings.Join(choices, " · "), 600), excerpt(strings.Join(picked, " · "), 600)
 }
 
-// AskTitle is what r asks, on one line.
 func AskTitle(r Request) string {
 	if r.Kind == "question" {
 		return excerpt(QuestionText(r.Payload), 160)
@@ -329,13 +328,11 @@ func (s *Store) workEvents(t Delegation) ([]proto.TaskEvent, error) {
 	return out, err
 }
 
-// WorkEvent is a TaskEvent with, for a tool call, the kind of its detail and the command it ran.
 type WorkEvent struct {
 	proto.TaskEvent
 	Tool, Command string
 }
 
-// WorkEvents are what session recorded from from to until; a task leaves out what belongs to another of the session's.
 func (s *Store) WorkEvents(session, task string, from, until int64) ([]WorkEvent, error) {
 	var out []WorkEvent
 	rows, err := s.db.Query(`SELECT id, kind, payload, state, created_at, closed_at, outcome, choice FROM requests WHERE session_id = ? AND created_at BETWEEN ? AND ?

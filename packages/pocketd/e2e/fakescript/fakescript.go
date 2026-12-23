@@ -28,8 +28,7 @@ import (
 	"strings"
 )
 
-// Agent does the lines only a fake agent knows how to show Zoes. Ask and Await
-// are false when the turn was interrupted.
+// Ask and Await are false when the turn was interrupted.
 type Agent interface {
 	Exec(command string, run func() (output string, code int))
 	Try(command string, run func() (output string, code int))
@@ -40,7 +39,6 @@ type Agent interface {
 	Say(text string)
 }
 
-// Find gives the lines of the script prompt calls for.
 func Find(prompt string) (lines []string, ok bool) {
 	dir := filepath.Join(os.Getenv("HOME"), "fake-script")
 	files, err := os.ReadDir(dir)
@@ -68,8 +66,7 @@ func Find(prompt string) (lines []string, ok bool) {
 	return strings.Split(string(b), "\n"), true
 }
 
-// Run does lines in the working directory. It is false when an interrupt cut
-// the script short.
+// False when an interrupt cut the script short.
 func Run(a Agent, lines []string) bool {
 	said := false
 	say := func(text string) {

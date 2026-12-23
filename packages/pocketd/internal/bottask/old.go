@@ -10,7 +10,6 @@ import (
 
 const oldWorkers = "old_workers"
 
-// adoptOld makes tasks of the workers bots' Home chats started before there were any, once.
 func (s *Tasks) adoptOld() error {
 	if marked(s.store.DB(), oldWorkers) {
 		return nil
@@ -24,21 +23,20 @@ func (s *Tasks) adoptOld() error {
 		return err
 	}
 	return s.store.Tx(func(tx *orch.Tx) error {
-		first := map[string]string{} // the task of each worker's session, which its follow-ups join
+		taskOfSession := map[string]string{}
 		for _, d := range ds {
 			if !orch.IsWorker(d) {
 				continue
 			}
-			id, follows := first[d.ChildID]
+			id, follows := taskOfSession[d.ChildID]
 			if !follows || d.ChildID == "" {
 				id = "bt_w_" + d.TaskID
-				first[d.ChildID] = id
+				taskOfSession[d.ChildID] = id
 			}
 			if err := s.adoptOne(tx, d, id, before(d), follows && d.ChildID != ""); err != nil {
 				return err
 			}
 		}
-		// What another kind of chat left going keeps none.
 		for _, d := range open {
 			if !slices.ContainsFunc(ds, func(x orch.Delegation) bool { return x.TaskID == d.TaskID }) {
 				if _, err := tx.Exec(`UPDATE delegations SET bot_task = ? WHERE task_id = ?`, orch.NoTask, d.TaskID); err != nil {
@@ -50,7 +48,6 @@ func (s *Tasks) adoptOld() error {
 	})
 }
 
-// before is the state of a task for a worker from before tasks: closed with how it ended, or as it is.
 func before(d orch.Delegation) Task {
 	t := Task{State: proto.WorkStateClosed, Reason: proto.WorkReasonBefore, StateAt: d.SettledAt}
 	switch {
@@ -73,8 +70,8 @@ func atStart(d orch.Delegation) Task {
 	return Task{State: proto.WorkStateWorking, Reason: proto.WorkReasonRunning, StateAt: d.CreatedAt}
 }
 
-// adopt makes tasks of the workers and hand-offs a bot's own session started without one, as a client's
-// bot.task.create does, or a pocketd that died between opening a task and starting its worker.
+// A client's bot.task.create, or a pocketd that died between opening a task and starting its worker, leaves workers on
+// no task.
 func (s *Tasks) adopt(where string, args ...any) error {
 	if !marked(s.store.DB(), oldWorkers) {
 		return nil
@@ -100,7 +97,6 @@ func (s *Tasks) adopt(where string, args ...any) error {
 	return nil
 }
 
-// tasksIn are the open tasks a session that is no Home chat is for.
 func (s *Tasks) tasksIn(session string) []string {
 	if s.store.IsHome(session) {
 		return nil
@@ -112,7 +108,7 @@ func (s *Tasks) tasksIn(session string) []string {
 	return c.tasks
 }
 
-// adoptOne ties d to task id, made as state says unless it joins one. One that got a task since d was read keeps it.
+// One that got a task since d was read keeps it.
 func (s *Tasks) adoptOne(tx *orch.Tx, d orch.Delegation, id string, state Task, joins bool) error {
 	var has string
 	if err := tx.QueryRow(`SELECT bot_task FROM delegations WHERE task_id = ?`, d.TaskID).Scan(&has); err != nil || has != "" {
@@ -139,7 +135,7 @@ func (s *Tasks) adoptOne(tx *orch.Tx, d orch.Delegation, id string, state Task, 
 			return err
 		}
 	}
-	r := Run{ID: newID("br_"), TaskID: id, Round: 1, Kind: proto.WorkRunWorker, Actor: d.Title, ActorName: d.Title, Agent: d.Agent, Session: d.ChildID, Worker: d.TaskID, State: proto.WorkRunStarting,
+	r := Run{ID: newID("br_"), TaskID: id, Round: 1, Kind: proto.WorkRunWorker, Actor: d.Title, ActorName: d.Title, Agent: d.Agent, Session: d.ChildID, DelegationID: d.TaskID, State: proto.WorkRunStarting,
 		Told: d.Terminal(), StartedAt: d.CreatedAt}
 	if d.Terminal() {
 		r.State = map[string]string{orch.TaskCompleted: proto.WorkRunDone, orch.TaskFailed: proto.WorkRunFailed, orch.TaskCancelled: proto.WorkRunStopped}[d.Status]

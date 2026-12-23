@@ -107,12 +107,10 @@ func (s *Service) Diff(tree, path string, at proto.DiffAt, o DiffOptions) (proto
 	return drawn(d, string(out), o.MaxLines), nil
 }
 
-// OfPatch is the diff of path from a patch git or GitHub made of it.
 func OfPatch(path, patch string) proto.GitDiff {
 	return drawn(proto.GitDiff{Path: path, Language: LanguageFor(path), Image: imageName(path)}, patch, 0)
 }
 
-// drawn is d with patch's rows, max of them at most.
 func drawn(d proto.GitDiff, patch string, max int) proto.GitDiff {
 	rows, binary := parsePatch(patch)
 	if binary {

@@ -51,7 +51,7 @@ type orchestrator struct {
 	checkpoints *rewind.Tracker
 	// tasksChanged hears what changed of the bots' tasks, for their inboxes; set once the ws server is.
 	tasksChanged atomic.Pointer[func(orch.Change)]
-	// recovered runs once the engine has recovered what a restart left and taken up its effects.
+	// Called once the engine has recovered what a restart left and taken up its effects.
 	recovered func()
 }
 

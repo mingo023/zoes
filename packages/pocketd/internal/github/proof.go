@@ -103,7 +103,7 @@ func filesArgv(repo string, number int) []string {
 	return []string{"gh", "api", "--paginate", "repos/" + repo + "/pulls/" + strconv.Itoa(number) + "/files?per_page=100"}
 }
 
-// Files are the files pull request pr changes, with their patches; dir is a checkout gh runs in.
+// dir is a checkout gh runs in.
 func (s *Service) Files(ctx context.Context, dir string, pr proto.PRRef) ([]proto.ProofFile, error) {
 	out, _, err := s.gh(ctx, false, dir, filesArgv(pr.Repo, pr.Number), "", actTimeout)
 	if err != nil {

@@ -16,7 +16,6 @@ import (
 	"pocketd/internal/proto"
 )
 
-// saved makes what v holds the ground its next write is compared to.
 func (v *view) saved() {
 	v.was, v.fx, v.events, v.comments, v.sections = v.Task, nil, nil, nil, nil
 	v.proofs, v.findings = nil, nil
@@ -32,8 +31,7 @@ func (v *view) saved() {
 	}
 }
 
-// pay does what v's steps left to do. Everything it sends has an id made from what it is owed for, so doing it again
-// after a crash sends nothing twice.
+// Everything sent has an id made from what it is owed for, so doing it again after a crash sends nothing twice.
 func (s *Tasks) pay(v *view) {
 	v.saved()
 	what, key := v.owed()
@@ -84,7 +82,6 @@ func (s *Tasks) pay(v *view) {
 	s.sendComments(v)
 }
 
-// blocked is why no worker can go on with a branch.
 type blocked struct{ reason, text, branch string }
 
 func (b *blocked) Error() string { return b.text }
@@ -108,19 +105,15 @@ func (s *Tasks) dispatch(id, kind, session string, payload any) error {
 	return err
 }
 
-// tell queues text in one of the bot's own sessions, for v.
 func (s *Tasks) tell(v *view, id, session, text string, refs ...string) error {
 	return s.dispatch(id, orch.CmdMessageSend, session, orch.SendPayload{Text: text, Mode: "queue", Origin: orch.OriginTask, Refs: append([]string{v.ID}, refs...)})
 }
 
-// tellWorker queues text in a worker's session. The turn it starts is a follow-up of the worker's delegation, so its
-// end wakes the bot.
+// The turn is a follow-up of the worker's delegation, so its end wakes the bot.
 func (s *Tasks) tellWorker(v *view, id, session, text string, refs ...string) error {
 	return s.dispatch(id, orch.CmdMessageSend, session, orch.SendPayload{Text: text, Mode: "queue", Origin: orch.OriginContext, Refs: append([]string{v.ID, orch.RefFollowUp}, refs...)})
 }
 
-// seat is the session the bot goes on with v in: the last of its own that is open, else its Home chat, else, when that
-// one doesn't come up, a new one of its own.
 func (s *Tasks) seat(v *view) (string, error) {
 	if r := v.newest(func(r *Run) bool {
 		return r.Kind == proto.WorkRunOwn && r.Session != "" && s.host.SessionOpen(r.Session)
@@ -130,7 +123,7 @@ func (s *Tasks) seat(v *view) (string, error) {
 	if home, err := s.host.Home(v.BotID); err == nil {
 		return home, nil
 	}
-	session, err := s.host.StartSession(context.Background(), Start{Bot: v.bot, Key: fmt.Sprintf("seat_%s_%d", v.ID, v.Round), Project: v.Project})
+	session, err := s.host.StartSession(context.Background(), Start{Bot: v.bot, Key: fmt.Sprintf("seat_%s_%d", v.ID, v.Round), Project: v.ProjectID})
 	if err != nil {
 		return "", err
 	}
@@ -147,13 +140,12 @@ func (v *view) ownRun() *Run {
 	return r
 }
 
-// line is a worker's work so far: the newest worker of one branch, or one that never had a branch.
 type line struct {
 	run    *Run
 	branch *Branch
 	notes  []proto.WorkNote
 
-	open              bool // the worker's session still takes prompts
+	open              bool
 	worktree, renewed string
 }
 
@@ -172,7 +164,6 @@ func (v *view) lines() []*line {
 	return out
 }
 
-// begin gives v's round to whoever does it: a session of its own the first time, and after that those who did the last.
 func (s *Tasks) begin(v *view, key string) error {
 	if held := slices.DeleteFunc(slices.Clone(v.workers), func(d orch.Delegation) bool { return !d.AwaitsStart || d.Terminal() }); len(held) > 0 {
 		for _, d := range held {
@@ -216,14 +207,12 @@ func (s *Tasks) begin(v *view, key string) error {
 	return s.sent(back)
 }
 
-// seated says a session of the bot's own on v still takes prompts.
 func (s *Tasks) seated(v *view) bool {
 	return slices.ContainsFunc(v.runs, func(r *Run) bool {
 		return r.Kind == proto.WorkRunOwn && r.Session != "" && s.host.SessionOpen(r.Session)
 	})
 }
 
-// goesOn are the workers that take up what was sent back, or on a retry the ones that failed.
 func (s *Tasks) goesOn(v *view, back *Comment) []*line {
 	lines := v.lines()
 	for _, l := range lines {
@@ -254,7 +243,7 @@ func (s *Tasks) goesOn(v *view, back *Comment) []*line {
 	return lines
 }
 
-// barren says b is gone and nothing handed in was on it: pocketd removes the empty branch of a worker that died.
+// pocketd removes the empty branch of a worker that died.
 func (v *view) barren(b Branch) bool {
 	if _, ok := placeOf(b); ok {
 		return false
@@ -264,8 +253,7 @@ func (v *view) barren(b Branch) bool {
 	})
 }
 
-// resume has each line go on: in its worker's session, else by a new worker in its worktree or on its branch. None
-// starts while one of them can't.
+// None starts while one of them can't.
 func (s *Tasks) resume(v *view, key string, back *Comment, lines []*line) error {
 	for _, l := range lines {
 		if l.open = l.run.Session != "" && s.host.SessionOpen(l.run.Session); l.open || l.branch == nil {
@@ -299,7 +287,6 @@ func (s *Tasks) resume(v *view, key string, back *Comment, lines []*line) error 
 	return nil
 }
 
-// replace starts a new worker where l's left off.
 func (s *Tasks) replace(v *view, id string, back *Comment, l *line) error {
 	parent, err := s.seat(v)
 	if err != nil {
@@ -307,7 +294,7 @@ func (s *Tasks) replace(v *view, id string, back *Comment, l *line) error {
 	}
 	p := orch.DelegatePayload{OwnerThread: true, Agent: l.run.Agent, Title: l.run.ActorName, ClientRequestID: continuePrefix + id, Goal: v.GoalID, BotTask: v.ID, Started: true,
 		Worktree: l.worktree, Branch: l.renewed}
-	if d := delegationOf(v, l.run.Worker); d != nil {
+	if d := delegationOf(v, l.run.DelegationID); d != nil {
 		p.Model, p.Effort, p.Project, p.Brief = d.Model, d.Effort, d.HostProject, d.Brief
 	}
 	if hs := v.bot.WorkerHarnesses(); !slices.Contains(hs, p.Agent) {
@@ -325,7 +312,6 @@ func (s *Tasks) replace(v *view, id string, back *Comment, l *line) error {
 	return s.dispatch("bt_worker_"+id, orch.CmdDelegate, parent, p)
 }
 
-// back is what the owner sent back that hasn't gone out, nil for none.
 func (s *Tasks) back(v *view) (*Comment, error) {
 	cs, err := comments(s.store.DB(), v.ID, `kind = ? AND sent_at = 0 ORDER BY created_at DESC LIMIT 1`, proto.WorkCommentSendback)
 	if err != nil || len(cs) == 0 {
@@ -363,7 +349,7 @@ func (s *Tasks) remind(v *view, key string) error {
 	return s.tell(v, "bt_remind_"+key, session, remindText(v.Task))
 }
 
-// halt ends v's active runs. A Home chat goes on: only the turn that is for v is stopped there.
+// A Home chat goes on: only the turn that is for v is stopped there.
 func (s *Tasks) halt(v *view) {
 	for _, r := range v.runs {
 		if !r.Active() {
@@ -371,8 +357,8 @@ func (s *Tasks) halt(v *view) {
 		}
 		var err error
 		switch {
-		case r.Worker != "":
-			if d := delegationOf(v, r.Worker); d != nil {
+		case r.DelegationID != "":
+			if d := delegationOf(v, r.DelegationID); d != nil {
 				err = s.dispatch("", orch.CmdDelegateCancel, d.ParentID, orch.TaskPayload{TaskID: d.TaskID})
 			}
 		case r.Session == "":
@@ -393,14 +379,13 @@ func (s *Tasks) halt(v *view) {
 	}
 }
 
-// launch opens the sessions of v's runs that have none: a run is written first, so one whose session opens as pocketd
-// dies is found again by its key.
+// A run is written first, so one whose session opens as pocketd dies is found again by its key.
 func (s *Tasks) launch(v *view) {
 	for _, r := range v.runs {
-		if r.State != proto.WorkRunStarting || r.Worker != "" || r.Session != "" {
+		if r.State != proto.WorkRunStarting || r.DelegationID != "" || r.Session != "" {
 			continue
 		}
-		start := Start{Bot: v.bot, Key: r.ID, Project: v.Project}
+		start := Start{Bot: v.bot, Key: r.ID, Project: v.ProjectID}
 		var back *Comment
 		var err error
 		if r.Kind == proto.WorkRunReview {
@@ -425,7 +410,6 @@ func (s *Tasks) launch(v *view) {
 	}
 }
 
-// bind gives a run the session it got, or what kept it from one, whatever became of its task meanwhile.
 func (s *Tasks) bind(v *view, run, session string, failed error) {
 	stopped := false
 	err := s.store.Tx(func(tx *orch.Tx) error {
@@ -455,13 +439,12 @@ func (s *Tasks) bind(v *view, run, session string, failed error) {
 	s.touch(v.ID)
 }
 
-// report tells the bot how a worker ended when the session that started it closed before it could.
 func (s *Tasks) report(v *view) {
-	if v.State != proto.WorkStateWorking && v.State != proto.WorkStateNeeds || v.pending {
+	if v.State != proto.WorkStateWorking && v.State != proto.WorkStateNeeds || v.promptPending {
 		return
 	}
 	for _, r := range v.untold() {
-		d := delegationOf(v, r.Worker)
+		d := delegationOf(v, r.DelegationID)
 		if d == nil || s.host.SessionOpen(d.ParentID) {
 			continue
 		}
@@ -489,15 +472,14 @@ func (s *Tasks) report(v *view) {
 	}
 }
 
-// sendComments gives the bot what its owner wrote on v once the first of it is old enough, all in one turn. An idle
-// task's go at once: others may wait for its place.
+// An idle task's comments go at once: others may wait for its place.
 func (s *Tasks) sendComments(v *view) {
 	cs, err := comments(s.store.DB(), v.ID, `kind = ? AND sent_at = 0 ORDER BY created_at, rowid`, proto.WorkCommentPlain)
 	// One from before a Stop waits for the next: it must not start the work again.
 	if err != nil || len(cs) == 0 || v.Reason == proto.WorkReasonStopped && cs[len(cs)-1].At < v.StateAt {
 		return
 	}
-	if wait := cs[0].At + s.wait.Comments.Milliseconds() - v.now; wait > 0 && !v.idle {
+	if wait := cs[0].At + s.wait.CommentBatchWait.Milliseconds() - v.now; wait > 0 && !v.idle {
 		s.touchIn(time.Duration(wait+1)*time.Millisecond, v.ID)
 		return
 	}
@@ -532,7 +514,7 @@ func (s *Tasks) sendComments(v *view) {
 	}
 }
 
-// Front is what a turn of session, one of a bot's own, starts with: the approvals the bot hasn't heard of. It is read once.
+// It is read once.
 func (s *Tasks) Front(session string) string {
 	run, err := s.bots.RunOfAgent(session)
 	if err != nil || run.Kind == botstore.KindWorker || run.Kind == botstore.KindReview {

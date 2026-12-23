@@ -13,8 +13,6 @@ import (
 	"pocketd/internal/proto"
 )
 
-// A wake about a ticket opens no task, by name or by itself, nor does the turn its worker's report wakes. The owner's
-// turns open tasks as before, the one a ticket turn waits behind and the one after it.
 func TestATicketTurnAndTheWorkItStartsOpenNoTask(t *testing.T) {
 	h := Start(t, launchReady(""))
 	p := h.Owner(proto.CapBotsV2, proto.CapOrchestrator, proto.CapBotTasksV2, proto.CapBoard, proto.CapBoardComments)
@@ -83,7 +81,6 @@ func TestATicketTurnAndTheWorkItStartsOpenNoTask(t *testing.T) {
 	}
 }
 
-// A bot that asks first still asks for a ticket turn's worker, which no task holds.
 func TestATicketTurnsWorkerWaitsForStartOfABotThatAsks(t *testing.T) {
 	h := Start(t, launchReady(""))
 	p := h.Owner(proto.CapBotsV2, proto.CapOrchestrator, proto.CapBotTasksV2, proto.CapBoard, proto.CapBoardComments)

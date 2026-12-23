@@ -12,7 +12,6 @@ import (
 	"pocketd/internal/proto"
 )
 
-// decide steps v for what its sessions came to.
 func (s *Tasks) decide(v *view) {
 	s.logRuns(v)
 	if v.starts() {
@@ -42,7 +41,7 @@ func (s *Tasks) decide(v *view) {
 		v.step(Event{Kind: evAnswered, Active: pending})
 	}
 	switch {
-	case v.again > 0:
+	case v.lookAgainIn > 0:
 		// A turn's end is known before its result; what it came to is not.
 	case handing.holds(v.Task):
 		if r := v.run(h.RunID); r == nil || !r.Active() {
@@ -58,7 +57,6 @@ func (s *Tasks) decide(v *view) {
 	}
 }
 
-// starts says work began that brings v back from waiting.
 func (v *view) starts() bool {
 	switch {
 	case v.State == proto.WorkStatePlanned:
@@ -80,10 +78,10 @@ func (s *Tasks) decideWork(v *view) {
 			r.Counted = true
 			kind := evFailed
 			// The bot hears of a worker that never started, and may start another. Of its own session nobody would.
-			if r.Worker == "" && r.WorkedMs == 0 {
+			if r.DelegationID == "" && r.WorkedMs == 0 {
 				kind = evStartFailed
 			}
-			if r.Worker == "" && r.Session == "" { // bind ended it, so logRuns didn't see it end
+			if r.DelegationID == "" && r.Session == "" { // bind ended it, so logRuns didn't see it end
 				v.log(proto.WorkEventFailed, r.by(), proto.WorkEvent{RunID: r.ID, At: r.EndedAt, Round: r.Round, Text: r.Error})
 			}
 			v.step(Event{Kind: kind, Text: r.Error})
@@ -95,7 +93,7 @@ func (s *Tasks) decideWork(v *view) {
 		}
 	}
 	what, _ := v.owed()
-	if len(v.active()) > 0 || v.pending || what != "" || len(v.untold()) > 0 {
+	if len(v.active()) > 0 || v.promptPending || what != "" || len(v.untold()) > 0 {
 		return
 	}
 	if stopped != nil {
@@ -103,7 +101,7 @@ func (s *Tasks) decideWork(v *view) {
 		v.log(proto.WorkEventStopped, byOwner, proto.WorkEvent{RunID: stopped.ID})
 		return
 	}
-	// The reminder waits until its bot takes turns again, and for a comment, which asks for a turn itself.
+	// A comment asks for a turn itself.
 	if v.bot.Paused {
 		return
 	}
@@ -122,21 +120,18 @@ func (s *Tasks) decideWork(v *view) {
 	}
 }
 
-// commented says a comment on v is about to go to the bot.
 func (s *Tasks) commented(v *view) bool {
-	cs, err := comments(s.store.DB(), v.ID, `kind = ? AND sent_at = 0 AND created_at > ? LIMIT 1`, proto.WorkCommentPlain, v.now-2*s.wait.Comments.Milliseconds())
+	cs, err := comments(s.store.DB(), v.ID, `kind = ? AND sent_at = 0 AND created_at > ? LIMIT 1`, proto.WorkCommentPlain, v.now-2*s.wait.CommentBatchWait.Milliseconds())
 	return err == nil && len(cs) > 0
 }
 
-// untold are the ended workers whose results haven't reached the bot.
 func (v *view) untold() []*Run {
 	return slices.DeleteFunc(slices.Clone(v.runs), func(r *Run) bool {
-		return r.Worker == "" || r.Told || r.EndedAt == 0 || r.Kind == proto.WorkRunReview
+		return r.DelegationID == "" || r.Told || r.EndedAt == 0 || r.Kind == proto.WorkRunReview
 	})
 }
 
-// logRuns tells v's activity which runs began and ended, with the questions of those that ended: a session's own record
-// of them goes with it.
+// A session's record of its questions goes with it.
 func (s *Tasks) logRuns(v *view) {
 	for _, r := range v.runs {
 		if !slices.ContainsFunc(v.wasRuns, func(w Run) bool { return w.ID == r.ID }) && r.Kind != proto.WorkRunOwn {
@@ -162,7 +157,6 @@ func (s *Tasks) logRuns(v *view) {
 	}
 }
 
-// handIn takes the hand-in as made: its turn is over, so what it left behind is what the owner reviews.
 func (s *Tasks) handIn(v *view, h *Handin, by *Run) {
 	crash := ""
 	if by != nil && by.State == proto.WorkRunFailed {
@@ -180,7 +174,6 @@ func (s *Tasks) handIn(v *view, h *Handin, by *Run) {
 	}
 }
 
-// facts reads what v's branches hold now.
 func (s *Tasks) facts(v *view) *Facts {
 	f := &Facts{Branches: []proto.WorkBranch{}}
 	for _, b := range v.branches {
@@ -196,7 +189,6 @@ func (s *Tasks) facts(v *view) *Facts {
 	return f
 }
 
-// vouch says of each check whether a Claude or Codex run of v was seen running its command, after the last commit.
 func (s *Tasks) vouch(v *view, checks []proto.WorkCheck) []proto.WorkCheck {
 	var after int64
 	var head string
@@ -230,7 +222,6 @@ func (s *Tasks) vouch(v *view, checks []proto.WorkCheck) []proto.WorkCheck {
 	return out
 }
 
-// gain is a branch that is no longer at was, where the hand-in made at at left it.
 type gain struct {
 	branch string
 	place  place
@@ -259,13 +250,12 @@ func (v *view) gained() (out []gain) {
 	return out
 }
 
-// word is one of a shell command's, and commits a command that runs a git command which can make a commit.
 const word = `(?:[^\s"';&|]|"[^"]*"|'[^']*')+`
 
-var commits = regexp.MustCompile(`\bgit(?:\s+-[cC]\s+` + word + `|\s+-` + word + `)*\s+(?:commit|merge|rebase|cherry-pick|revert|am|pull)(?:[\s;&|)'"]|$)`)
+var gitCommitCommand = regexp.MustCompile(`\bgit(?:\s+-[cC]\s+` + word + `|\s+-` + word + `)*\s+(?:commit|merge|rebase|cherry-pick|revert|am|pull)(?:[\s;&|)'"]|$)`)
 
-// committed says a run of v made one of the commits gained: its session had such a command running then. A worker whose
-// agent records no commands is taken at its word while it works in the branch's worktree. Any other commit is the owner's.
+// A worker whose agent records no commands is taken at its word while it works in the branch's worktree. Any other
+// commit is the owner's.
 func (s *Tasks) committed(v *view, gained []gain) bool {
 	for _, g := range gained {
 		times, _ := gitText(g.place.dir, "log", "--first-parent", "--format=%ct", g.was+".."+g.place.head)
@@ -277,10 +267,10 @@ func (s *Tasks) committed(v *view, gained []gain) bool {
 				if r.Kind == proto.WorkRunReview || r.Session == "" || r.StartedAt > until || r.EndedAt != 0 && r.EndedAt+resultShown.Milliseconds() < from {
 					continue
 				}
-				if slices.ContainsFunc(s.store.RanAt(r.Session, g.at, from, until), commits.MatchString) {
+				if slices.ContainsFunc(s.store.RanAt(r.Session, g.at, from, until), gitCommitCommand.MatchString) {
 					return true
 				}
-				if r.Worker != "" && r.Active() && r.BranchID == g.branch && r.Agent != "claude" && r.Agent != "codex" && !s.store.Ran(r.Session) {
+				if r.DelegationID != "" && r.Active() && r.BranchID == g.branch && r.Agent != "claude" && r.Agent != "codex" && !s.store.Ran(r.Session) {
 					return true
 				}
 			}
@@ -289,7 +279,6 @@ func (s *Tasks) committed(v *view, gained []gain) bool {
 	return false
 }
 
-// newestHandin is the last hand-in that was taken, nil for none.
 func (v *view) newestHandin() *Handin {
 	for _, h := range slices.Backward(v.handins) {
 		if h.Facts != nil {
@@ -306,7 +295,6 @@ func (v *view) newestFacts() *Facts {
 	return nil
 }
 
-// touched says v holds something its owner should look at.
 func (s *Tasks) touched(q querier, v *view) (bool, error) {
 	if len(v.asks) > 0 {
 		return true, nil
@@ -318,7 +306,6 @@ func (s *Tasks) touched(q querier, v *view) (bool, error) {
 	return slices.ContainsFunc(v.branches, func(b *Branch) bool { return b.PR != (proto.PRRef{}) || changed(*b) }), nil
 }
 
-// clip is text's first n bytes at most, cut between characters.
 func clip(text string, n int) string {
 	text = strings.TrimSpace(text)
 	if len(text) <= n {

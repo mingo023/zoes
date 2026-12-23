@@ -12,8 +12,7 @@ import (
 	"pocketd/internal/wsserver"
 )
 
-// wireBotTasks serves the tasks of this computer's bots and keeps up with those of the bots linked hosts run. It feeds
-// them from the sink and the engine, so it must run before any agent is added.
+// Call it before any agent is added: the tasks are fed from the sink and the engine.
 func wireBotTasks(ctx context.Context, o *orchestrator, ws *wsserver.Server, tasks *bottask.Tasks, bots *botstore.Store) {
 	tasks.Notify = ws.BotTasksChanged
 	ws.BotTasks, o.tools.Tasks = tasks, tasks
@@ -43,7 +42,6 @@ func followBotTasks(o *orchestrator, tasks bottask.Service) {
 	o.engine.Keep = tasks.Keep
 }
 
-// botsByHost are the bots each linked host runs.
 func botsByHost(store *botstore.Store) func() map[string][]hosts.Hosted {
 	return func() map[string][]hosts.Hosted {
 		bots, err := store.Bots()

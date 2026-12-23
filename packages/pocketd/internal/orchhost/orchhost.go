@@ -71,12 +71,11 @@ type Host struct {
 	// PRs is the pull request of each tree's branch, as gh last told; nil tells none.
 	PRs func(ctx context.Context, tree string) *proto.PR
 	// ReadProof reads what Proof checks of the PR of tree's branch from GitHub.
-	ReadProof func(ctx context.Context, tree string) (github.Proof, github.Problem)
-	// ReadPRFiles are the files a pull request changes, read in a checkout of its repository.
+	ReadProof   func(ctx context.Context, tree string) (github.Proof, github.Problem)
 	ReadPRFiles func(ctx context.Context, tree string, ref proto.PRRef) ([]proto.ProofFile, error)
-	// MergePR squashes a pull request whose head is still commit.
+	// The pull request's head must still be commit.
 	MergePR func(ctx context.Context, tree string, ref proto.PRRef, commit string) error
-	// Front is what the next turn of a bot's session starts with, told once; "" for nothing.
+	// Told once; "" for nothing.
 	Front func(session string) string
 	// CloseTerminal ends a terminal here and its processes; nil leaves terminals be.
 	CloseTerminal func(id string)

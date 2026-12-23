@@ -239,7 +239,6 @@ func (s *Store) Run(id string) (Run, error) {
 // RunOfAgent is the newest run shown as agent.
 func (s *Store) RunOfAgent(agent string) (Run, error) { return s.runBy("agent", agent) }
 
-// TaskSession is the session opened for run key of a task; "" for none.
 func (s *Store) TaskSession(key string) string {
 	var agent string
 	s.db.QueryRow(`SELECT agent FROM bot_runs WHERE kind IN (?, ?) AND automation = ? AND agent != '' ORDER BY created_at DESC LIMIT 1`, KindTask, KindReview, key).Scan(&agent)

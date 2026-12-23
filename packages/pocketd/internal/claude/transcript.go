@@ -208,7 +208,7 @@ type Turns struct {
 	// typed is the last prompt written as a slash command; Claude answers it as a prompt when it knows no such command.
 	typed string
 	spent spend
-	// Others, when set, passes fn the lines this conversation's other transcripts, as its sub-agents', got by until.
+	// Reads this conversation's other transcripts, as its sub-agents'. Nil when it has none.
 	Others func(until time.Time, fn func(Line))
 }
 

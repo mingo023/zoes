@@ -8,8 +8,6 @@ import (
 	"pocketd/internal/proto"
 )
 
-// What bots and workers are told about a task.
-
 const handInHint = "When it is ready for your owner to look at, hand it in with bot_task_submit. Attach proof with bot_task_attach: a screenshot, a file, a link or a command's output."
 
 func (s *Tasks) criteria(v *view) []orch.Criterion {
@@ -19,7 +17,6 @@ func (s *Tasks) criteria(v *view) []orch.Criterion {
 	return nil
 }
 
-// brief is what was asked, with its criteria, files and project.
 func (s *Tasks) brief(v *view) string {
 	var b strings.Builder
 	b.WriteString(v.Request)
@@ -35,13 +32,12 @@ func (s *Tasks) brief(v *view) string {
 			fmt.Fprintf(&b, "- %s\n", f.Path)
 		}
 	}
-	if p := s.project(v.Project); p.Path != "" {
+	if p := s.project(v.ProjectID); p.Path != "" {
 		fmt.Fprintf(&b, "\n\nProject: %s (%s)", p.Name, p.Path)
 	}
 	return b.String()
 }
 
-// firstText is a new session's first turn on v. In a later round it also says what came before.
 func (s *Tasks) firstText(v *view, back *Comment) string {
 	text := fmt.Sprintf("Your owner gave you a task, %s:\n\n%s", v.ID, s.brief(v))
 	if h := v.lastHandin(); h != nil {
@@ -60,8 +56,7 @@ func (v *view) lastHandin() *Handin {
 	return nil
 }
 
-// backText is what the owner sent back, with those of its notes that are for the reader. It opens with orch.SentBack, by
-// which the wake that follows repeats it.
+// Opens with orch.SentBack: the wake that follows repeats it by that.
 func (s *Tasks) backText(v *view, back *Comment, notes []proto.WorkNote) string {
 	if back == nil {
 		return ""
@@ -100,7 +95,6 @@ func failed(checks []proto.WorkCheck) []proto.WorkCheck {
 	return out
 }
 
-// continueText is a new worker's brief where another left off. What was sent back comes last, being what to do now.
 func (s *Tasks) continueText(v *view, back *Comment, l *line) string {
 	var b strings.Builder
 	b.WriteString("You go on with another worker's work, on its branch " + l.branch.Name + ". Its commits stay; edits it didn't commit are yours to keep or finish.\n\nWhat was asked:\n" + s.brief(v))
@@ -117,7 +111,6 @@ func retryText(v *view) string {
 	return fmt.Sprintf("Your owner asked you to try task %s, “%s”, again. It stopped with: %s\n\n%s", v.ID, v.Title, v.retried(), handInHint)
 }
 
-// retried is the error the round's last failed run ended with.
 func (v *view) retried() string {
 	if r := v.newest(func(r *Run) bool { return r.State == proto.WorkRunFailed }); r != nil {
 		return r.Error

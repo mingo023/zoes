@@ -19,7 +19,6 @@ func gitText(dir string, args ...string) (string, error) {
 	return strings.TrimSpace(string(out)), err
 }
 
-// checkedOut is the branch tree is on; "" when tree is gone or on none.
 func checkedOut(tree string) string {
 	if fi, err := os.Stat(tree); tree == "" || err != nil || !fi.IsDir() {
 		return ""
@@ -28,7 +27,6 @@ func checkedOut(tree string) string {
 	return name
 }
 
-// startOf is the commit tree's branch was made at, as git logged it.
 func startOf(tree, branch string) string {
 	log, _ := gitText(tree, "reflog", "show", "--format=%H", "refs/heads/"+branch, "--")
 	lines := strings.Fields(log)
@@ -39,7 +37,6 @@ func startOf(tree, branch string) string {
 	return lines[len(lines)-1]
 }
 
-// place is where a branch can be read: its worktree, or without one the project's main checkout.
 type place struct{ dir, head, source string }
 
 func placeOf(b Branch) (place, bool) {
@@ -64,7 +61,6 @@ func ancestor(dir, a, b string) bool {
 	return err == nil
 }
 
-// mainline is the ref the project's branches start from; "" when it has none.
 func mainline(dir string) string {
 	if ref, err := gitText(dir, "symbolic-ref", "-q", "refs/remotes/origin/HEAD"); err == nil {
 		return ref
@@ -77,8 +73,8 @@ func mainline(dir string) string {
 	return ""
 }
 
-// forkOf is where the branch at p left what it started from. A branch that since took in newer commits of the
-// mainline, by a rebase or a merge, left it there: those commits are none of its own.
+// A branch that took in newer mainline commits, by a rebase or a merge, forked there: those commits are none of its
+// own.
 func forkOf(p place, base string) string {
 	fork, err := gitText(p.dir, "merge-base", base, p.head)
 	if err != nil {
@@ -92,7 +88,6 @@ func forkOf(p place, base string) string {
 	return fork
 }
 
-// span is the commits of b to show for scope, from..head. rewritten says the send back point is gone from it.
 func span(p place, b Branch, scope string) (from string, rewritten bool) {
 	if scope == proto.WorkScopeRound && b.Returned != "" {
 		if ancestor(p.dir, b.Returned, p.head) {
@@ -103,7 +98,6 @@ func span(p place, b Branch, scope string) (from string, rewritten bool) {
 	return forkOf(p, b.Base), rewritten
 }
 
-// readBranch is what b changed for scope, read from p.
 func readBranch(g *gitview.Service, p place, b Branch, scope string) (proto.WorkBranch, bool, error) {
 	from, rewritten := span(p, b, scope)
 	w := proto.WorkBranch{ID: b.ID, Branch: b.Name, Base: from, Head: p.head, Source: p.source}
@@ -141,7 +135,6 @@ func readBranch(g *gitview.Service, p place, b Branch, scope string) (proto.Work
 	return w, rewritten, nil
 }
 
-// maxCommits bounds the commits a branch shows.
 const maxCommits = 500
 
 func readDiff(g *gitview.Service, p place, b Branch, scope, path string, uncommitted bool) (proto.GitDiff, error) {
@@ -152,7 +145,6 @@ func readDiff(g *gitview.Service, p place, b Branch, scope, path string, uncommi
 	return g.Diff(p.dir, path, proto.DiffAt{Kind: "base", Rev: from + ".." + p.head}, gitview.DiffOptions{})
 }
 
-// changed says b holds commits of its own or edits not committed.
 func changed(b Branch) bool {
 	p, ok := placeOf(b)
 	if !ok {
@@ -168,7 +160,6 @@ func changed(b Branch) bool {
 	return err == nil && dirty != ""
 }
 
-// unmerged is how many commits of b the mainline doesn't have.
 func unmerged(b Branch) int {
 	p, ok := placeOf(b)
 	if !ok {
@@ -179,8 +170,7 @@ func unmerged(b Branch) int {
 	return count
 }
 
-// NeedsBranch says project's branch name is a task's, with commits neither a remote nor the mainline has. Another local
-// branch may hold them, as a second opinion's does, but the task finds its work by this one.
+// Another local branch may hold them, as a second opinion's does, but the task finds its work by this one.
 func (s *Tasks) NeedsBranch(project, name string) bool {
 	var recorded bool
 	if err := s.store.DB().QueryRow(`SELECT EXISTS (SELECT 1 FROM bot_task_branches WHERE project = ? AND branch = ?)`, project, name).Scan(&recorded); err == nil && !recorded {
@@ -194,7 +184,7 @@ func (s *Tasks) NeedsBranch(project, name string) bool {
 	return err != nil || n != "0"
 }
 
-// lastCommit is when b's newest own commit was made, unix ms; 0 for a branch with none.
+// Unix ms.
 func lastCommit(b Branch) int64 {
 	p, ok := placeOf(b)
 	if !ok || p.head == b.Base {
@@ -207,8 +197,7 @@ func lastCommit(b Branch) int64 {
 
 var errBranchGone = errors.New("the branch is gone")
 
-// resumeAt says where a new worker goes on with b: its worktree, or its branch in a new one. elsewhere is the folder of
-// another worktree that has the branch, where none may start.
+// elsewhere is the folder of another worktree that has the branch, where none may start.
 func resumeAt(b Branch) (tree, branch, elsewhere string, err error) {
 	if b.Name != "" && checkedOut(b.Tree) == b.Name {
 		return b.Tree, "", "", nil

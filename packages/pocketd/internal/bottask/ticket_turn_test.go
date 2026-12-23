@@ -7,7 +7,6 @@ import (
 	"pocketd/internal/orch"
 )
 
-// homeTurn starts a turn in the bot's Home chat with a prompt of origin.
 func (b *bench) homeTurn(origin, text string) (home string) {
 	b.t.Helper()
 	home, err := b.Home("")

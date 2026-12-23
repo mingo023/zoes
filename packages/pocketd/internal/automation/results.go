@@ -12,11 +12,8 @@ const quietWord = "Quiet"
 // QuietAsk is what a wake that reports only when it found something is told besides its prompt.
 const QuietAsk = "Report only if you found something. If you found nothing, reply with one line that starts with “" + quietWord + ":” and says why, and nothing else."
 
-// TaskAsk is what a run of a bot's automation is told of the task it is.
 const TaskAsk = "This run is a task your owner reviews. Hand it in with bot_task_submit; if it came to nothing they need to see, end it with bot_task_nothing."
 
-// Prompt is what a run of a is told: its prompt, for a bot's how to end its task, and for a wake that reports only
-// when it found something, how to say it found nothing.
 func Prompt(a proto.Automation) string {
 	text := a.Prompt
 	if a.BotID != "" {

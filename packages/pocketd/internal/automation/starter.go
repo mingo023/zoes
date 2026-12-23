@@ -7,7 +7,7 @@ import (
 	"pocketd/internal/proto"
 )
 
-// Add saves a under the id it names, unless an automation has it already. also runs in the same transaction.
+// also runs in the same transaction.
 func (s *Store) Add(a proto.Automation, also func(*sql.Tx) error) error {
 	if !a.Valid() {
 		return ErrInvalid

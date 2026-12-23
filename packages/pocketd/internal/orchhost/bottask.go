@@ -21,7 +21,7 @@ var _ bottask.Host = (*Host)(nil)
 
 var errNoBots = &orch.Failure{Code: orch.CodeUnavailable, Message: "This host runs no bots"}
 
-// StartSession is bottask.Host. The bot works from its own folder, as its Home chat does, and leaves a repo to workers.
+// The bot works from its own folder, as its Home chat does, and leaves a repo to workers.
 func (h *Host) StartSession(_ context.Context, s bottask.Start) (string, error) {
 	if h.Launcher == nil || h.Bots == nil {
 		return "", errNoBots
@@ -43,7 +43,6 @@ func (h *Host) StartSession(_ context.Context, s bottask.Start) (string, error) 
 	return r.AgentID, nil
 }
 
-// Home is bottask.Host.
 func (h *Host) Home(botID string) (string, error) {
 	if h.Launcher == nil || h.Bots == nil {
 		return "", errNoBots
@@ -55,7 +54,6 @@ func (h *Host) Home(botID string) (string, error) {
 	return home.AgentID, err
 }
 
-// SessionOpen is bottask.Host.
 func (h *Host) SessionOpen(session string) bool {
 	if hosts.Tagged(session) {
 		return h.open(session)
@@ -63,14 +61,12 @@ func (h *Host) SessionOpen(session string) bool {
 	return h.liveChat(session) != nil
 }
 
-// CloseSession is bottask.Host.
 func (h *Host) CloseSession(session string) {
 	if _, err := h.engine.Dispatch(orch.NewCommand("", orch.CmdSessionClose, session, nil)); err != nil {
 		log.Printf("orchhost: closing %s: %v", session, err)
 	}
 }
 
-// ProjectList is bottask.Host.
 func (h *Host) ProjectList() []bottask.Project {
 	f := h.Projects.Load()
 	var ps []bottask.Project
@@ -80,7 +76,6 @@ func (h *Host) ProjectList() []bottask.Project {
 	return ps
 }
 
-// PRFiles is bottask.Host.
 func (h *Host) PRFiles(ctx context.Context, project string, ref proto.PRRef) ([]proto.ProofFile, error) {
 	if h.ReadPRFiles == nil {
 		return nil, errors.New("GitHub is off")
@@ -88,7 +83,6 @@ func (h *Host) PRFiles(ctx context.Context, project string, ref proto.PRRef) ([]
 	return h.ReadPRFiles(ctx, project, ref)
 }
 
-// Prove is bottask.Host.
 func (h *Host) Prove(ctx context.Context, b botstore.Bot, tree, branch string) (proto.BotProof, error) {
 	p, err := h.prove(ctx, b, tree, branch, proto.PRRef{})
 	if p.Problem != string(github.NoPR) || err != nil {
@@ -102,7 +96,6 @@ func (h *Host) Prove(ctx context.Context, b botstore.Bot, tree, branch string) (
 	return p, nil
 }
 
-// Merge is bottask.Host.
 func (h *Host) Merge(ctx context.Context, tree string, ref proto.PRRef, commit string) error {
 	if h.MergePR == nil {
 		return errors.New("GitHub is off")
@@ -110,7 +103,6 @@ func (h *Host) Merge(ctx context.Context, tree string, ref proto.PRRef, commit s
 	return h.MergePR(ctx, tree, ref, commit)
 }
 
-// WakeForTask queues text as a turn for task in bot botID's Home chat, as WakeBot does for the bot itself.
 func (h *Host) WakeForTask(botID, task, key, text string) (botwake.Sent, error) {
 	home, err := h.Home(botID)
 	if err != nil {
@@ -130,7 +122,6 @@ func (h *Host) WakeForTask(botID, task, key, text string) (botwake.Sent, error) 
 	return botwake.Sent{Agent: home, After: after, Entry: queued.EntryID}, nil
 }
 
-// front is what a turn of a bot's session a starts with that its bot hasn't heard: "" for none.
 func (h *Host) front(session string, p orch.TurnPayload) string {
 	if h.Front == nil || p.Origin != "" && p.Origin != orch.OriginUser && p.Origin != orch.OriginTask {
 		return ""

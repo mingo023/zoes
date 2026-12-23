@@ -65,7 +65,6 @@ func TestATaskGoesFromItsOwnersWordsToApproved(t *testing.T) {
 	}
 }
 
-// handedIn is a task in review with one worker's branch, and the bot's and the worker's sessions.
 func (b *bench) handedIn(title string) (id, own, worker string) {
 	b.t.Helper()
 	id = b.asked(title)
@@ -114,7 +113,7 @@ func TestWhatIsSentBackGoesOnWithoutTheWorkersSession(t *testing.T) {
 	for _, c := range []struct {
 		name  string
 		lose  func(b *bench, tree, branch string)
-		to    string // the state it gets to
+		to    string
 		where func(b *bench, tree string) string
 	}{
 		{"in its worktree", func(*bench, string, string) {}, "working/running", func(_ *bench, tree string) string { return tree }},
@@ -245,7 +244,7 @@ func (b *bench) pause(yes bool) {
 
 func TestACopyOfABotKeepsItsQueueWhileItsOwnerHasItPaused(t *testing.T) {
 	b := newBench(t, func(b *bench) {
-		b.timing.Comments, b.timing.StartRetry = time.Hour, time.Hour
+		b.timing.CommentBatchWait, b.timing.StartRetry = time.Hour, time.Hour
 		sh, err := b.bots.Ship(b.bot.ID)
 		if err != nil {
 			b.t.Fatal(err)
@@ -311,7 +310,7 @@ func TestTheQueueStartsInOrderAsFarAsTheBotTakesTasksAtOnce(t *testing.T) {
 }
 
 func TestAQueuedTaskStartsAsSoonAsAPlaceIsFree(t *testing.T) {
-	b := newBench(t, func(b *bench) { b.timing.Comments, b.timing.StartRetry = time.Hour, time.Hour })
+	b := newBench(t, func(b *bench) { b.timing.CommentBatchWait, b.timing.StartRetry = time.Hour, time.Hour })
 	asks, stops, closes, forgets, last := b.asked("Asks"), b.asked("Stops"), b.asked("Closes"), b.asked("Forgets"), b.asked("Last")
 	b.asks(b.prompted(1, "Asks").session, "q1", "question", "Which one?")
 	b.reaches(asks, "needs/question")
@@ -336,7 +335,7 @@ func TestAQueuedTaskStartsAsSoonAsAPlaceIsFree(t *testing.T) {
 }
 
 func TestACommentKeepsNoPlaceInTheQueueOnceItsTaskIsIdle(t *testing.T) {
-	b := newBench(t, func(b *bench) { b.timing.Comments, b.timing.StartRetry = time.Hour, time.Hour })
+	b := newBench(t, func(b *bench) { b.timing.CommentBatchWait, b.timing.StartRetry = time.Hour, time.Hour })
 	first, second := b.asked("First"), b.asked("Second")
 	own := b.prompted(1, "First").session
 	b.do("comment", first, func(r *proto.BotTaskRequest) { r.Text = "Mind the dust" })
@@ -387,7 +386,7 @@ func TestWorkersStartedAtOnceShareTheTaskOfTheirTurn(t *testing.T) {
 			if err != nil {
 				t.Error(err)
 			}
-			ids <- task.ID + " " + task.Project
+			ids <- task.ID + " " + task.ProjectID
 		}()
 	}
 	first := <-ids
@@ -564,7 +563,9 @@ func TestAStopFromTheChatItselfCountsAsOne(t *testing.T) {
 }
 
 func TestASessionThatNeverTakesItsPromptIsClosedAndAnotherStarted(t *testing.T) {
-	b := newBench(t, func(b *bench) { b.timing.Sweep, b.timing.Lost, b.deaf = 20*time.Millisecond, 50*time.Millisecond, 1 })
+	b := newBench(t, func(b *bench) {
+		b.timing.Sweep, b.timing.FirstPromptTimeout, b.deaf = 20*time.Millisecond, 50*time.Millisecond, 1
+	})
 	id := b.asked("Fix cart")
 	p := b.prompted(1, "Fix cart")
 	var rs []proto.WorkRun
@@ -579,8 +580,8 @@ func TestAFailedStartIsTriedOnceMoreThenNeedsItsOwner(t *testing.T) {
 	b.failing = 1
 	once := b.asked("Once")
 	b.prompted(1, "Once")
-	if got := b.reaches(once, "working/running"); got.StartFails > 1 {
-		t.Errorf("%d failed starts", got.StartFails)
+	if got := b.reaches(once, "working/running"); got.StartFailsInARow > 1 {
+		t.Errorf("%d failed starts", got.StartFailsInARow)
 	}
 	b.do("close", once, nil)
 	b.failing = 2
@@ -651,7 +652,7 @@ func TestAQuestionWaitsForItsOwnerAndThenWorkGoesOn(t *testing.T) {
 }
 
 func TestCommentsWithinTheWindowGoOutAsOneTurn(t *testing.T) {
-	b := newBench(t, func(b *bench) { b.timing.Comments = 300 * time.Millisecond })
+	b := newBench(t, func(b *bench) { b.timing.CommentBatchWait = 300 * time.Millisecond })
 	id := b.asked("Fix cart")
 	own := b.prompted(1, "Fix cart").session
 	for _, text := range []string{"One thing", "Another thing"} {
@@ -813,7 +814,6 @@ func TestASecondOpinionActsOnNoTaskButItsOwn(t *testing.T) {
 	}
 }
 
-// opinion asks for a second opinion on a task's branch, and gives the run's session.
 func (b *bench) opinion(id string) string {
 	b.t.Helper()
 	branch := b.branches(id)[0].ID
@@ -853,7 +853,7 @@ func TestASecondOpinionEndsAsItWouldAfterItsTaskWasDecided(t *testing.T) {
 }
 
 func TestACommentIsAnsweredThoughItsTaskWasApprovedMeanwhile(t *testing.T) {
-	b := newBench(t, func(b *bench) { b.timing.Comments = 300 * time.Millisecond })
+	b := newBench(t, func(b *bench) { b.timing.CommentBatchWait = 300 * time.Millisecond })
 	id, own, _ := b.handedIn("Fix cart")
 	b.do("comment", id, func(r *proto.BotTaskRequest) { r.Text = "Mind the dust" })
 	b.do("approve", id, nil)
@@ -973,7 +973,7 @@ func TestAFiringWaitsForTheLastAndTakesThePlaceOfOneThatFailedWithNothing(t *tes
 		return task, skipped, session
 	}
 	first, skipped, session := fire(true)
-	if skipped || first.Project != "p1" {
+	if skipped || first.ProjectID != "p1" {
 		t.Fatalf("%+v, %v", first, skipped)
 	}
 	b.reaches(first.ID, "working/running")
@@ -1232,7 +1232,6 @@ func TestAMergeOfThePullRequestItsOwnerSawApprovesTheTask(t *testing.T) {
 	}
 }
 
-// mergeable is a task in review whose pull request can be merged, and what a request to merge it holds.
 func (b *bench) mergeable() (id string, merge func(*proto.BotTaskRequest)) {
 	b.t.Helper()
 	id, _, _ = b.handedIn("Fix cart")

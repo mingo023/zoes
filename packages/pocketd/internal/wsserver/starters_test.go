@@ -56,7 +56,6 @@ func TestAnUnknownStarterMakesNoBot(t *testing.T) {
 	}
 }
 
-// noProjectHost is a bots host that lists no project yet, its automations in the bots' database as pocketd keeps them.
 func noProjectHost(t *testing.T) (*botsHost, *registry.Registry) {
 	t.Helper()
 	db := dbtest.Open(t, filepath.Join(t.TempDir(), "pocketd.db"))
@@ -96,7 +95,6 @@ func (h *botsHost) connect(caps ...string) *phone {
 	return p
 }
 
-// pushed reads p up to an automations list ok accepts, and gives it.
 func pushed(t *testing.T, p *phone, ok func([]proto.Automation) bool) []proto.Automation {
 	t.Helper()
 	for range 100 {
@@ -117,7 +115,6 @@ func pushed(t *testing.T, p *phone, ok func([]proto.Automation) bool) []proto.Au
 	return nil
 }
 
-// automations is what a client of caps is told on connecting.
 func (h *botsHost) automations(caps ...string) []proto.Automation {
 	h.t.Helper()
 	return pushed(h.t, h.connect(append([]string{proto.CapAutomations}, caps...)...), func([]proto.Automation) bool { return true })
@@ -127,7 +124,6 @@ func count(n int) func([]proto.Automation) bool {
 	return func(a []proto.Automation) bool { return len(a) == n }
 }
 
-// ciWatcher makes a CI watcher on h and gives the schedule that waits for a project.
 func ciWatcher(h *botsHost) proto.Automation {
 	h.t.Helper()
 	watch := h.connect(proto.CapAutomations, proto.CapBotTasksV2)
@@ -210,7 +206,6 @@ func TestADeletedStarterScheduleStaysDeletedAndGoesWithItsBot(t *testing.T) {
 	pushed(t, watch, count(0))
 }
 
-// An older app, phone or linked pocketd reads every automation as one with a folder.
 func TestOnlyAClientThatKnowsBotTasksIsToldOfAScheduleInNoFolder(t *testing.T) {
 	h, _ := noProjectHost(t)
 	ciWatcher(h)

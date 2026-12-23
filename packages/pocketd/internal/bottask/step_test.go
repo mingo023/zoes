@@ -12,10 +12,9 @@ import (
 	"pocketd/internal/proto"
 )
 
-// inState is a task in "state/reason", of round 2, that its bot opened.
 func inState(where string) Task {
 	state, reason, _ := strings.Cut(where, "/")
-	return Task{ID: "bt_1", Origin: proto.WorkOriginBot, State: state, Reason: reason, Round: 2, Reminded: 1, StateAt: 1, QueueOrd: 3}
+	return Task{ID: "bt_1", Origin: proto.WorkOriginBot, State: state, Reason: reason, Round: 2, RemindedRound: 1, StateAt: 1, QueueOrd: 3}
 }
 
 func where(t Task) string {
@@ -25,19 +24,18 @@ func where(t Task) string {
 	return t.State + "/" + t.Reason
 }
 
-// everywhere is every state and reason a task can be in.
 var everywhere = []string{"planned/queued", "planned/start", "planned/paused", "working/running", "working/handing_in", "working/reminded",
 	"needs/question", "needs/permission", "needs/failed", "needs/start_failed", "needs/not_handed_in", "needs/stopped", "needs/branch_gone",
 	"needs/branch_elsewhere", "needs/reopened", "review", "approved", "closed/owner", "closed/nothing", "closed/before", "closed/replaced"}
 
-var everyEvent = []string{evTurn, evStart, evPause, evResume, evAsk, evAnswered, evHandin, evHandedIn, evIdle, evFailed, evStartFailed, evNothing,
-	evRetry, evStop, evWork, evCommit, evComment, evSendback, evApprove, evMerge, evClose, evReopen, evDelete, evReview, evReplace, evMove, evBlocked}
+var everyEvent = []string{evQueueTurn, evStart, evPause, evResume, evAsk, evAnswered, evHandin, evHandedIn, evIdle, evFailed, evStartFailed, evNothing,
+	evRetry, evStop, evWork, evCommit, evComment, evSendback, evApprove, evMerge, evClose, evReopen, evDelete, evSecondOpinion, evReplace, evMove, evBlocked}
 
 func TestEveryRowOfTheContractsTableHolds(t *testing.T) {
 	queued := func(t *Task) { t.Origin = proto.WorkOriginOwner }
-	last := func(t *Task) { t.Reminded = 2 }
-	once := func(t *Task) { t.StartFails = 1 }
-	first := func(t *Task) { t.Round, t.Reminded = 1, 0 }
+	last := func(t *Task) { t.RemindedRound = 2 }
+	once := func(t *Task) { t.StartFailsInARow = 1 }
+	first := func(t *Task) { t.Round, t.RemindedRound = 1, 0 }
 	stands := func(t *Task) { t.Standing = true }
 	for _, c := range []struct {
 		from, to string
@@ -45,7 +43,7 @@ func TestEveryRowOfTheContractsTableHolds(t *testing.T) {
 		fx       []Effect
 		with     func(*Task)
 	}{
-		{"planned/queued", "working/running", Event{Kind: evTurn}, []Effect{fxStart}, nil},
+		{"planned/queued", "working/running", Event{Kind: evQueueTurn}, []Effect{fxStart}, nil},
 		{"planned/queued", "working/running", Event{Kind: evStart}, []Effect{fxStart}, nil},
 		{"planned/start", "working/running", Event{Kind: evStart}, []Effect{fxStart}, nil},
 		{"planned/start", "working/running", Event{Kind: evWork}, nil, nil},
@@ -97,7 +95,7 @@ func TestEveryRowOfTheContractsTableHolds(t *testing.T) {
 		{"review", "approved", Event{Kind: evApprove}, []Effect{fxGoalDone}, nil},
 		{"review", "approved", Event{Kind: evMerge, OpenPR: true}, []Effect{fxGoalDone}, nil},
 		{"approved", "approved", Event{Kind: evMerge, OpenPR: true}, []Effect{fxGoalDone}, nil},
-		{"review", "review", Event{Kind: evReview, Diff: true}, nil, nil},
+		{"review", "review", Event{Kind: evSecondOpinion, Diff: true}, nil, nil},
 		{"planned/queued", "closed/owner", Event{Kind: evClose}, []Effect{fxStop, fxGoalShut}, nil},
 		{"working/running", "closed/owner", Event{Kind: evClose}, []Effect{fxStop, fxGoalShut}, nil},
 		{"needs/question", "closed/owner", Event{Kind: evClose}, []Effect{fxStop, fxGoalShut}, nil},
@@ -134,7 +132,7 @@ func TestEveryRowOfTheContractsTableHolds(t *testing.T) {
 
 func TestWhatTheTableDoesNotListIsRefusedAndChangesNothing(t *testing.T) {
 	listed := map[string][]string{
-		evTurn: {"planned/queued"}, evStart: {"planned/queued", "planned/start", "planned/paused"}, evPause: {"planned/queued"}, evResume: {"planned/paused"},
+		evQueueTurn: {"planned/queued"}, evStart: {"planned/queued", "planned/start", "planned/paused"}, evPause: {"planned/queued"}, evResume: {"planned/paused"},
 		evAsk: {"working/running", "working/handing_in", "working/reminded", "needs/question", "needs/permission", "review",
 			"needs/failed", "needs/start_failed", "needs/not_handed_in", "needs/branch_gone", "needs/branch_elsewhere", "needs/reopened"},
 		evAnswered: {"needs/question", "needs/permission"},
@@ -147,7 +145,7 @@ func TestWhatTheTableDoesNotListIsRefusedAndChangesNothing(t *testing.T) {
 			"needs/branch_gone", "needs/branch_elsewhere", "needs/not_handed_in", "needs/stopped", "needs/reopened", "review"},
 		evWork: {"working/handing_in", "needs/question", "needs/permission", "planned/start", "needs/failed", "needs/start_failed", "needs/not_handed_in", "needs/stopped", "needs/branch_gone", "needs/branch_elsewhere",
 			"needs/reopened", "review"},
-		evCommit: {"review", "needs/question", "needs/permission"}, evReview: {"review"}, evApprove: {"review"}, evMerge: {"review", "approved"},
+		evCommit: {"review", "needs/question", "needs/permission"}, evSecondOpinion: {"review"}, evApprove: {"review"}, evMerge: {"review", "approved"},
 		evComment: slices.DeleteFunc(slices.Clone(everywhere), func(w string) bool { return !inAny(w, "working", "needs", "review") }),
 		evSendback: {"review", "needs/failed", "needs/start_failed", "needs/not_handed_in", "needs/stopped", "needs/branch_gone", "needs/branch_elsewhere",
 			"needs/reopened"},
@@ -195,7 +193,7 @@ func TestAStepIsRefusedWhereItsRuleSaysSo(t *testing.T) {
 		code string
 	}{
 		"a paused bot starts nothing":        {inState("planned/start"), Event{Kind: evStart, Paused: true}, proto.CodeBotPaused},
-		"a paused bot takes no turn":         {inState("planned/queued"), Event{Kind: evTurn, Paused: true}, proto.CodeBotPaused},
+		"a paused bot takes no turn":         {inState("planned/queued"), Event{Kind: evQueueTurn, Paused: true}, proto.CodeBotPaused},
 		"a paused bot retries nothing":       {inState("needs/failed"), Event{Kind: evRetry, Paused: true}, proto.CodeBotPaused},
 		"another run still works":            {inState("working/running"), Event{Kind: evHandin, Active: true}, orch.CodeConflict},
 		"work can't end quietly":             {inState("working/running"), Event{Kind: evNothing, Touched: true}, orch.CodeConflict},
@@ -203,7 +201,7 @@ func TestAStepIsRefusedWhereItsRuleSaysSo(t *testing.T) {
 		"a failed task with nothing running": {inState("needs/failed"), Event{Kind: evStop}, orch.CodeConflict},
 		"a failed firing with work stays":    {inState("needs/failed"), Event{Kind: evReplace, Touched: true}, orch.CodeConflict},
 		"no pull request to merge":           {inState("review"), Event{Kind: evMerge}, orch.CodeConflict},
-		"no diff for a second opinion":       {inState("review"), Event{Kind: evReview}, orch.CodeConflict},
+		"no diff for a second opinion":       {inState("review"), Event{Kind: evSecondOpinion}, orch.CodeConflict},
 		"a task the bot opened has no place": {inState("planned/start"), Event{Kind: evMove}, orch.CodeConflict},
 	} {
 		got, fx, err := Step(c.t, c.e)
@@ -263,7 +261,6 @@ func TestATaskOpensAsItsOriginAndItsBotSay(t *testing.T) {
 	}
 }
 
-// Every event, with and without what its rules ask of the world, from every state a task gets to in up to four events.
 func TestNoSequenceOfEventsStrandsATask(t *testing.T) {
 	at := map[string]Task{}
 	for _, origin := range []string{proto.WorkOriginOwner, proto.WorkOriginBot} {
@@ -301,7 +298,6 @@ func TestNoSequenceOfEventsStrandsATask(t *testing.T) {
 	}
 }
 
-// strands is why t could stay where it is for good though nothing runs.
 func strands(t Task) error {
 	if !slices.Contains(everywhere, where(t)) {
 		return fmt.Errorf("%s is no state", where(t))

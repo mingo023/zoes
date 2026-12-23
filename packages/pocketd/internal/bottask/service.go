@@ -16,7 +16,7 @@ import (
 	"pocketd/internal/proto"
 )
 
-// Options are what the tasks are built on; every one but Now is needed.
+// Every one but Now is needed.
 type Options struct {
 	Engine *orch.Engine
 	Bots   *botstore.Store
@@ -26,25 +26,18 @@ type Options struct {
 	Timing Timing
 }
 
-// Timing are the waits of the tasks; zero is each one's default.
+// Zero is each one's default.
 type Timing struct {
-	// Sweep is how often tasks are looked at though nothing was heard of them.
-	Sweep time.Duration
-	// Lost is how long a session may go without taking its first prompt.
-	Lost time.Duration
-	// Comments is how long the first comment waits for others to go with it.
-	Comments time.Duration
-	// StartRetry is how long after a failed start the next one comes.
-	StartRetry time.Duration
+	Sweep              time.Duration
+	FirstPromptTimeout time.Duration
+	CommentBatchWait   time.Duration
+	StartRetry         time.Duration
 }
 
-// notifyWait gathers what changed on a task into one push.
 const notifyWait = 150 * time.Millisecond
 
-// Tasks is the Service.
 type Tasks struct {
-	// Notify hears what of a task to read again, at most once in notifyWait for each; an empty id means everything. Set
-	// it before Run.
+	// At most once in notifyWait for each task; an empty id means everything. Set it before Run.
 	Notify func(botID, taskID string, sections ...string)
 
 	store  *orch.Store
@@ -58,7 +51,7 @@ type Tasks struct {
 	mu      sync.Mutex
 	done    bool
 	looks   map[string]bool // each task being looked at, and whether to look again
-	held    []string        // tasks no look may touch now
+	held    []string
 	merges  map[string]*mergeClaim
 	pushes  map[[2]string][]string
 	pumping sync.Mutex
@@ -72,7 +65,7 @@ func New(o Options) *Tasks {
 	if o.Now == nil {
 		o.Now = time.Now
 	}
-	wait := Timing{Sweep: cmp.Or(o.Timing.Sweep, 20*time.Second), Lost: cmp.Or(o.Timing.Lost, time.Minute), Comments: cmp.Or(o.Timing.Comments, 10*time.Second), StartRetry: cmp.Or(o.Timing.StartRetry, 5*time.Second)}
+	wait := Timing{Sweep: cmp.Or(o.Timing.Sweep, 20*time.Second), FirstPromptTimeout: cmp.Or(o.Timing.FirstPromptTimeout, time.Minute), CommentBatchWait: cmp.Or(o.Timing.CommentBatchWait, 10*time.Second), StartRetry: cmp.Or(o.Timing.StartRetry, 5*time.Second)}
 	return &Tasks{wait: wait, store: o.Engine.Store(), engine: o.Engine, bots: o.Bots, git: o.Git, host: o.Host, now: o.Now, looks: map[string]bool{}, merges: map[string]*mergeClaim{}, pushes: map[[2]string][]string{}}
 }
 
@@ -101,7 +94,6 @@ func (s *Tasks) notify(bot, task string, sections ...string) {
 	}
 }
 
-// Run follows the tasks until ctx ends.
 func (s *Tasks) Run(ctx context.Context) {
 	if err := s.adoptOld(); err != nil {
 		log.Printf("bottask: tasks for the workers from before: %v", err)
@@ -124,7 +116,6 @@ func (s *Tasks) Run(ctx context.Context) {
 	}
 }
 
-// sweep looks at every task that may have missed something, and at those in review whose branch moved.
 func (s *Tasks) sweep() {
 	if err := s.adopt(`bot_task = '' AND created_at > (SELECT COALESCE(MAX(at), 0) FROM bot_task_marks WHERE name = ?)`, oldWorkers); err != nil {
 		log.Printf("bottask: workers with no task: %v", err)
@@ -154,11 +145,10 @@ func (s *Tasks) sweep() {
 	s.touch(s.movedInReview()...)
 }
 
-// answerWait is how long an approved task waits for the answer to a comment that went out: its turn may bring none.
+// The turn a comment went to may bring no answer.
 const answerWait = 24 * time.Hour
 
-// leftOver picks the decided tasks with a second opinion that hasn't ended, or a comment to send or to hear the answer
-// of. It takes the time a comment had to go out since.
+// It takes the time a comment had to go out since.
 const leftOver = `(state IN ('approved', 'closed') AND EXISTS (SELECT 1 FROM bot_task_runs r WHERE r.task_id = bot_tasks.id AND r.kind = 'review' AND r.ended_at = 0)
 	OR state = 'approved' AND EXISTS (SELECT 1 FROM bot_task_comments c WHERE c.task_id = bot_tasks.id AND c.kind = 'comment' AND (c.sent_at = 0
 		OR c.sent_at > ? AND NOT EXISTS (SELECT 1 FROM bot_task_comments a WHERE a.task_id = c.task_id AND a.kind = 'reply' AND a.created_at >= c.sent_at))))`
@@ -169,13 +159,12 @@ func (s *Tasks) unsettled() ([]Task, error) {
 
 func (s *Tasks) answersSince() int64 { return s.now().Add(-answerWait).UnixMilli() }
 
-// movedInReview are the tasks in review with a branch that isn't where its hand-in left it. It asks git once a project.
 func (s *Tasks) movedInReview() []string {
 	ts, err := tasks(s.store.DB(), `state = ? AND changed_since = 0`, proto.WorkStateReview)
 	if err != nil {
 		return nil
 	}
-	heads := map[string]string{} // project's refs as git lists them
+	heads := map[string]string{}
 	var out []string
 	for _, t := range ts {
 		v, err := load(s.store.DB(), t.ID, 0)
@@ -244,8 +233,7 @@ func (s *Tasks) heard(session string) {
 	}
 }
 
-// tasksOf are the tasks session may be at work on, or have something left to do for. at leaves out what only its bot's
-// Home chat makes possible, unless its running turn is for the task.
+// at leaves out what only the bot's Home chat makes possible, unless its running turn is for the task.
 func (s *Tasks) tasksOf(session string, at bool) []Task {
 	home := s.store.HomeOf(session)
 	runs := `id IN (SELECT task_id FROM bot_task_runs WHERE session_id = ?)`
@@ -261,7 +249,6 @@ func (s *Tasks) tasksOf(session string, at bool) []Task {
 	return ts
 }
 
-// Keep says session is a worker's of an open task.
 func (s *Tasks) Keep(session string) bool {
 	var one int
 	return s.store.DB().QueryRow(`SELECT 1 FROM delegations d JOIN bot_tasks t ON t.id = d.bot_task WHERE d.child_id = ? AND t.state NOT IN ('approved', 'closed') LIMIT 1`, session).Scan(&one) == nil
@@ -292,7 +279,6 @@ func (s *Tasks) BotChanged(botID string) {
 	}()
 }
 
-// move steps task id by e where nothing of its sessions matters.
 func (s *Tasks) move(id string, b botstore.Bot, e Event) {
 	var v *view
 	err := s.store.Tx(func(tx *orch.Tx) (err error) {
@@ -319,14 +305,13 @@ func (s *Tasks) move(id string, b botstore.Bot, e Event) {
 	}
 }
 
-// requeued tells clients to read the bot's list again when v joined, left or moved in its queue: that moves the others too.
+// A task joining, leaving or moving in the queue moves the others too.
 func (s *Tasks) requeued(v *view) {
 	if v.was.QueueOrd != v.QueueOrd || v.was.State != v.State && (v.was.State == proto.WorkStatePlanned || v.State == proto.WorkStatePlanned) {
 		s.notify(v.BotID, "", proto.WorkSectionList)
 	}
 }
 
-// pump starts the bot's planned tasks, in order, as far as it may do at once.
 func (s *Tasks) pump(botID string) {
 	s.pumping.Lock()
 	defer s.pumping.Unlock()
@@ -345,11 +330,10 @@ func (s *Tasks) pump(botID string) {
 		return
 	}
 	for _, id := range ids[:min(len(ids), max(0, cmp.Or(b.TasksAtOnce, 1)-busy))] {
-		s.move(id, b, Event{Kind: evTurn})
+		s.move(id, b, Event{Kind: evQueueTurn})
 	}
 }
 
-// DropBot ends what a bot about to be deleted has running, then forgets its tasks here and as other hosts told them.
 func (s *Tasks) DropBot(ctx context.Context, botID string) error {
 	ts, err := tasks(s.store.DB(), `bot_id = ?`, botID)
 	if err != nil {
@@ -366,7 +350,7 @@ func (s *Tasks) DropBot(ctx context.Context, botID string) error {
 		v.State = proto.WorkStateClosed
 		s.halt(v)
 		for _, r := range v.runs {
-			if r.Worker == "" && r.Session != "" && !s.store.IsHome(r.Session) {
+			if r.DelegationID == "" && r.Session != "" && !s.store.IsHome(r.Session) {
 				s.host.CloseSession(r.Session)
 			}
 		}

@@ -216,7 +216,6 @@ type Server struct {
 	taskFeeds sync.Map
 	taskNews  taskNews
 
-	// BotTasks serves the bot.tasks.v2 verbs; nil serves none. TaskHosts keeps the tasks of linked hosts' bots.
 	BotTasks  BotTasks
 	TaskHosts *hosts.TaskKeeper
 	// workFeeds are the conns watching tasks, each with the bots it watches, nil for every one; attentions is what each
@@ -281,8 +280,7 @@ type conn struct {
 	tasksMu             sync.Mutex
 	tasksBot, tasksHost string
 	unwatchTasks        func()
-	// workOwner is the computer whose bots this link reads the tasks of.
-	workOwner string
+	workOwner           string
 
 	stopAutomations func()
 	stopBoard       func()

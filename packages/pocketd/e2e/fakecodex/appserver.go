@@ -54,7 +54,7 @@ type appServer struct {
 	mcp          []fakemcp.Server
 	mcpNames     []string
 	mcpApproved  []bool
-	total        map[string]int // tokens the thread's scripted turns have used
+	total        map[string]int
 }
 
 type thread struct {
@@ -435,8 +435,7 @@ func (a *appServer) askUser(t *liveTurn, q string) {
 	a.say(t, "answers "+answers)
 }
 
-// question asks q as codex's request_user_input tool does, with the schema codex-cli 0.163 generates, and gives
-// the answers as JSON; ok is false when the turn was interrupted first. other lets the owner type their own answer.
+// The schema is the one codex-cli 0.163 generates. ok is false when the turn was interrupted first.
 func (a *appServer) question(t *liveTurn, q string, other bool) (answered string, ok bool) {
 	a.mu.Lock()
 	a.next++
@@ -473,7 +472,6 @@ func (a *appServer) runCommand(t *liveTurn, cmd string) {
 	a.say(t, "ran "+cmd)
 }
 
-// approve asks for item id to run cmd.
 func (a *appServer) approve(t *liveTurn, id, cmd string) bool {
 	a.status("active", "waitingOnApproval")
 	a.mu.Lock()

@@ -90,7 +90,6 @@ func TestACrashOfABotOrItsWorkerWaitsForItsOwnerAndRetryGoesOn(t *testing.T) {
 	submit := `mcp bot_task_submit {"summary":"Done"}`
 	fakeScript(t, h, "crash-submit", submit)
 	fakeScript(t, h, "lead-boom", `mcp delegate_task {"task":"worker-boom","title":"Boom","project":"`+h.Repo+`"}`)
-	// Each crashes the script named, which then goes well.
 	for _, c := range []struct{ text, crashes, then string }{
 		{"own-boom", "own-boom", submit},
 		{"lead-boom", "worker-boom", "say fixed, now crash-submit"},

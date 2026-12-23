@@ -6,7 +6,6 @@ import (
 	"strings"
 )
 
-// scriptTurn shows a script's lines in a chat turn as claude shows its own work.
 type scriptTurn struct {
 	c     *chatter
 	model string

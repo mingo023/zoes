@@ -10,7 +10,6 @@ import (
 	"pocketd/internal/proto"
 )
 
-// at is where a page of activity or comments ended.
 type pageEnd struct {
 	At   int64  `json:"a"`
 	Rank int    `json:"r"`
@@ -35,7 +34,6 @@ func page[T any](items []T, r proto.BotTaskRequest, end func(T) pageEnd) ([]T, s
 	return items, "", nil
 }
 
-// Activity is what happened to a task: what was written down as it did, and what its sessions still hold of their steps.
 func (s *Tasks) Activity(r proto.BotTaskRequest) (proto.WorkActivity, error) {
 	v, err := s.mine(r)
 	if err != nil {
@@ -71,14 +69,13 @@ func (s *Tasks) Activity(r proto.BotTaskRequest) (proto.WorkActivity, error) {
 	return proto.NewWorkActivity(r.ID, r.BotID, r.TaskID, events, cursor), err
 }
 
-// sessionEvents are the steps, commands, files and questions run r's session recorded for v.
 func (s *Tasks) sessionEvents(v *view, r *Run) []proto.WorkEvent {
 	if r.Session == "" {
 		return nil
 	}
 	type span struct{ from, until int64 }
 	spans := []span{{r.StartedAt, cmp.Or(r.EndedAt, math.MaxInt64)}}
-	if r.Worker == "" || r.Kind == proto.WorkRunHandoff {
+	if r.DelegationID == "" || r.Kind == proto.WorkRunHandoff {
 		if spans[0].until < math.MaxInt64 {
 			// The last item of a turn can land after its status says it ended.
 			spans[0].until += resultShown.Milliseconds()
@@ -120,10 +117,8 @@ func (s *Tasks) sessionEvents(v *view, r *Run) []proto.WorkEvent {
 	return out
 }
 
-// toolEvent is the id in the activity of a tool call run r's session recorded.
 func toolEvent(r *Run, item string) string { return r.ID + ":tool:" + item }
 
-// stepText words a tool call as the chat does, "" for one whose doing the task has an event of its own for.
 func stepText(tool string) string {
 	server, name, mcp := strings.Cut(strings.TrimPrefix(tool, "mcp__"), "__")
 	if mcp = mcp && strings.HasPrefix(tool, "mcp__"); !mcp {

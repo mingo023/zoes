@@ -230,8 +230,7 @@ type Delegation struct {
 	// AwaitsStart holds a queued task back until its owner says Start.
 	AwaitsStart bool `json:"awaitsStart,omitempty"`
 	// Goal is the goal the task works toward, by id; "" for none.
-	Goal string `json:"goal,omitempty"`
-	// BotTask is the bot task the delegation is a run of, by bot_tasks.id; "" for none.
+	Goal    string `json:"goal,omitempty"`
 	BotTask string `json:"botTask,omitempty"`
 	// Lost says it was cancelled though nobody asked for that: its session or its chat ended.
 	Lost bool `json:"-"`
@@ -259,7 +258,7 @@ const (
 	OriginHandoff = "handoff"
 	// OriginTicket is a bot's wake about a ticket it filed: a queued one, which a delegation's delivery leaves as it is.
 	OriginTicket = "ticket"
-	// OriginTask is what pocketd tells a bot about a task of its own; its refs name the task.
+	// Its refs name the task.
 	OriginTask = "task"
 
 	// RefPaused marks an entry held because the bot was paused, apart from one a Stop held.

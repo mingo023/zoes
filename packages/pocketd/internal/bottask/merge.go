@@ -7,15 +7,14 @@ import (
 	"pocketd/internal/proto"
 )
 
-// mergeClaim is a task's merge under way. GitHub takes none back, so nothing else changes the task until it is written
-// down. It is kept in memory only: one that dies with pocketd holds nothing up, and the next merge finds the pull
-// request merged and writes that down.
+// GitHub takes no merge back, so nothing else changes the task until it is written down. It is kept in memory only: one
+// that dies with pocketd holds nothing up, and the next merge finds the pull request merged and writes that down.
 type mergeClaim struct {
-	over chan struct{}
-	pr   *proto.ProofPR // set once GitHub merged it
+	over   chan struct{}
+	merged *proto.ProofPR
 }
 
-// claim makes a merge of task id the only change to it until release runs. It waits for one under way.
+// It waits for one under way.
 func (s *Tasks) claim(ctx context.Context, id string) (release func(), err error) {
 	mine := &mergeClaim{over: make(chan struct{})}
 	for {
@@ -49,15 +48,13 @@ func (s *Tasks) claim(ctx context.Context, id string) (release func(), err error
 	}, nil
 }
 
-// merging is the merge under way on task id, nil for none.
 func (s *Tasks) merging(id string) *mergeClaim {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	return s.merges[id]
 }
 
-// merge merges a branch's pull request as its owner saw it, under the claim its caller holds. One merged by an attempt
-// that died before it was written down counts as merged now.
+// One merged by an attempt that died before it was written down counts as merged now.
 func (s *Tasks) merge(ctx context.Context, v *view, r proto.BotTaskRequest) error {
 	b := v.branch(r.BranchID)
 	if b == nil {
@@ -67,18 +64,18 @@ func (s *Tasks) merge(ctx context.Context, v *view, r proto.BotTaskRequest) erro
 		return err
 	}
 	claim := s.merging(v.ID)
-	if claim.pr == nil {
+	if claim.merged == nil {
 		pr, err := s.mergeNow(ctx, v, b, r)
 		if err != nil {
 			return err
 		}
-		claim.pr = pr
+		claim.merged = pr
 	}
-	b.PR = claim.pr.PRRef
+	b.PR = claim.merged.PRRef
 	if err := v.step(Event{Kind: evMerge, OpenPR: true}); err != nil {
 		return err
 	}
-	v.log(proto.WorkEventMerged, byOwner, proto.WorkEvent{Text: claim.pr.URL})
+	v.log(proto.WorkEventMerged, byOwner, proto.WorkEvent{Text: claim.merged.URL})
 	return nil
 }
 

@@ -72,15 +72,13 @@ func (m *memMirror) requests() (n int) {
 	return n
 }
 
-// manyTasks is a pocketd of tasks tasks, the waiting after t1 of which wait on their owner, that answers every call
-// after delay. It refuses to give t1.
 type manyTasks struct {
 	tasks, waiting int
 	delay          time.Duration
 
 	mu     sync.Mutex
 	gets   map[string]int
-	title  string // t0's
+	title  string
 	seen   []string
 	change chan struct{}
 	drop   chan struct{}
@@ -109,7 +107,6 @@ func (h *manyTasks) rows(ids []any, states []any) []proto.WorkRow {
 	return out
 }
 
-// socket serves h as pocketd does, one call at a time on each conn.
 func (h *manyTasks) socket(t *testing.T) string {
 	t.Helper()
 	dir, err := os.MkdirTemp(socketBase(), "mt")
@@ -196,7 +193,6 @@ func (h *manyTasks) script(read func() map[string]any, send func(any)) {
 	}
 }
 
-// keptHost runs a keeper of one bot on a linked host that is h, and says when the host was first online.
 func keptHost(t *testing.T, h *manyTasks) (k *TaskKeeper, m *Manager, mirror *memMirror, online time.Duration) {
 	t.Helper()
 	home, err := os.MkdirTemp(socketBase(), "kp")
@@ -269,7 +265,6 @@ func TestAHostIsOnlineBeforeTheRequestsOfItsTasksAreInAndKeepsUpMeanwhile(t *tes
 		t.Fatalf("the change took %s, with %d requests in", took, mirror.requests())
 	}
 
-	// t1's read is refused: the others are read all the same.
 	until(t, "every request read", func() bool { return mirror.requests() == 299 })
 	if asked, _, _ := mirror.Mirror("devbox", "bot_1", "t200", MirrorRequest); string(asked.Body) != "water the ferns for t200" {
 		t.Fatalf("kept %q", asked.Body)
@@ -278,7 +273,6 @@ func TestAHostIsOnlineBeforeTheRequestsOfItsTasksAreInAndKeepsUpMeanwhile(t *tes
 		t.Fatalf("state = %s", state)
 	}
 
-	// A task that went while its request was read leaves nothing.
 	k.mu.Lock()
 	c := k.kept["devbox"].client
 	k.mu.Unlock()

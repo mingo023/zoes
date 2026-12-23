@@ -205,7 +205,7 @@ type ClientMessage struct {
 	// computer's pocketd: who stopped the turn, "" for the owner.
 	Refs      []string
 	StoppedBy string
-	// AboutTicket is agent.prompt's from another computer's pocketd: the turn is about a ticket, and opens no task.
+	// Set by another computer's pocketd: the turn opens no task.
 	AboutTicket bool
 	// Filter, Order and After are bot.library's: After is the id of the last entry of the page before.
 	Filter string
@@ -214,9 +214,7 @@ type ClientMessage struct {
 	// Pid is the listener port.stop ends.
 	Pid int
 
-	// BotTask is a bot.tasks.v2 request, the whole of it.
 	BotTask *BotTaskRequest
-	// Starter is the starter bot.create makes its bot from.
 	Starter string
 
 	// project.setup and project.unbundle: the remote to clone and set as origin, and the bundle on this machine to

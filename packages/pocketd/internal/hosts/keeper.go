@@ -16,7 +16,6 @@ import (
 	"pocketd/internal/proto"
 )
 
-// TaskMirror keeps here what a linked host last said of its bots' tasks.
 type TaskMirror interface {
 	SaveMirror(bottask.Mirrored) error
 	Mirror(host, botID, taskID, part string) (bottask.Mirrored, bool, error)
@@ -24,28 +23,23 @@ type TaskMirror interface {
 	DropMirror(host, botID, taskID string) error
 }
 
-// MirrorRequest is the part of a mirrored task that holds what was asked, searched while its host is away.
 const MirrorRequest = "request"
 
-// Outdated is a linked host whose pocketd keeps no bot tasks.
 type Outdated struct{ Name string }
 
 func (o Outdated) Error() string { return "Update Zoes on " + o.Name + " to review tasks." }
 
-// Hosted is a bot a host runs, with what the host's copy of it has to follow between the times it is shipped.
 type Hosted struct {
 	ID          string
 	Paused      bool
 	TasksAtOnce int
 }
 
-// TaskKeeper keeps one conn to each linked host with bots here, which watches their tasks and mirrors them.
 type TaskKeeper struct {
 	m      *Manager
 	mirror TaskMirror
-	// bots are the bots of each host that has any.
-	bots func() map[string][]Hosted
-	// changed hears what a host says changed, once the mirror holds it.
+	bots   func() map[string][]Hosted
+	// Called once the mirror holds the change.
 	changed func(botID, taskID string, sections ...string)
 	nudge   chan struct{}
 
@@ -55,8 +49,7 @@ type TaskKeeper struct {
 }
 
 type keeping struct {
-	bots []string
-	// hosted is bots with their pause and limit; retold says those changed.
+	bots   []string
 	hosted []Hosted
 	retold chan struct{}
 	cancel context.CancelFunc
@@ -71,7 +64,6 @@ func NewTaskKeeper(m *Manager, mirror TaskMirror, bots func() map[string][]Hoste
 	return &TaskKeeper{m: m, mirror: mirror, bots: bots, changed: changed, nudge: make(chan struct{}, 1), kept: map[string]*keeping{}}
 }
 
-// Nudge has the keeper look again at which bots run on which host.
 func (k *TaskKeeper) Nudge() {
 	select {
 	case k.nudge <- struct{}{}:
@@ -132,7 +124,7 @@ func (k *TaskKeeper) reconcile() {
 	}
 }
 
-// Status is host's state for the task list, and when it last answered, unix ms.
+// The time is unix ms.
 func (k *TaskKeeper) Status(host string) (string, int64) {
 	k.mu.Lock()
 	defer k.mu.Unlock()
@@ -151,7 +143,6 @@ func (m *Manager) online(id string) bool {
 	return m.links[id].State == StateOnline
 }
 
-// set records host's state, unless kp no longer keeps it, and says to read its bots' tasks again when it changed.
 func (k *TaskKeeper) set(host string, kp *keeping, state string, c *Client) {
 	k.mu.Lock()
 	if k.kept[host] != kp {
@@ -172,7 +163,6 @@ func (k *TaskKeeper) set(host string, kp *keeping, state string, c *Client) {
 	}
 }
 
-// keepRetry is the longest a dropped watch of a host whose link stays online waits; a link change wakes it at once.
 const keepRetry = 30 * time.Second
 
 func (k *TaskKeeper) keep(ctx context.Context, host string, kp *keeping) {
@@ -228,7 +218,7 @@ func (m *Manager) dialTasks(ctx context.Context, id string, on func(kind string,
 	return c, nil
 }
 
-// watch mirrors what host says of kp's bots until the conn or the link drops, which is no error once it was up.
+// A drop of the conn or the link is no error once it was up.
 func (k *TaskKeeper) watch(ctx context.Context, host string, kp *keeping) error {
 	pushes := make(chan proto.WorkChanged, 64)
 	var lost atomic.Bool
@@ -297,7 +287,6 @@ func (k *TaskKeeper) watch(ctx context.Context, host string, kp *keeping) error 
 			}
 			k.touch(host, kp)
 			k.changed(p.BotID, p.TaskID, p.Sections...)
-			// A task new here has its request still to read.
 			if _, kept, err := k.mirror.Mirror(host, p.BotID, p.TaskID, MirrorRequest); err == nil && !kept {
 				select {
 				case more <- struct{}{}:
@@ -314,7 +303,6 @@ func (k *TaskKeeper) touch(host string, kp *keeping) {
 	kp.at = time.Now().UnixMilli()
 }
 
-// tell has the host's copies of kp's bots take the pause and limit their owner set here.
 func (k *TaskKeeper) tell(ctx context.Context, c *Client, kp *keeping) error {
 	k.mu.Lock()
 	bots := kp.hosted
@@ -332,7 +320,7 @@ func (k *TaskKeeper) tell(ctx context.Context, c *Client, kp *keeping) error {
 	return nil
 }
 
-// send sends r on c and returns the reply; an error reply comes back as the *proto.Error.
+// An error reply comes back as the *proto.Error.
 func send(ctx context.Context, c *Client, r proto.BotTaskRequest) ([]byte, error) {
 	raw, err := json.Marshal(r)
 	if err != nil {
@@ -356,7 +344,6 @@ func send(ctx context.Context, c *Client, r proto.BotTaskRequest) ([]byte, error
 	return out, nil
 }
 
-// Call has the pocketd of host answer r, on the conn that watches it, or one of its own when no bot here runs there.
 func (k *TaskKeeper) Call(ctx context.Context, host string, r proto.BotTaskRequest) ([]byte, error) {
 	k.reconcile()
 	h, ok := k.m.host(host)
@@ -402,7 +389,7 @@ func (k *TaskKeeper) Call(ctx context.Context, host string, r proto.BotTaskReque
 	}
 }
 
-// rows are every task host has of bots, the quiet ones too, which it lists only when asked for the closed.
+// The host lists quiet tasks only when asked for the closed.
 func rows(ctx context.Context, c *Client, bots, tasks []string) (map[[2]string]proto.WorkRow, error) {
 	out := map[[2]string]proto.WorkRow{}
 	for _, states := range [][]string{nil, {proto.WorkStateClosed}} {
@@ -470,8 +457,8 @@ func (k *TaskKeeper) syncTask(ctx context.Context, c *Client, host string, p pro
 	return k.keepTask(ctx, c, host, row, p.Sections)
 }
 
-// keepTask mirrors row, and reads again those of parts that are kept: a client opened them, or the task waits on its
-// owner, whose decision it must be readable for.
+// Parts are read again when a client opened them, or the task waits on its owner, whose decision it must be readable
+// for.
 func (k *TaskKeeper) keepTask(ctx context.Context, c *Client, host string, row proto.WorkRow, parts []string) error {
 	body, err := json.Marshal(row)
 	if err != nil {
@@ -516,8 +503,7 @@ func (k *TaskKeeper) keepTask(ctx context.Context, c *Client, host string, row p
 	return nil
 }
 
-// fill mirrors the requests host's tasks still lack, and looks again at each more, until ctx ends. A read that fails
-// ends the round: the next one, or the next watch, takes what is still missing.
+// A read that fails ends the round: the next one, or the next watch, takes what is still missing.
 func (k *TaskKeeper) fill(ctx context.Context, c *Client, host string, bots []string, more <-chan struct{}) {
 	for {
 		if err := k.keepRequests(ctx, c, host, bots); err != nil && ctx.Err() == nil {
@@ -549,7 +535,7 @@ func (k *TaskKeeper) keepRequests(ctx context.Context, c *Client, host string, b
 	return nil
 }
 
-// keepRequest mirrors what a task asks, once: a task's request never changes.
+// Once: a task's request never changes.
 func (k *TaskKeeper) keepRequest(ctx context.Context, c *Client, host, botID, taskID string) error {
 	if _, kept, err := k.mirror.Mirror(host, botID, taskID, MirrorRequest); err != nil || kept {
 		return err
@@ -576,8 +562,6 @@ func (k *TaskKeeper) keepRequest(ctx context.Context, c *Client, host, botID, ta
 	return k.mirror.DropMirror(host, botID, taskID)
 }
 
-// Follow mirrors the sessions a task's bottask.get waits on or runs in, which pocketd on host opened by itself:
-// their asks are drawn and answered here.
 func (k *TaskKeeper) Follow(ctx context.Context, host string, get []byte) {
 	var g proto.WorkGet
 	if json.Unmarshal(get, &g) != nil {
@@ -596,16 +580,13 @@ func (k *TaskKeeper) Follow(ctx context.Context, host string, get []byte) {
 	}
 }
 
-// FollowSession is Manager.Follow on the keeper's links.
 func (k *TaskKeeper) FollowSession(ctx context.Context, host, theirs string) {
 	k.m.Follow(ctx, host, theirs)
 }
 
-// followRead is how long Follow lets a session's timeline read hold its asks back.
 const followRead = 2 * time.Second
 
-// Follow mirrors session theirs of host id, unless it already is or the host has none by that id. It returns once
-// the session's asks can be answered here, or ctx ends and it carries on behind.
+// Returns once the session's asks can be answered here, or ctx ends and it carries on behind.
 func (m *Manager) Follow(ctx context.Context, id, theirs string) {
 	m.mu.Lock()
 	r := m.remotes[id]
@@ -623,8 +604,8 @@ func (m *Manager) Follow(ctx context.Context, id, theirs string) {
 	r.push(func() {
 		defer close(done)
 		if a, heard := r.latest[theirs]; heard && !r.tracked[theirs] {
-			r.readBy = time.Now().Add(followRead)
-			defer func() { r.readBy = time.Time{} }()
+			r.readDeadline = time.Now().Add(followRead)
+			defer func() { r.readDeadline = time.Time{} }()
 			r.adopt(theirs, a)
 		}
 	})

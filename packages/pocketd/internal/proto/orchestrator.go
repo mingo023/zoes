@@ -47,9 +47,8 @@ type Delegation struct {
 	// Ask is the permission the worker waits on, answered with permission.resolve.
 	Ask *WorkAsk `json:"ask,omitempty"`
 	// Goal is the request the task works toward, shared by every task of it.
-	Goal *BotGoal `json:"goal,omitempty"`
-	// BotTask is the task the delegation is a run of.
-	BotTask string `json:"botTask,omitempty"`
+	Goal    *BotGoal `json:"goal,omitempty"`
+	BotTask string   `json:"botTask,omitempty"`
 }
 
 // BotGoal is one request an owner made of a bot, followed across its workers and hand-offs.

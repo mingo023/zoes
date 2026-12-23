@@ -184,8 +184,8 @@ func (s *Server) createBot(m proto.ClientMessage) (botstore.Bot, error) {
 	return made, nil
 }
 
-// addStarterSchedule saves the schedule from brings as made's, switched off: nothing runs until the owner turns it on.
-// A run is in a project, so a bot of none gets the first listed, and with none listed the schedule waits for one.
+// Switched off: nothing runs until the owner turns it on. A run is in a project, so a bot of none gets the first
+// listed, and with none listed the schedule waits for one.
 func (s *Server) addStarterSchedule(made botstore.Bot, from starter) error {
 	if from.every == nil || s.Automations == nil || s.Scheduler == nil || s.Registry == nil {
 		return nil

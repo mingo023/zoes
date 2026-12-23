@@ -62,7 +62,6 @@ func TestATurnIsAboutATicketWhenAllItContinuesBeganInTicketWakes(t *testing.T) {
 	end("home", 59)
 	prompt("home", OriginWake, `["tickets","mine"]`, took, 60)
 	is("a wake that also brings the owner's work", "home", false)
-	// As a client's bot.task.create does on an idle chat.
 	if !s.DelegatedForTicket(Delegation{ParentID: "home", CreatedAt: 25}) || s.DelegatedForTicket(Delegation{ParentID: "home", CreatedAt: 12}) || s.DelegatedForTicket(Delegation{ParentID: "home", CreatedAt: 30}) {
 		t.Error("a delegation goes by what its parent did when it was made")
 	}

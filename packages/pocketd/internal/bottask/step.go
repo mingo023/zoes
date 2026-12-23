@@ -7,65 +7,59 @@ import (
 	"pocketd/internal/proto"
 )
 
-// The events a task takes.
 const (
-	evTurn        = "turn"  // its turn in the queue came
-	evStart       = "start" // the owner said Start
-	evPause       = "pause"
-	evResume      = "resume"
-	evAsk         = "ask"      // Text is a question or permission, Reason which
-	evAnswered    = "answered" // the last open request settled
-	evHandin      = "handin"
-	evHandedIn    = "handed_in" // the turn that handed in ended; Text is its crash
-	evIdle        = "idle"      // no run is active and none handed in
-	evFailed      = "failed"    // a run crashed
-	evStartFailed = "start_failed"
-	evNothing     = "nothing"
-	evRetry       = "retry"
-	evStop        = "stop"
-	evWork        = "work"   // a worker started, or the owner prompted a run's session
-	evCommit      = "commit" // a branch gained a commit since the hand-in
-	evComment     = "comment"
-	evSendback    = "sendback"
-	evApprove     = "approve"
-	evMerge       = "merge"
-	evClose       = "close"
-	evReopen      = "reopen"
-	evDelete      = "delete"
-	evReview      = "review" // a second opinion
-	evReplace     = "replace"
-	evMove        = "move"
-	evBlocked     = "blocked" // no worker can go on; Reason is branch_gone or branch_elsewhere
+	evQueueTurn     = "turn"
+	evStart         = "start"
+	evPause         = "pause"
+	evResume        = "resume"
+	evAsk           = "ask" // Text is a question or permission, Reason which
+	evAnswered      = "answered"
+	evHandin        = "handin"
+	evHandedIn      = "handed_in" // the turn that handed in ended; Text is its crash
+	evIdle          = "idle"
+	evFailed        = "failed"
+	evStartFailed   = "start_failed"
+	evNothing       = "nothing"
+	evRetry         = "retry"
+	evStop          = "stop"
+	evWork          = "work"
+	evCommit        = "commit"
+	evComment       = "comment"
+	evSendback      = "sendback"
+	evApprove       = "approve"
+	evMerge         = "merge"
+	evClose         = "close"
+	evReopen        = "reopen"
+	evDelete        = "delete"
+	evSecondOpinion = "review"
+	evReplace       = "replace"
+	evMove          = "move"
+	evBlocked       = "blocked" // no worker can go on; Reason is branch_gone or branch_elsewhere
 )
 
-// Event is what happened to a task, with what of the world its rules read.
 type Event struct {
 	Kind         string
 	Reason, Text string
-	// Branch is evBlocked's: the one no worker can go on with.
-	Branch string
-	At     int64
-	// Paused: its bot is. Active: a run works; for answered, the hand-in's turn does. Touched: it has commits, uncommitted edits, a pull request, proof or an
-	// open request. Handed: this round has a hand-in. Diff: a branch changed something. OpenPR: a
-	// branch's pull request can be merged.
+	Branch       string
+	At           int64
+	// Active: for answered, the hand-in's turn. Touched: commits, uncommitted edits, a pull request, proof or an open
+	// request.
 	Paused, Active, Touched, Handed, Diff, OpenPR bool
 }
 
-// Effect is what a step leaves the service to do.
 type Effect string
 
 const (
-	fxStart    Effect = "start"    // give the bot, or whoever goes on with the round, its turn
-	fxAgain    Effect = "again"    // start once more, a while later
-	fxRemind   Effect = "remind"   // ask for a hand-in
-	fxStop     Effect = "stop"     // end the active runs and withdraw their requests
-	fxGoalDone Effect = "goalDone" // the goal beneath follows the task
+	fxStart    Effect = "start"
+	fxAgain    Effect = "again"
+	fxRemind   Effect = "remind"
+	fxStop     Effect = "stop"
+	fxGoalDone Effect = "goalDone"
 	fxGoalShut Effect = "goalShut"
 	fxGoalOpen Effect = "goalOpen"
-	fxDrop     Effect = "drop" // remove the task and its files
+	fxDrop     Effect = "drop"
 )
 
-// at is a state with, when it matters, the reasons a rule holds for.
 type at struct {
 	state   string
 	reasons []string
@@ -92,11 +86,9 @@ var (
 	closed   = at{state: proto.WorkStateClosed}
 )
 
-// rule is a row of the contract's table: from, on event, unless refused, to.
 type rule struct {
-	on   string
-	from []at
-	// unless refuses the event where the rule would hold; nil never does.
+	on     string
+	from   []at
 	unless func(Task, Event) error
 	to     func(*Task, Event) []Effect
 }
@@ -109,7 +101,7 @@ func pausedBot(_ Task, e Event) error {
 }
 
 var rules = []rule{
-	{on: evTurn, from: []at{{state: proto.WorkStatePlanned, reasons: []string{proto.WorkReasonQueued}}}, unless: pausedBot, to: start},
+	{on: evQueueTurn, from: []at{{state: proto.WorkStatePlanned, reasons: []string{proto.WorkReasonQueued}}}, unless: pausedBot, to: start},
 	{on: evStart, from: []at{planned}, unless: pausedBot, to: start},
 	{on: evPause, from: []at{{state: proto.WorkStatePlanned, reasons: []string{proto.WorkReasonQueued}}}, to: planAs(proto.WorkReasonPaused)},
 	{on: evResume, from: []at{{state: proto.WorkStatePlanned, reasons: []string{proto.WorkReasonPaused}}}, to: func(t *Task, e Event) []Effect {
@@ -137,7 +129,7 @@ var rules = []rule{
 			t.enter(proto.WorkStateReview, "", "", e.At)
 		case t.Standing:
 			t.enter(proto.WorkStateWorking, proto.WorkReasonHandingIn, "", e.At)
-		case t.Reminded == t.Round:
+		case t.RemindedRound == t.Round:
 			t.enter(proto.WorkStateWorking, proto.WorkReasonReminded, "", e.At)
 		default:
 			t.enter(proto.WorkStateWorking, proto.WorkReasonRunning, "", e.At)
@@ -160,8 +152,8 @@ var rules = []rule{
 		return nil
 	}},
 	{on: evIdle, from: []at{atWork}, to: func(t *Task, e Event) []Effect {
-		if t.Reminded < t.Round {
-			t.Reminded = t.Round
+		if t.RemindedRound < t.Round {
+			t.RemindedRound = t.Round
 			t.enter(proto.WorkStateWorking, proto.WorkReasonReminded, "", e.At)
 			return []Effect{fxRemind}
 		}
@@ -174,7 +166,7 @@ var rules = []rule{
 		return nil
 	}},
 	{on: evStartFailed, from: []at{atWork}, to: func(t *Task, e Event) []Effect {
-		if t.StartFails++; t.StartFails == 1 {
+		if t.StartFailsInARow++; t.StartFailsInARow == 1 {
 			return []Effect{fxAgain}
 		}
 		t.enter(proto.WorkStateNeeds, proto.WorkReasonStartFailed, e.Text, e.At)
@@ -250,7 +242,7 @@ var rules = []rule{
 		}
 		return nil
 	}, to: approve(proto.WorkActionMerge)},
-	{on: evReview, from: []at{inReview}, unless: func(_ Task, e Event) error {
+	{on: evSecondOpinion, from: []at{inReview}, unless: func(_ Task, e Event) error {
 		if !e.Diff {
 			return refuse(orch.CodeConflict, "This task changed nothing to review")
 		}
@@ -299,7 +291,7 @@ func (t *Task) decide(kind string, now int64) {
 }
 
 func start(t *Task, e Event) []Effect {
-	t.StartFails = 0
+	t.StartFailsInARow = 0
 	t.enter(proto.WorkStateWorking, proto.WorkReasonRunning, "", e.At)
 	return []Effect{fxStart}
 }
@@ -310,7 +302,6 @@ func goOn(t *Task, e Event) []Effect {
 	return nil
 }
 
-// unstand is work that goes on while a question waits: what was handed in no longer stands.
 func unstand(t *Task, _ Event) []Effect {
 	t.Standing = false
 	return nil
@@ -339,7 +330,7 @@ func approve(kind string) func(*Task, Event) []Effect {
 	}
 }
 
-// Step is what e makes of t. What the rules don't list is refused and changes nothing.
+// What the rules don't list is refused and changes nothing.
 func Step(t Task, e Event) (Task, []Effect, error) {
 	r, err := ruleFor(t, e)
 	if err != nil {
@@ -366,15 +357,14 @@ func ruleFor(t Task, e Event) (rule, error) {
 	return rule{}, refuse(orch.CodeConflict, "This task is "+Says(t)+", so that can't be done now")
 }
 
-// offers is what a client may offer, by the event each needs, in the order clients show them.
+// In the order clients show them.
 var offers = []struct{ action, on string }{
 	{proto.WorkActionStart, evStart}, {proto.WorkActionMove, evMove}, {proto.WorkActionReopen, evReopen},
 	{proto.WorkActionRetry, evRetry}, {proto.WorkActionApprove, evApprove}, {proto.WorkActionSendback, evSendback},
 	{proto.WorkActionComment, evComment}, {proto.WorkActionStop, evStop}, {proto.WorkActionClose, evClose},
-	{proto.WorkActionDelete, evDelete}, {proto.WorkActionReview, evReview}, {proto.WorkActionMerge, evMerge},
+	{proto.WorkActionDelete, evDelete}, {proto.WorkActionReview, evSecondOpinion}, {proto.WorkActionMerge, evMerge},
 }
 
-// Actions are what the owner can do with t now.
 func Actions(t Task, now Event) []string {
 	out := []string{}
 	for _, o := range offers {
@@ -386,7 +376,6 @@ func Actions(t Task, now Event) []string {
 	return out
 }
 
-// Says is t's state in words, for a refusal.
 func Says(t Task) string {
 	switch {
 	case t.State == proto.WorkStateReview:
@@ -397,7 +386,6 @@ func Says(t Task) string {
 	return t.State
 }
 
-// Opened is a new task as origin and the bot's settings start it.
 func Opened(t Task, paused, asks bool, now int64) Task {
 	t.Round, t.CreatedAt, t.UpdatedAt = 1, now, now
 	switch {

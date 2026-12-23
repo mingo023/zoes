@@ -21,7 +21,6 @@ import (
 	"pocketd/internal/statedb/dbtest"
 )
 
-// bench is a pocketd with one bot, Mira, and one project: the real stores and engine, and agents the test plays.
 type bench struct {
 	t       *testing.T
 	tasks   *Tasks
@@ -33,23 +32,23 @@ type bench struct {
 	project string
 	timing  Timing
 	stop    context.CancelFunc
-	at      atomic.Pointer[Tasks] // what the hooks reach
+	at      atomic.Pointer[Tasks]
 
 	mu       sync.Mutex
 	n        int
 	sessions map[string]*played
 	prompts  []prompt
-	failing  int                  // how many of the next sessions fail to start
-	deaf     int                  // how many of the next sessions start and never take their prompt
-	home     string               // the bot's Home chat
-	homeless bool                 // no Home chat comes up
-	worker   string               // the agent its workers run on, "" for claude
-	early    func(session string) // what a session does before StartSession returns
+	failing  int
+	deaf     int
+	home     string
+	homeless bool
+	worker   string
+	early    func(session string)
 	pr       atomic.Pointer[proto.PR]
 	proof    proto.BotProof
 	prFiles  []proto.ProofFile
 	merged   []string
-	merging  func() error // what happens while GitHub merges
+	merging  func() error
 	pushes   []string
 }
 
@@ -58,7 +57,6 @@ type played struct {
 	seq int64
 }
 
-// prompt is one a session took.
 type prompt struct {
 	session, text, origin string
 	refs                  []string
@@ -73,7 +71,7 @@ func newBench(t *testing.T, set func(*bench)) *bench {
 		t.Fatal(err)
 	}
 	b := &bench{t: t, store: store, bots: botstore.Open(db, filepath.Join(root, "state"), nil), sessions: map[string]*played{}, project: filepath.Join(root, "store"),
-		timing: Timing{Sweep: time.Hour, Lost: time.Minute, Comments: 30 * time.Millisecond, StartRetry: 50 * time.Millisecond}}
+		timing: Timing{Sweep: time.Hour, FirstPromptTimeout: time.Minute, CommentBatchWait: 30 * time.Millisecond, StartRetry: 50 * time.Millisecond}}
 	if err := os.Mkdir(b.project, 0o700); err != nil {
 		t.Fatal(err)
 	}
@@ -109,7 +107,6 @@ func newBench(t *testing.T, set func(*bench)) *bench {
 	return b
 }
 
-// boot starts the service, again after the one before stopped as pocketd would.
 func (b *bench) boot() {
 	if b.stop != nil {
 		b.stop()
@@ -144,8 +141,6 @@ func (b *bench) hop(session, _ string) orch.Hop {
 	bot, _ := b.bots.Bot(run.BotID)
 	return orch.Hop{Caller: &run, Project: b.project, Root: session, AskStart: bot.NewWork == botstore.NewWorkAsk, Workers: []string{"claude", "codex", "pi"}}
 }
-
-// The agents.
 
 func (b *bench) open(kind, parent, agent, cwd, key string) string {
 	b.mu.Lock()
@@ -191,7 +186,6 @@ func (b *bench) take(p prompt) {
 	}
 }
 
-// Run is orch.Effector.
 func (b *bench) Run(_ context.Context, e orch.Effect) (map[string]any, error) {
 	switch e.Kind {
 	case orch.EffLaunch:
@@ -240,7 +234,6 @@ func (b *bench) fails() bool {
 	return true
 }
 
-// end finishes a session's turn with reply, or with what failed it.
 func (b *bench) end(session, reply, failed string) {
 	b.mu.Lock()
 	defer b.mu.Unlock()
@@ -256,7 +249,6 @@ func (b *bench) end(session, reply, failed string) {
 	b.status(s, "done")
 }
 
-// close is a session's end, whoever asked for it.
 func (b *bench) close(session string) {
 	b.mu.Lock()
 	defer b.mu.Unlock()
@@ -302,8 +294,6 @@ func (b *bench) dispatch(kind, session string, payload any) orch.Receipt {
 	}
 	return r
 }
-
-// The host.
 
 func (b *bench) StartSession(_ context.Context, s Start) (string, error) {
 	if b.fails() {
@@ -384,8 +374,6 @@ func (b *bench) Merge(ctx context.Context, _ string, ref proto.PRRef, commit str
 	return nil
 }
 
-// What tests do and wait for.
-
 func (b *bench) wait(what string, ok func() bool) {
 	b.t.Helper()
 	for deadline := time.Now().Add(10 * time.Second); !ok(); time.Sleep(5 * time.Millisecond) {
@@ -402,7 +390,7 @@ func (b *bench) dump() string {
 		fmt.Fprintf(&out, "%s %q %s round %d owes %q stands %v (%s)\n", t.ID, t.Title, where(t), t.Round, t.Owes, t.Standing, t.ReasonText)
 		rs, _ := runs(b.store.DB(), t.ID)
 		for _, r := range rs {
-			fmt.Fprintf(&out, "  run %s %s %s round %d in %q worker %q error %q told %v\n", r.ID, r.Kind, r.State, r.Round, r.Session, r.Worker, r.Error, r.Told)
+			fmt.Fprintf(&out, "  run %s %s %s round %d in %q worker %q error %q told %v\n", r.ID, r.Kind, r.State, r.Round, r.Session, r.DelegationID, r.Error, r.Told)
 		}
 	}
 	b.mu.Lock()
@@ -428,7 +416,6 @@ func (b *bench) reaches(id, state string) Task {
 	return b.task(id)
 }
 
-// settled waits until nothing is being looked at, so what doesn't happen has had its chance to.
 func (b *bench) settled() {
 	b.t.Helper()
 	b.sink.Flush()
@@ -444,7 +431,6 @@ func (b *bench) settled() {
 	})
 }
 
-// prompted waits for the n-th prompt that holds text, from 1.
 func (b *bench) prompted(n int, text string) prompt {
 	b.t.Helper()
 	var got prompt
@@ -478,7 +464,6 @@ func (b *bench) count(text string) int {
 	return n
 }
 
-// do runs verb on task as its owner would, on what they last read.
 func (b *bench) do(verb, task string, set func(*proto.BotTaskRequest)) proto.WorkDone {
 	b.t.Helper()
 	done, err := b.tries(verb, task, set)
@@ -521,13 +506,11 @@ func (b *bench) branches(task string) []proto.WorkBranch {
 	return c.Branches
 }
 
-// asked creates a task as its owner does.
 func (b *bench) asked(text string) string {
 	b.t.Helper()
 	return b.do("create", "", func(r *proto.BotTaskRequest) { r.Text = text }).TaskID
 }
 
-// events are the kinds of a task's activity, oldest first, but for its steps.
 func (b *bench) events(task string) []string {
 	b.t.Helper()
 	a, err := b.tasks.Activity(proto.BotTaskRequest{ID: "1", BotID: b.bot.ID, TaskID: task, Limit: 100})
@@ -542,7 +525,6 @@ func (b *bench) events(task string) []string {
 	return out
 }
 
-// delegates has session start a worker for a task, and waits for its prompt.
 func (b *bench) delegates(session, task, title string) prompt {
 	b.t.Helper()
 	b.mu.Lock()

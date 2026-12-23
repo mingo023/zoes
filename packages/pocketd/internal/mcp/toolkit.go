@@ -155,7 +155,7 @@ type Toolkit struct {
 	// Pages is where html_render keeps the pages it writes.
 	Pages   string
 	Browser *browser.Bridge
-	// Tasks is nil on a host that keeps no bot tasks. Set it before the toolkit serves.
+	// Set it before the toolkit serves.
 	Tasks *bottask.Tasks
 
 	mu     sync.Mutex

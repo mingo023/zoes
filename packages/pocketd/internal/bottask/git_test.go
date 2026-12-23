@@ -41,7 +41,6 @@ func commit(t *testing.T, dir, name, text, subject string) string {
 	return git(t, dir, "rev-parse", "HEAD")
 }
 
-// worked is a project whose main checkout went on after a worker's branch "fix/cart" left it, and that worker's tree.
 func worked(t *testing.T) (project, tree, base, head string) {
 	t.Helper()
 	root := t.TempDir()

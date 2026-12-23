@@ -21,7 +21,6 @@ import (
 
 func criterionID(i int) string { return "c" + strconv.Itoa(i+1) }
 
-// project is project id with its name and path; empty for one that is gone.
 func (s *Tasks) project(id string) Project {
 	ps := s.host.ProjectList()
 	if i := slices.IndexFunc(ps, func(p Project) bool { return p.ID == id }); id != "" && i >= 0 {
@@ -33,7 +32,7 @@ func (s *Tasks) project(id string) Project {
 // rowIn is t's row but for a preview that is read from its sessions, as inside a write.
 func (s *Tasks) rowIn(q querier, t Task) (proto.WorkRow, error) {
 	r := proto.WorkRow{BotID: t.BotID, TaskID: t.ID, Title: t.Title, State: t.State, Reason: t.Reason, ReasonText: t.ReasonText, ReasonBranch: t.ReasonBranch, StateAt: t.StateAt, CreatedAt: t.CreatedAt,
-		Origin: t.Origin, OriginName: t.OriginName, Project: t.Project, ProjectName: s.project(t.Project).Name, Round: t.Round, ChangedSince: t.ChangedSince, Quiet: t.quiet()}
+		Origin: t.Origin, OriginName: t.OriginName, Project: t.ProjectID, ProjectName: s.project(t.ProjectID).Name, Round: t.Round, ChangedSince: t.ChangedSince, Quiet: t.quiet()}
 	if t.State == proto.WorkStatePlanned {
 		ids, err := queue(q, t.BotID)
 		if err != nil {
@@ -76,7 +75,6 @@ func (t Task) quiet() bool {
 	return t.State == proto.WorkStateClosed && t.Reason == proto.WorkReasonNothing
 }
 
-// latest is the newest step any run took.
 func (s *Tasks) latest(rs []Run) *proto.WorkLatest {
 	var out *proto.WorkLatest
 	for _, r := range rs {
@@ -92,7 +90,6 @@ func (s *Tasks) latest(rs []Run) *proto.WorkLatest {
 
 var stateOrder = []string{proto.WorkStateNeeds, proto.WorkStateReview, proto.WorkStateWorking, proto.WorkStatePlanned, proto.WorkStateApproved, proto.WorkStateClosed}
 
-// SortRows puts rows in the list's order; oneBot says they are a single bot's, whose planned tasks go as they will run.
 func SortRows(rows []proto.WorkRow, oneBot bool) {
 	slices.SortFunc(rows, func(a, b proto.WorkRow) int { return compareRows(a, b, oneBot) })
 }
@@ -106,7 +103,6 @@ func compareRows(a, b proto.WorkRow, oneBot bool) int {
 	case a.State == proto.WorkStateNeeds || a.State == proto.WorkStateReview:
 		c = -c
 	case a.State == proto.WorkStatePlanned && oneBot:
-		// One that waits for Start has no place, and comes after those that do.
 		place := func(r proto.WorkRow) int {
 			if r.Queue == nil {
 				return math.MaxInt
@@ -118,7 +114,7 @@ func compareRows(a, b proto.WorkRow, oneBot bool) int {
 	return cmp.Or(c, strings.Compare(a.TaskID, b.TaskID))
 }
 
-// List pages the tasks r asks for. A negative Limit is no limit, for a caller that adds other hosts' rows.
+// A negative Limit is no limit, for a caller that adds other hosts' rows.
 func (s *Tasks) List(r proto.BotTaskRequest) (proto.WorkList, error) {
 	var none proto.WorkList
 	ts, err := tasks(s.store.DB(), `1`)
@@ -133,7 +129,7 @@ func (s *Tasks) List(r proto.BotTaskRequest) (proto.WorkList, error) {
 	byID := map[string]Task{}
 	places := map[string][]string{}
 	for _, t := range ts {
-		if !in(r.BotIDs, t.BotID) || !in(r.Projects, t.Project) || len(r.TaskIDs) == 0 && t.quiet() && !quiet ||
+		if !in(r.BotIDs, t.BotID) || !in(r.Projects, t.ProjectID) || len(r.TaskIDs) == 0 && t.quiet() && !quiet ||
 			query != "" && !strings.Contains(strings.ToLower(t.Title+"\n"+t.Request), query) {
 			continue
 		}
@@ -170,7 +166,6 @@ func (s *Tasks) List(r proto.BotTaskRequest) (proto.WorkList, error) {
 	return proto.NewWorkList(r.ID, rows, counts, nil, cursor), nil
 }
 
-// PageRows is the page of sorted rows r asks for, and the cursor of the next, "" for none.
 func PageRows(rows []proto.WorkRow, r proto.BotTaskRequest, oneBot bool) ([]proto.WorkRow, string, error) {
 	if r.Cursor != "" {
 		var last proto.WorkRow
@@ -200,7 +195,6 @@ func readCursor(raw string, v any) error {
 	return nil
 }
 
-// Attention is what the bot list marks the bot for.
 func (s *Tasks) Attention(botID string) string {
 	for _, state := range []string{proto.WorkStateNeeds, proto.WorkStateReview} {
 		var one int
@@ -211,7 +205,6 @@ func (s *Tasks) Attention(botID string) string {
 	return ""
 }
 
-// mine loads the task r names, of the bot it names.
 func (s *Tasks) mine(r proto.BotTaskRequest) (*view, error) {
 	v, err := load(s.store.DB(), r.TaskID, s.now().UnixMilli())
 	if err != nil {
@@ -226,7 +219,7 @@ func (s *Tasks) mine(r proto.BotTaskRequest) (*view, error) {
 
 var (
 	speaksOfPR = regexp.MustCompile(`(?i)\bpull request\b|\bPR\b`)
-	// deniesPR is a mention that says there is none, as "I opened no PR" or "didn't open a pull request" do.
+	// "I opened no PR", "didn't open a pull request".
 	deniesPR = regexp.MustCompile(`(?i)(?:\b(?:no|not|never|without)|n['’]t)(?:\s+[^\s.,;:!?]+){0,2}\s+(?:pull request|PR)\b`)
 )
 
@@ -332,7 +325,6 @@ func values(rs []*Run) []Run {
 	return out
 }
 
-// checks are h's results with a row for every criterion, said or not.
 func (s *Tasks) checks(v *view, h *Handin, criteria []orch.Criterion) []proto.WorkCheck {
 	said := slices.Clone(h.Checks)
 	var out []proto.WorkCheck
@@ -369,7 +361,7 @@ func (s *Tasks) checks(v *view, h *Handin, criteria []orch.Criterion) []proto.Wo
 
 func (s *Tasks) putRuns(v *view, g *proto.WorkGet) {
 	for _, r := range v.runs {
-		w := proto.WorkRun{ID: r.ID, Kind: r.Kind, Name: r.ActorName, Agent: r.Agent, State: r.State, Round: r.Round, SessionID: r.Session, WorkerID: r.Worker, StartedAt: r.StartedAt, EndedAt: r.EndedAt,
+		w := proto.WorkRun{ID: r.ID, Kind: r.Kind, Name: r.ActorName, Agent: r.Agent, State: r.State, Round: r.Round, SessionID: r.Session, WorkerID: r.DelegationID, StartedAt: r.StartedAt, EndedAt: r.EndedAt,
 			WorkedMs: r.WorkedMs, Usage: r.Usage, Report: r.Report, Error: r.Error, Continued: r.Continued}
 		if r.Kind == proto.WorkRunOwn || r.Kind == proto.WorkRunHandoff {
 			w.Actor = r.Actor
@@ -415,7 +407,6 @@ func (s *Tasks) memory(v *view) ([]proto.WorkMemory, error) {
 	return out, err
 }
 
-// prOf is the pull request of b, as GitHub last said; nil for none.
 func (s *Tasks) prOf(ctx context.Context, b Branch) *proto.WorkPRState {
 	if checkedOut(b.Tree) != "" {
 		if pr := s.host.PR(ctx, b.Tree); pr != nil {
@@ -428,7 +419,6 @@ func (s *Tasks) prOf(ctx context.Context, b Branch) *proto.WorkPRState {
 	return &proto.WorkPRState{Repo: b.PR.Repo, Number: b.PR.Number, URL: "https://github.com/" + b.PR.Repo + "/pull/" + strconv.Itoa(b.PR.Number), Problem: "failed"}
 }
 
-// repoOf is owner/name of a pull request's address.
 func repoOf(url string) string {
 	_, rest, _ := strings.Cut(url, "://")
 	if parts := strings.Split(rest, "/"); len(parts) >= 3 {
@@ -437,8 +427,6 @@ func repoOf(url string) string {
 	return ""
 }
 
-// branchNow reads b where it can still be read: its worktree, the branch itself, its pull request, or what the last
-// hand-in saved.
 func (s *Tasks) branchNow(ctx context.Context, v *view, b Branch, scope string) (w proto.WorkBranch, rewritten, ok bool) {
 	pr := s.prOf(ctx, b)
 	if p, found := placeOf(b); found {
@@ -464,7 +452,6 @@ func (s *Tasks) branchNow(ctx context.Context, v *view, b Branch, scope string) 
 	return w, false, false
 }
 
-// kept is a branch as a hand-in saved it.
 func kept(w proto.WorkBranch, pr *proto.WorkPRState) proto.WorkBranch {
 	w.Source, w.Uncommitted = proto.WorkFromSaved, nil
 	if pr != nil {
@@ -473,7 +460,6 @@ func kept(w proto.WorkBranch, pr *proto.WorkPRState) proto.WorkBranch {
 	return w
 }
 
-// letter is git's letter for GitHub's word.
 func letter(status string) string {
 	switch status {
 	case "added":
@@ -557,7 +543,6 @@ func (s *Tasks) Diff(ctx context.Context, r proto.BotTaskRequest) (proto.WorkPat
 	return proto.WorkPatch{}, refuse(orch.CodeNotFound, "The diff is no longer available")
 }
 
-// File reads a file of the task's: one it came with, or one attached as proof.
 func (s *Tasks) File(r proto.BotTaskRequest) (proto.WorkBlob, error) {
 	v, err := s.mine(r)
 	if err != nil {

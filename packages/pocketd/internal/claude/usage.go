@@ -2,11 +2,11 @@ package claude
 
 import "pocketd/internal/proto"
 
-// spend totals what the model calls since the last turn end cost. Claude writes a message once for each of its blocks,
-// each with the whole message's usage, so a message counts once, by its id.
+// Claude writes a message once for each of its blocks, each with the whole message's usage, so a message counts once,
+// by its id.
 type spend struct {
 	turn    map[string]proto.TurnUsage
-	counted map[string]bool // messages an earlier turn's total took
+	counted map[string]bool
 }
 
 func (s *spend) add(p Line) {
@@ -24,7 +24,7 @@ func (s *spend) add(p Line) {
 	}
 }
 
-// take is the turn's total, nil when Claude reported none.
+// nil when Claude reported none.
 func (s *spend) take() *proto.TurnUsage {
 	var total proto.TurnUsage
 	for id, u := range s.turn {

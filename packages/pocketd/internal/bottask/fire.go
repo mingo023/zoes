@@ -9,16 +9,14 @@ import (
 	"pocketd/internal/proto"
 )
 
-// Firing is one run of a bot's automation.
 type Firing struct {
 	BotID, AutomationID, Name string
 	Webhook                   bool
-	Request                   string // the automation's prompt
+	Request                   string
 	Project                   string // its folder, or a project's id
 }
 
-// Fire opens the task of a firing and has start give it its session. While the automation's last task is unfinished it
-// opens none and starts nothing: skipped is true and t is that last task.
+// While the automation's last task is unfinished, skipped is true and t is that task.
 func (s *Tasks) Fire(f Firing, start func(Task) (session string, err error)) (t Task, skipped bool, err error) {
 	b, err := s.botFor(f.BotID)
 	if err != nil {
@@ -31,7 +29,7 @@ func (s *Tasks) Fire(f Firing, start func(Task) (session string, err error)) (t 
 	}
 	for _, p := range s.host.ProjectList() {
 		if f.Project != "" && (p.ID == f.Project || p.Path == f.Project) {
-			t.Project = p.ID
+			t.ProjectID = p.ID
 		}
 	}
 	t = Opened(t, b.Paused, false, now)
@@ -80,12 +78,10 @@ func (s *Tasks) Fire(f Firing, start func(Task) (session string, err error)) (t 
 	return t, false, err
 }
 
-// unfinished says the next firing of t's schedule has to wait for it.
 func (t Task) unfinished() bool {
 	return t.State == proto.WorkStatePlanned || t.State == proto.WorkStateWorking || asking.holds(t) || t.State == proto.WorkStateNeeds && t.Reason == proto.WorkReasonStopped
 }
 
-// replaceOld closes the task of a firing that failed with nothing to show for it, as the next one takes its place.
 func (s *Tasks) replaceOld(tx *orch.Tx, t Task, now int64) error {
 	v, err := load(tx, t.ID, now)
 	if err != nil {
@@ -103,7 +99,6 @@ func (s *Tasks) replaceOld(tx *orch.Tx, t Task, now int64) error {
 	return err
 }
 
-// endQuiet ends v when its schedule's run replied that it found nothing to look at.
 func (s *Tasks) endQuiet(v *view, reply string) bool {
 	if v.Origin != proto.WorkOriginSchedule && v.Origin != proto.WorkOriginWebhook {
 		return false
@@ -112,7 +107,6 @@ func (s *Tasks) endQuiet(v *view, reply string) bool {
 	return quiet && s.endQuietly(v, strings.TrimSpace(reason)) == nil
 }
 
-// hold keeps looks off task id until the func it returns runs, which has it looked at.
 func (s *Tasks) hold(id string) func() {
 	s.mu.Lock()
 	defer s.mu.Unlock()

@@ -37,10 +37,8 @@ type taskFixture struct {
 	pm, qa botstore.Bot
 }
 
-// newTaskFixture is a PM bot calling from its Home chat, the session "parent", and a QA bot with a session of its own, "qa".
 func newTaskFixture(t *testing.T) *taskFixture { return taskFixtureAs(t, botstore.KindChat) }
 
-// taskFixtureAs is newTaskFixture with "parent" a PM run of kind.
 func taskFixtureAs(t *testing.T, kind string) *taskFixture {
 	t.Helper()
 	f := &taskFixture{fixture: newFixture(t)}

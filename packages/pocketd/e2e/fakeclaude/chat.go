@@ -281,7 +281,6 @@ func (c *chatter) turn(text string) {
 	c.send(map[string]any{"type": "result", "subtype": "success", "is_error": failed, "session_id": c.s.id})
 }
 
-// permit is the answer to a request to run cmd.
 func (c *chatter) permit(id, cmd string) map[string]any {
 	input := map[string]any{"command": cmd}
 	hook := c.s.hook("PermissionRequest", map[string]any{"tool_name": "Bash", "tool_input": input})
@@ -350,7 +349,6 @@ func (c *chatter) await(model, name string) (failed bool) {
 	return failed
 }
 
-// until waits for $HOME/<name> to exist.
 func (c *chatter) until(name string) (interrupted bool) {
 	for {
 		if _, err := os.Stat(filepath.Join(os.Getenv("HOME"), name)); err == nil {
@@ -412,7 +410,6 @@ func (c *chatter) askUser(model, id, q string) {
 	c.reply(model, "answers "+answers)
 }
 
-// question asks q through AskUserQuestion and gives the answers as JSON; ok is false when it was refused.
 func (c *chatter) question(id, q string) (answered string, ok bool) {
 	input := map[string]any{"questions": []map[string]any{{"question": q, "header": "Q", "multiSelect": false, "options": []map[string]any{{"label": "Yes", "description": "yes"}, {"label": "No", "description": "no"}}}}}
 	c.s.write(assistant(map[string]any{"type": "tool_use", "id": id, "name": "AskUserQuestion", "input": input}))

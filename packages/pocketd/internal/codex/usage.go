@@ -2,7 +2,7 @@ package codex
 
 import "pocketd/internal/proto"
 
-// tokens is what codex counts of one model call, or of a thread so far; its input includes what came from cache.
+// InputTokens includes what came from cache.
 type tokens struct {
 	TotalTokens       int64 `json:"totalTokens"`
 	InputTokens       int64 `json:"inputTokens"`
@@ -10,7 +10,7 @@ type tokens struct {
 	OutputTokens      int64 `json:"outputTokens"`
 }
 
-// spend totals a turn's usage as what each thread's running total grew by, the chat's and its sub-agents'.
+// Codex reports running totals, one for each thread: the chat's and its sub-agents'.
 type spend struct {
 	total, counted map[string]tokens // by thread: codex's latest total, and what turn results already took of it
 }
@@ -34,7 +34,7 @@ func (s *Session) tally(thread string, total, last tokens) {
 	s.spent.total[thread] = total
 }
 
-// take is what the threads grew by since the last take, nil when codex reported nothing.
+// nil when codex reported nothing.
 func (s *spend) take() *proto.TurnUsage {
 	var u proto.TurnUsage
 	for thread, total := range s.total {

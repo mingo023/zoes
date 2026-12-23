@@ -65,7 +65,6 @@ func taskReply(t bottask.Task) map[string]any {
 	return map[string]any{"task": t.ID, "title": t.Title, "state": t.State, "round": t.Round}
 }
 
-// taskArgs decodes the arguments into p and gives the tasks to act on.
 func taskArgs(c *Call, p any) (*bottask.Tasks, error) {
 	if err := c.args(p); err != nil {
 		return nil, err
@@ -142,7 +141,6 @@ func attachProof(_ context.Context, c *Call) (any, error) {
 	return taskReply(t), nil
 }
 
-// proofPath is path as send_file would take it, with a worker's worktree counted among its own folders.
 func proofPath(c *Call, tasks *bottask.Tasks, path string) (string, error) {
 	b, run, err := callerRun(c)
 	if err != nil {
@@ -243,8 +241,7 @@ func readBotTask(_ context.Context, c *Call) (any, error) {
 	return map[string]any{"text": text}, nil
 }
 
-// workFor puts a bot's delegation on the task it belongs to, opening one when it belongs to none. done takes a task
-// opened here back unless the delegation that came of the call is on it.
+// done takes a task opened here back unless the delegation that came of the call is on it.
 func workFor(c *Call, botTask string, p *orch.DelegatePayload) (done func(orch.Delegation), err error) {
 	done = func(orch.Delegation) {}
 	if c.Tasks == nil {

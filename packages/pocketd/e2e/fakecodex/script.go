@@ -8,7 +8,6 @@ import (
 	"time"
 )
 
-// scriptTurn shows a script's lines in a turn as codex shows its own work.
 type scriptTurn struct {
 	a *appServer
 	t *liveTurn

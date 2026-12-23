@@ -5,8 +5,7 @@ import (
 	"math"
 )
 
-// takenBy is the newest prompt, sent by ?2, that started a turn of session ?1 or is about to, unless that turn had
-// ended by then. It goes by when things happened, as a turn may call a tool before it is written to turns.
+// It goes by when things happened, as a turn may call a tool before it is written to turns.
 const takenBy = `SELECT COALESCE(json_extract(payload, '$.origin'), ''), COALESCE(json_extract(payload, '$.refs'), '[]') FROM outbox o
 	WHERE session_id = ?1 AND kind = '` + EffTurnStart + `' AND created_at <= ?2 AND CASE
 		WHEN state = 'running' THEN 1
@@ -18,15 +17,12 @@ const takenBy = `SELECT COALESCE(json_extract(payload, '$.origin'), ''), COALESC
 	AND NOT EXISTS (SELECT 1 FROM turns t WHERE t.session_id = ?1 AND t.started_at >= o.created_at AND t.ended_at > 0 AND t.ended_at <= ?2)
 	ORDER BY id DESC LIMIT 1`
 
-// ForTicket says what session does now is about tickets its bot filed: a ticket wake prompted it, or all it continues
-// began in such turns. A turn continues the work it was woken or handed for, and a worker's turns that of its delegator.
+// A turn continues the work it was woken or handed for, and a worker's turns that of its delegator.
 func (s *Store) ForTicket(session string) bool { return s.forTicket(session, math.MaxInt64) }
 
-// DelegatedForTicket says d was delegated while its parent was about tickets.
 func (s *Store) DelegatedForTicket(d Delegation) bool { return s.forTicket(d.ParentID, d.CreatedAt) }
 
-// PromptForTicket says a prompt of origin naming refs is about tickets, for one sent to a session on a linked computer,
-// which keeps no record of what it continues.
+// For a prompt to a session on a linked computer, which keeps no record of what it continues.
 func (s *Store) PromptForTicket(origin string, refs []string) bool {
 	back, ticket, ok := s.continued(origin, refs)
 	return ok && (ticket || s.allForTicket(back))
@@ -69,8 +65,7 @@ func (s *Store) allForTicket(todo []moment) bool {
 	return true
 }
 
-// continued is what a prompt goes back to; ticket says it is a ticket wake itself, and ok is false for one that
-// continues nothing or something that can't be found.
+// ticket: the prompt is a ticket wake itself. ok is false when it continues nothing, or something that can't be found.
 func (s *Store) continued(origin string, refs []string) (back []moment, ticket, ok bool) {
 	var where string
 	switch origin {
@@ -93,7 +88,6 @@ func (s *Store) continued(origin string, refs []string) (back []moment, ticket, 
 	return back, false, len(refs) > 0
 }
 
-// delegated is when the newest delegation under where was made, by its parent.
 func (s *Store) delegated(where, arg string) ([]moment, bool) {
 	ds, err := s.Delegations(where+` ORDER BY created_at DESC, rowid DESC LIMIT 1`, arg)
 	if err != nil || len(ds) == 0 {

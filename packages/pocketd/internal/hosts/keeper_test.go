@@ -106,7 +106,6 @@ func TestAFollowedSessionsAskIsAnswerableThoughItsTimelineNeverComes(t *testing.
 	if took := time.Since(start); took > 1500*time.Millisecond {
 		t.Fatalf("a follow outlasted its context: %s", took)
 	}
-	// Called while the link may still be coming up, or the timeline read still waits.
 	m.Follow(ctx, "devbox", "a1")
 	if took := time.Since(start); took > 5*time.Second || ctx.Err() != nil {
 		t.Fatalf("follow took %s", took)

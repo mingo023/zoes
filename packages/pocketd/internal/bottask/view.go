@@ -14,7 +14,6 @@ import (
 	"pocketd/internal/proto"
 )
 
-// view is a task with its rows, and what a look or a verb adds to them before they are written in one go.
 type view struct {
 	Task
 	bot      botstore.Bot
@@ -23,15 +22,13 @@ type view struct {
 	branches []*Branch
 	handins  []*Handin
 
-	workers []orch.Delegation
-	asks    []ask
-	// pending says a prompt about the task is on its way to a session, so its turn is still to come.
-	pending bool
-	// fresh says a run took up work since the task got to its state, and freshWork that a run of the task had it do so.
+	workers       []orch.Delegation
+	asks          []ask
+	promptPending bool
+	// fresh: a run took up work since the task got to its state. freshWork: a run of the task had it do so.
 	fresh, freshWork bool
-	// again is how long until a look can tell more; 0 for not needed.
-	again time.Duration
-	// idle says nothing runs for the task and only a comment that hasn't gone out keeps it, and its place, at work.
+	lookAgainIn      time.Duration
+	// Only a comment that hasn't gone out keeps the task, and its place, at work.
 	idle bool
 
 	was      Task
@@ -51,7 +48,6 @@ type ask struct {
 	orch.Request
 }
 
-// errMoved says the task changed between its read and the write.
 var errMoved = errors.New("the task changed meanwhile")
 
 func load(q querier, id string, now int64) (*view, error) {
@@ -81,7 +77,6 @@ func load(q querier, id string, now int64) (*view, error) {
 	return v, nil
 }
 
-// write commits what v became, unless its task moved since v was read.
 func (v *view) write(tx *orch.Tx) (files []string, err error) {
 	now, err := load(tx, v.ID, 0)
 	if err != nil {
@@ -159,7 +154,6 @@ func (v *view) touch(sections ...string) {
 	}
 }
 
-// follow turns the effects of v's steps into what the task owes, and moves the goal beneath with it.
 func (v *view) follow(tx *orch.Tx) error {
 	key := newID("")
 	goal := ""
@@ -194,7 +188,6 @@ func (v *view) follow(tx *orch.Tx) error {
 	return tx.PutGoal(*g)
 }
 
-// owesTell is an approval the bot's next turn starts with.
 const owesTell = "tell"
 
 func (t Task) owed() (what, key string) {
@@ -202,7 +195,6 @@ func (t Task) owed() (what, key string) {
 	return what, key
 }
 
-// step takes e, and says whether the rules allow it.
 func (v *view) step(e Event) error {
 	e.At = v.now
 	e.Paused = v.bot.Paused
@@ -237,17 +229,14 @@ func (r *Run) by() proto.WorkActor {
 	return proto.WorkActor{Kind: kind, Name: r.ActorName}
 }
 
-// active are the runs at work on the task itself.
 func (v *view) active() []*Run {
 	return slices.DeleteFunc(slices.Clone(v.runs), func(r *Run) bool { return r.Kind == proto.WorkRunReview || !r.Active() })
 }
 
-// busy says something runs for the task, a second opinion or a comment's turn too.
 func (v *view) busy() bool {
-	return v.pending || slices.ContainsFunc(v.runs, func(r *Run) bool { return r.Active() })
+	return v.promptPending || slices.ContainsFunc(v.runs, func(r *Run) bool { return r.Active() })
 }
 
-// handed is this round's hand-in, nil for none.
 func (v *view) handed() *Handin {
 	if n := len(v.handins); n > 0 && v.handins[n-1].Round == v.Round {
 		return v.handins[n-1]
@@ -273,7 +262,6 @@ func (v *view) branch(id string) *Branch {
 	return nil
 }
 
-// newest is the last run that is, nil for none.
 func (v *view) newest(is func(*Run) bool) *Run {
 	for _, r := range slices.Backward(v.runs) {
 		if is(r) {

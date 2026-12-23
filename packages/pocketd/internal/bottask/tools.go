@@ -13,9 +13,6 @@ import (
 	"pocketd/internal/proto"
 )
 
-// What bots and their workers do to tasks through their tools. session is the caller's.
-
-// caller is who calls: a bot's run, with the open tasks its session is on now.
 type caller struct {
 	botstore.Run
 	session string
@@ -60,7 +57,6 @@ func (s *Tasks) caller(session string) (caller, error) {
 	return c, err
 }
 
-// pick is the task a call is about: the one it names, else the only one its session is on.
 func (s *Tasks) pick(c caller, id string) (*view, error) {
 	switch {
 	case id == "" && len(c.tasks) == 0:
@@ -78,12 +74,11 @@ func (s *Tasks) pick(c caller, id string) (*view, error) {
 	return v, nil
 }
 
-// run is the caller's run on v. One just opened can call before launch has written down its session, so its key counts.
+// One just opened can call before launch has written down its session, so its key counts.
 func (c caller) run(v *view) *Run {
 	return v.newest(func(r *Run) bool { return r.Session == c.session || !c.home && r.ID == c.Automation })
 }
 
-// answers refuses a caller that isn't the bot v is up to.
 func (c caller) answers(v *view) error {
 	if c.Kind == botstore.KindWorker || c.BotID != v.BotID {
 		return refuse(orch.CodeForbidden, "Only the bot that answers for this task does that. End your turn with your report, and it hears of it")
@@ -98,12 +93,11 @@ func (c caller) notReviewing() error {
 	return nil
 }
 
-// on is the caller's run on v, made for a Home chat's turn that has none.
 func (s *Tasks) on(v *view, c caller) *Run {
 	r := c.run(v)
 	if r != nil && (!c.home || r.Round == v.Round) {
 		r.Session = c.session
-		if c.home && r.Worker == "" && !r.Active() {
+		if c.home && r.DelegationID == "" && !r.Active() {
 			r.Turn, r.State, r.EndedAt = c.turn, proto.WorkRunWorking, 0
 		}
 		return r
@@ -118,7 +112,6 @@ func (s *Tasks) on(v *view, c caller) *Run {
 	return r
 }
 
-// alter runs f on the task a call picks, again when the task moved under it.
 func (s *Tasks) alter(session, id string, f func(*view, caller) error) (Task, error) {
 	c, err := s.caller(session)
 	if err != nil {
@@ -143,17 +136,15 @@ func (s *Tasks) alter(session, id string, f func(*view, caller) error) (Task, er
 	return Task{}, refuse(orch.CodeConflict, "This task keeps changing. Try again")
 }
 
-// NewTask is a task a bot opens.
 type NewTask struct {
 	Title, Request string
 	Criteria       []string
 	Project        string // a path, "" for the bot's own
 	GoalID         string // the goal it was opened with, "" to make one of Criteria
 	RequestID      string // opens once
-	HandOff        bool   // the work goes to another bot, which waits for no Start
+	HandOff        bool
 }
 
-// Open opens a task for work the caller's bot takes on in this turn.
 func (s *Tasks) Open(session string, n NewTask) (Task, error) {
 	c, err := s.caller(session)
 	if err != nil {
@@ -191,7 +182,7 @@ func (s *Tasks) open(c caller, b botstore.Bot, n NewTask, asks bool) (Task, erro
 		return Task{}, refuse(orch.CodeInvalid, fmt.Sprintf("criteria are at most %d, none empty", proto.MaxWorkCriteria))
 	}
 	now := s.now().UnixMilli()
-	t := Opened(Task{ID: newID("bt_"), BotID: b.ID, Title: titleOf(cmp.Or(n.Title, n.Request)), Request: clip(n.Request, proto.MaxWorkText), Project: n.Project, GoalID: n.GoalID, Origin: proto.WorkOriginBot},
+	t := Opened(Task{ID: newID("bt_"), BotID: b.ID, Title: titleOf(cmp.Or(n.Title, n.Request)), Request: clip(n.Request, proto.MaxWorkText), ProjectID: n.Project, GoalID: n.GoalID, Origin: proto.WorkOriginBot},
 		b.Paused, asks, now)
 	v := &view{Task: t, bot: b, now: now}
 	run := s.on(v, c)
@@ -227,8 +218,7 @@ func (s *Tasks) open(c caller, b botstore.Bot, n NewTask, asks bool) (Task, erro
 	return t, err
 }
 
-// ForWork is the task work the caller starts belongs to: the one it names, the one its session is on, or a new one of n.
-// opened says it is new, for Drop when the work is refused. held says its owner still has to say Start.
+// opened: Drop it when the work is refused. held: its owner still has to say Start.
 func (s *Tasks) ForWork(session, id string, n NewTask) (t Task, opened, held bool, err error) {
 	s.opening.Lock()
 	defer s.opening.Unlock()
@@ -276,13 +266,11 @@ func (s *Tasks) ForWork(session, id string, n NewTask) (t Task, opened, held boo
 	return t, err == nil, asks, err
 }
 
-// OfGoal is the task goal is the criteria of, "" for none.
 func (s *Tasks) OfGoal(goal string) (id string) {
 	s.store.DB().QueryRow(`SELECT id FROM bot_tasks WHERE goal_id = ? AND goal_id != ''`, goal).Scan(&id)
 	return id
 }
 
-// Drop takes back a task opened for work that was then refused.
 func (s *Tasks) Drop(id string) error {
 	err := s.store.Tx(func(tx *orch.Tx) error {
 		t, err := taskOf(tx, id)
@@ -299,7 +287,7 @@ func (s *Tasks) Drop(id string) error {
 	return err
 }
 
-// Attach adds proof to the round under way. p has its Caption and either Name with data, URL, or Command and Output.
+// p has its Caption and either Name with data, URL, or Command and Output.
 func (s *Tasks) Attach(session, id string, p proto.WorkProof, data []byte) (Task, error) {
 	var bot, kept string
 	t, err := s.alter(session, id, func(v *view, c caller) error {
@@ -325,7 +313,7 @@ func (s *Tasks) Attach(session, id string, p proto.WorkProof, data []byte) (Task
 	return t, err
 }
 
-// Submit hands a task in. It is To review once the caller's turn ends.
+// It is To review once the caller's turn ends.
 func (s *Tasks) Submit(session, id string, h Handin) (Task, error) {
 	h.Summary = strings.TrimSpace(h.Summary)
 	if h.Summary == "" {
@@ -351,7 +339,6 @@ func (s *Tasks) Submit(session, id string, h Handin) (Task, error) {
 	})
 }
 
-// sorted are a hand-in's checks tied to v's criteria, which it may name by id or by text.
 func (s *Tasks) sorted(v *view, checks []proto.WorkCheck) ([]proto.WorkCheck, error) {
 	criteria := s.criteria(v)
 	out := slices.Clone(checks)
@@ -374,7 +361,6 @@ func (s *Tasks) sorted(v *view, checks []proto.WorkCheck) ([]proto.WorkCheck, er
 	return out, nil
 }
 
-// Nothing ends a task that came to nothing its owner needs to see.
 func (s *Tasks) Nothing(session, id, reason string) (Task, error) {
 	reason = strings.TrimSpace(reason)
 	if reason == "" {
@@ -404,7 +390,6 @@ func (s *Tasks) endQuietly(v *view, reason string) error {
 	return nil
 }
 
-// Findings keeps what a second opinion found on the branch it reads.
 func (s *Tasks) Findings(session string, fs []proto.WorkFinding) (Task, error) {
 	return s.alter(session, "", func(v *view, c caller) error {
 		run := c.run(v)
@@ -427,7 +412,6 @@ func (s *Tasks) Findings(session string, fs []proto.WorkFinding) (Task, error) {
 	})
 }
 
-// Read is a task as its bot or worker reads it.
 func (s *Tasks) Read(session, id string) (string, error) {
 	c, err := s.caller(session)
 	if err != nil {
@@ -456,7 +440,7 @@ func (s *Tasks) Read(session, id string) (string, error) {
 	return b.String(), nil
 }
 
-// Comment adds what the bot says on a task, once per id.
+// Once per id.
 func (s *Tasks) Comment(session, task, id, text string) (Task, error) {
 	if text = strings.TrimSpace(text); text == "" || len(text) > proto.MaxWorkText {
 		return Task{}, refuse(orch.CodeInvalid, fmt.Sprintf("A comment has 1 to %d bytes", proto.MaxWorkText))
@@ -470,7 +454,6 @@ func (s *Tasks) Comment(session, task, id, text string) (Task, error) {
 	})
 }
 
-// Said is the bot's quote of its owner's words on the task its turn is for: the task's id when one of them holds quote.
 func (s *Tasks) Said(session, quote string) string {
 	c, err := s.caller(session)
 	if err != nil {
@@ -496,7 +479,6 @@ func (s *Tasks) Said(session, quote string) string {
 	return ""
 }
 
-// Workspace is the worktree of the caller's run, whose files it may attach; "" for none.
 func (s *Tasks) Workspace(session string) string {
 	if run, err := s.bots.RunOfAgent(session); err != nil || run.Kind != botstore.KindWorker {
 		return ""
