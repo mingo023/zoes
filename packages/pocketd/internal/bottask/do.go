@@ -22,6 +22,9 @@ import (
 
 const requestsKept = 7 * 24 * time.Hour
 
+// leftBehind can still be done to a task whose bot runs on another computer now.
+var leftBehind = []string{proto.WorkActionClose, proto.WorkActionReopen, proto.WorkActionApprove, proto.WorkActionDelete}
+
 // The revision check, the change and the answer are one write.
 func (s *Tasks) Do(ctx context.Context, r proto.BotTaskRequest) (proto.WorkDone, error) {
 	b, err := s.botFor(r.BotID)
@@ -31,7 +34,7 @@ func (s *Tasks) Do(ctx context.Context, r proto.BotTaskRequest) (proto.WorkDone,
 	if r.RequestID == "" {
 		return proto.WorkDone{}, refuse(orch.CodeInvalid, "A change needs a request id")
 	}
-	if away := []string{"bottask.close", "bottask.reopen", "bottask.approve", "bottask.delete"}; b.RunsOn != "" && !slices.Contains(away, r.Type) {
+	if b.RunsOn != "" && !slices.Contains(leftBehind, strings.TrimPrefix(r.Type, "bottask.")) {
 		return proto.WorkDone{}, refuse(orch.CodeUnavailable, "This bot runs on another computer now. Start new work there")
 	}
 	if r.Type == "bottask.merge" {

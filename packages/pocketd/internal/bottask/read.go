@@ -323,6 +323,9 @@ func (s *Tasks) Get(ctx context.Context, r proto.BotTaskRequest) (proto.WorkGet,
 	g.Revision = s.revision(v)
 	g.RunsRevision = runsRevision(v, left)
 	g.Actions = Actions(now, Event{Paused: v.bot.Paused, Active: v.busy(), Diff: diff, OpenPR: openPR})
+	if v.bot.RunsOn != "" {
+		g.Actions = slices.DeleteFunc(g.Actions, func(a string) bool { return !slices.Contains(leftBehind, a) })
+	}
 	return proto.NewWorkGet(r.ID, g), nil
 }
 

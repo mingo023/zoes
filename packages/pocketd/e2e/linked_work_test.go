@@ -643,3 +643,34 @@ func TestAPausedBotShippedToAHostStartsNoTaskThere(t *testing.T) {
 	}
 	host.eventually("the task at work", func() bool { return row(task).State != proto.WorkStatePlanned })
 }
+
+func TestATaskThatWaitsForStartStaysBehindWhenItsBotMoves(t *testing.T) {
+	mac, _ := linkedHost(t)
+	p := mac.Owner(proto.CapBotsV2, proto.CapOrchestrator, proto.CapBotTasksV2)
+	bot, home := startBot(p, mac, "Scout")
+	p.Send(map[string]any{"type": "bot.update", "id": "ask", "botId": bot, "patch": map[string]any{"newWork": "ask"}})
+	waitBot(p, "the bot asking before new work", bot, func(b proto.BotInfo) bool { return b.NewWork == "ask" })
+	toolReply(p, home, `delegate_task {"task":"say hi","title":"Say hi","project":"`+mac.Repo+`"}`)
+	planned := func() []proto.WorkRow {
+		return work[proto.WorkList](p, "bottask.list", "", map[string]any{"botIds": []string{bot}, "states": []string{proto.WorkStatePlanned}}).Rows
+	}
+	mac.eventually("the task that waits for Start", func() bool { rows := planned(); return len(rows) == 1 && rows[0].Reason == proto.WorkReasonStart })
+	held := planned()[0].TaskID
+	p.Send(map[string]any{"type": "bot.update", "id": "hold", "botId": bot, "patch": map[string]any{"paused": true}})
+	waitBot(p, "the bot paused", bot, func(b proto.BotInfo) bool { return b.Paused })
+	work[proto.WorkDone](p, "bottask.create", bot, map[string]any{"project": mac.Repo, "text": "Feed the cat"})
+
+	moveBot(p, bot, "devbox", func(b proto.BotInfo) bool { return strings.HasPrefix(b.HomeAgentID, "devbox/") })
+	var rows []proto.WorkRow
+	mac.eventually("the queued task on the host", func() bool {
+		rows = planned()
+		return slices.ContainsFunc(rows, func(r proto.WorkRow) bool { return r.Title == "Feed the cat" && r.Host == "devbox" })
+	})
+	i := slices.IndexFunc(rows, func(r proto.WorkRow) bool { return r.TaskID == held })
+	if i < 0 || rows[i].Host != "" || rows[i].Reason != proto.WorkReasonStart || slices.ContainsFunc(rows, func(r proto.WorkRow) bool { return r.Title == rows[i].Title && r.TaskID != held }) {
+		t.Fatalf("planned = %+v", rows)
+	}
+	if got := work[proto.WorkGet](p, "bottask.get", bot, map[string]any{"taskId": held}).Actions; !slices.Equal(got, []string{proto.WorkActionClose}) {
+		t.Errorf("it offers %v", got)
+	}
+}

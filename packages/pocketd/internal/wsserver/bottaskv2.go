@@ -778,6 +778,9 @@ func (s *Server) moveWork(ctx context.Context, botID, from string) {
 			hostRow(&rows[i], from, s.registryFile())
 		}
 	}
+	// Opened again, a task has only its owner's words: one that waits for Start would start by itself, and one sent back
+	// would lose its feedback.
+	rows = slices.DeleteFunc(rows, func(r proto.WorkRow) bool { return r.Reason == proto.WorkReasonStart || r.Round > 1 })
 	// In queue order, so they queue again as they were.
 	slices.SortStableFunc(rows, func(a, b proto.WorkRow) int { return cmp.Compare(queuePosition(a), queuePosition(b)) })
 	for _, row := range rows {

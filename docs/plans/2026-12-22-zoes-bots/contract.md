@@ -540,7 +540,8 @@ At hand-in, `source: seen` needs all of: the run is on Claude or Codex; an item 
 - One keeper per linked host with bots here: a connection with `bots.host.v1` and `bot.tasks.v2` that lists with `botIds`, watches, and writes each row to `bot_task_mirror`. It saves `get` for tasks in `needs` and `review`, and any part a client opened. Once the host shows online, it reads each task's request once, beside the watch, and keeps it as the `request` part, so an offline search matches it. Nothing waits for that read; a dropped link stops it and the next takes what is missing.
 - It wakes on `Manager.Changed()`. It must not reuse `relayTasks`' fixed 5 s wait, or R34's 5 seconds after the link returns can't hold.
 - Offline: reads answer from the mirror with `copy: true` and `updatedAt`; a part it lacks and every change answer `unavailable`.
-- A bot moved to another computer: tasks stay where they were opened, readable here from the mirror. Its Planned tasks are created again on the new host and closed on the old one.
+- A bot moved to another computer: tasks stay where they were opened, readable here from the mirror. Its queued tasks are created again on the new host and closed on the old one. A task that waits for Start or was sent back stays, as creating it again would lose that. A task that stayed takes only `close`, `reopen`, `approve` and `delete`, and `get` lists only those in `actions`.
+- A firing of an automation goes to the bot's Home chat on its host as a plain prompt: it opens no task on either computer.
 
 ## 7. Who builds what
 
