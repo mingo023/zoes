@@ -651,7 +651,7 @@ impl Desktop {
             .line_height(px(19.))
             .text_color(TEXT)
             .children(check)
-            .child(div().id(SharedString::from(format!("task-receipt-{}", r.of))).min_w_0().truncate().child(r.text.clone()));
+            .child(div().id(SharedString::from(format!("task-receipt-{}", r.of))).min_w_0().truncate().text_ellipsis_middle().child(r.text.clone()));
         // Kept for the receipt's whole life: taking it off would give the check a new identity and replay its pop.
         let line = line.with_animation(("task-receipt", r.n), Animation::new(OPENS).with_easing(ease_out_quint()), |d, t| d.opacity(t).top(px(8. * (1. - t))));
         div().size_full().px(px(16.)).pb(px(12.)).flex().items_end().justify_center().child(line).into_any_element()
