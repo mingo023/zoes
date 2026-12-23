@@ -529,6 +529,9 @@ impl Desktop {
         self.agents.work.refresh(&self.outbox.local);
         if self.agents.work.list.listed {
             let t = &mut self.bot_screens.tasks;
+        if self.overlay != Some(crate::desktop::chrome::Overlay::BotTask) {
+            self.agents.work.writing_for = None;
+        }
             t.set_rows(&self.agents.work.list.rows);
             t.revealing = t.revealing.take().filter(|key| t.picked.as_ref() == Some(key) && !t.reveal(key));
         }
@@ -548,7 +551,7 @@ impl Desktop {
                 }
             }
         }
-        self.bot_screens.tasks.retries.settle(&self.agents.work.list.hosts);
+        self.bot_screens.tasks.retries.settle(&self.agents.work.heard);
         self.settle_acts(cx);
         self.drop_moved_sheet(cx);
         self.heed_offline_sheet(cx);

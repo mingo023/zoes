@@ -869,6 +869,8 @@ pub struct Work {
     pub starters: Vec<WorkStarter>,
     /// Each linked host as last listed, by host: `list.hosts` holds only the filtered bots'.
     pub heard: HashMap<String, WorkHost>,
+    /// The bot a new task is being written for: its host is kept heard of even when the list leaves it out.
+    pub writing_for: Option<String>,
     /// `bot.starters` has answered.
     pub starters_listed: bool,
     pub starters_failed: Option<Refused>,
@@ -1028,6 +1030,12 @@ impl Work {
         self.send_once(o, Ask::Count(bot.into()));
     }
 
+    /// Asks how the host of `bot`, which the owner writes a task for, is doing.
+    pub fn write_for(&mut self, o: &Outbox, bot: &str) {
+        self.writing_for = Some(bot.into());
+        self.send_once(o, Ask::Count(bot.into()));
+    }
+
     pub fn create(&mut self, o: &Outbox, bot: &str, new: NewTask) {
         self.creating = Some(Creating { bot: bot.into(), request: crate::ids::request_id(), new, failed: None, made: None });
         self.send(o, Ask::Create);
@@ -1080,6 +1088,9 @@ impl Work {
         }
         if std::mem::take(&mut self.due_list) || rows.len() > ROWS as usize {
             self.send(o, Ask::List);
+            if let Some(bot) = self.writing_for.clone() {
+                self.send_once(o, Ask::Count(bot));
+            }
         } else if !rows.is_empty() {
             self.send(o, Ask::Rows(rows));
         }
@@ -2093,6 +2104,28 @@ mod tests {
         w.apply(list(id(&sent(&rx)[0]), Vec::new(), None));
         assert!(w.list.hosts.is_empty());
         assert_eq!((w.heard["studio"].updated_at, w.heard["attic"].state.as_str()), (7, "outdated"));
+    }
+
+    #[test]
+    fn the_host_of_a_bot_a_task_is_written_for_is_heard_of_while_the_list_leaves_it_out() {
+        let (o, rx) = outbox();
+        let mut w = Work::default();
+        w.show(&o, WorkFilter { bots: vec!["atlas".into()], ..Default::default() });
+        w.apply(list(id(&sent(&rx)[0]), Vec::new(), None));
+        w.write_for(&o, "nova");
+        let answer = |w: &mut Work, request: String, state: &str| {
+            let hosts = vec![WorkHost { host: "studio".into(), state: state.into(), ..Default::default() }];
+            w.apply(Reply::List { request, rows: Vec::new(), counts: Default::default(), hosts, cursor: None });
+        };
+        let asked = sent(&rx);
+        assert_eq!((asked.len(), &asked[0]["botIds"]), (1, &serde_json::json!(["nova"])));
+        answer(&mut w, id(&asked[0]), "offline");
+        assert_eq!((w.heard["studio"].state.as_str(), w.list.filter.bots[0].as_str()), ("offline", "atlas"));
+        w.apply(Reply::Changed { bot: String::new(), task: String::new(), sections: Vec::new() });
+        w.refresh(&o);
+        let asked = sent(&rx);
+        answer(&mut w, id(asked.iter().find(|f| f["botIds"] == serde_json::json!(["nova"])).unwrap()), "online");
+        assert_eq!(w.heard["studio"].state, "online");
     }
 
     #[test]

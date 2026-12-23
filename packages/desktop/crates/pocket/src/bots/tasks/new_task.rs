@@ -1,9 +1,8 @@
 //! The New task sheet: what a bot should do, which bot and where, and criteria and files when they help.
 
 use super::Menu;
-use super::logic;
 use super::page::{chip, note, off, small, text_box};
-use super::sheets::{Sheet, cancel, sheet_frame};
+use super::sheets::{Sheet, cancel, in_a_row, sheet_frame};
 use super::uploads::{Job, MOST, Upload, Uploads};
 use crate::board::DraftFile;
 use crate::bot_chat::attach::{MAX_BYTES, read_files};
@@ -102,6 +101,7 @@ fn read(file: DraftFile) -> Result<(String, Vec<u8>), Upload> {
     }
     read_files(vec![file]).map_err(failed)?.pop().ok_or_else(|| failed(String::new()))
 }
+
 /// A file name in two: what may be cut short, and the ending that stays.
 fn stem_and_ending(name: &str) -> (&str, &str) {
     match name.rfind('.') {
@@ -109,7 +109,6 @@ fn stem_and_ending(name: &str) -> (&str, &str) {
         _ => (name, ""),
     }
 }
-
 
 /// The project a bot starts on: the one asked for while it works there, else its first.
 fn project_for(bot: &BotInfo, wanted: &str) -> String {
@@ -161,6 +160,7 @@ impl Desktop {
             s.focus(window, cx);
         });
         self.bot_screens.tasks.sheet = Some(Sheet::New);
+        self.check_new_host();
         self.send_new_files(cx);
         self.open(Overlay::BotTask, window, cx);
     }
@@ -184,8 +184,16 @@ impl Desktop {
             d.project = project;
         }
         self.save_soon(cx);
+        self.check_new_host();
         self.send_new_files(cx);
         cx.notify();
+    }
+
+    /// Asks how the chosen bot's linked computer is doing, whatever the list shows.
+    fn check_new_host(&mut self) {
+        if let Some(b) = self.agents.bots.bot(&self.store.bots.new_task.bot).filter(|b| !b.host.is_empty()) {
+            self.agents.work.write_for(&self.outbox.local, &b.id);
+        }
     }
 
     fn pick_new_files(&mut self, cx: &mut Context<Self>) {
@@ -275,7 +283,7 @@ impl Desktop {
         self.bot_screens.tasks.form.tried = true;
         let criteria = checks(&d.criteria);
         let bot = self.agents.bots.bot(&d.bot);
-        let fits = missing(bot, &d.project, &d.text, criteria.len()).is_none() && !self.host_away(bot.map_or("", |b| &b.host));
+        let fits = missing(bot, &d.project, &d.text, criteria.len()).is_none() && bot.is_some_and(|b| self.host_unready(&b.host).is_none());
         if let Some(file_ids) = self.bot_screens.tasks.form.files.ready(&d.bot).filter(|_| fits) {
             let work = &mut self.agents.work;
             let new = NewTask { project: d.project, text: d.text.trim().into(), criteria, file_ids, suggestion_id: String::new() };
@@ -405,8 +413,13 @@ impl Desktop {
             });
         let lacks = missing(bot, &d.project, &d.text, checks(&d.criteria).len());
         let told = lacks.filter(|m| f.tried || m.starts_with("Use"));
-        let away = bot.is_some_and(|b| self.host_away(&b.host));
-        let offline = away.then(|| note(format!("{machine} is offline. Reconnect to make changes.")).id("new-task-offline").text_color(WAITING_TEXT));
+        let unready = bot.and_then(|b| Some((self.host_unready(&b.host)?, b.host.as_str())));
+        let away = unready.is_some();
+        let offline = unready.map(|(why, host)| {
+            let retry = self.host_offline(host).then(|| self.host_retry_button("new-task-host-retry", host, cx));
+            let why = div().flex_1().min_w_0().text_size(px(12.)).line_height(px(17.)).text_color(TEXT_BODY).child(why);
+            div().id("new-task-offline").flex().items_center().gap(px(8.)).child(why).children(retry)
+        });
         let refused = creating.and_then(|c| c.failed.as_ref()).map(|why| format!("Couldn’t create the task. {}", why.message));
         let body = div()
             .flex()
@@ -417,8 +430,7 @@ impl Desktop {
             .children(criteria)
             .child(div().flex().flex_col().gap(px(6.)).child(add).child(limits).children(files))
             .children(told.map(|m| note(m).id("new-task-incomplete").text_color(FAILED_TEXT)))
-            .children(refused.map(|m| note(m).id("new-task-failed").text_color(FAILED_TEXT)))
-            .children(offline);
+            .children(refused.map(|m| note(m).id("new-task-failed").text_color(FAILED_TEXT)));
         let go = filled_stop(ui::large(ui::button("new-task-create", Variant::Primary, None, if busy { "Creating…" } else { "Create task" })));
         let go =
             if busy || uploading || away || lacks.is_some() { off(go) } else { go.on_click(cx.listener(|this, _: &ClickEvent, _, cx| this.create_task(cx))) };
@@ -433,7 +445,8 @@ impl Desktop {
             f.files.over.then(|| label("Attach up to 20 files.".into()).id("new-task-files-over").font_weight(FontWeight::NORMAL).text_color(FAILED_TEXT));
         let title = div().flex().flex_col().gap(px(8.)).child(title).children(over);
         let state = div().id(if busy { "new-task-creating" } else { "new-task-send" }).child(go);
-        sheet_frame(title.into_any_element(), 520., body, vec![cancel(cx), state], Some((&f.scroll, zone)), window, cx)
+        let foot = div().flex().flex_col().gap(px(8.)).children(offline).child(in_a_row(vec![cancel(cx), state]));
+        sheet_frame(title.into_any_element(), 520., body, foot, Some((&f.scroll, zone)), window, cx)
     }
 
     /// A file, how its upload goes under its name, and what can be done about it.
@@ -524,6 +537,12 @@ mod tests {
     }
 
     #[test]
+    fn a_long_file_name_keeps_its_ending() {
+        assert_eq!(stem_and_ending("postcodes-and-areas.txt"), ("postcodes-and-areas", ".txt"));
+        assert_eq!([stem_and_ending(".env"), stem_and_ending("Makefile")], [(".env", ""), ("Makefile", "")]);
+    }
+
+    #[test]
     fn a_task_needs_words_a_bot_and_one_of_its_projects() {
         let store = bot(&["/store"]);
         assert_eq!(missing(Some(&store), "/store", "  ", 0), Some("Describe the task."));
@@ -536,12 +555,6 @@ mod tests {
 
     #[test]
     fn changing_the_bot_keeps_the_project_only_where_it_works() {
-    #[test]
-    fn a_long_file_name_keeps_its_ending() {
-        assert_eq!(stem_and_ending("postcodes-and-areas.txt"), ("postcodes-and-areas", ".txt"));
-        assert_eq!([stem_and_ending(".env"), stem_and_ending("Makefile")], [(".env", ""), ("Makefile", "")]);
-    }
-
         assert_eq!(project_for(&bot(&["/a", "/b"]), "/b"), "/b");
         assert_eq!(project_for(&bot(&["/a"]), "/b"), "/a");
         assert_eq!(project_for(&bot(&[]), "/b"), "");

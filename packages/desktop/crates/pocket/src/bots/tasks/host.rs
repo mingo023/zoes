@@ -35,9 +35,9 @@ impl Retries {
     }
 
     /// Follows pocketd's word on each computer: back, still trying, or given up.
-    pub(super) fn settle(&mut self, hosts: &[WorkHost]) {
+    pub(super) fn settle(&mut self, hosts: &HashMap<String, WorkHost>) {
         self.asked.retain(|host, r| {
-            let state = hosts.iter().find(|h| h.host == *host).map_or("", |h| h.state.as_str());
+            let state = hosts.get(host).map_or("", |h| h.state.as_str());
             match (state, *r) {
                 ("connecting", Retry::Asked(n, _)) => *r = Retry::Asked(n, true),
                 ("offline", Retry::Asked(_, true)) => *r = Retry::Failed,
@@ -55,15 +55,40 @@ impl Retries {
     }
 }
 
+/// Why no task can be made on the computer `name`, last heard to be in `state`; none when one can.
+fn unready(state: Option<&str>, name: &str) -> Option<String> {
+    match state {
+        Some("online") => None,
+        Some("outdated") => Some(format!("Update Zoes on {name} to create tasks.")),
+        Some("connecting") => Some(format!("Reconnecting to {name}…")),
+        Some(_) => Some(format!("{name} is offline. Reconnect to make changes.")),
+        None => Some(format!("Checking {name}…")),
+    }
+}
+
 impl Desktop {
-    /// Whether nothing can be sent to `host` now.
-    pub(super) fn host_away(&self, host: &str) -> bool {
-        self.bot_screens.writes.down() || self.agents.work.list.hosts.iter().any(|h| h.host == host && h.state != "online")
+    /// Why no task can be made on `host` now.
+    pub(super) fn host_unready(&self, host: &str) -> Option<String> {
+        if self.bot_screens.writes.down() {
+            return unready(Some("offline"), &self.task_machine(""));
+        }
+        let state = match self.agents.work.heard.get(host).map(|h| h.state.as_str()) {
+            _ if host.is_empty() => Some("online"),
+            Some("offline") if self.host_connecting(host) => Some("connecting"),
+            Some("offline") => return Some(self.host_said(host)),
+            state => state,
+        };
+        unready(state, &self.task_machine(host))
+    }
+
+    /// Whether reconnecting is what `host` needs.
+    pub(super) fn host_offline(&self, host: &str) -> bool {
+        !self.bot_screens.writes.down() && !self.host_connecting(host) && self.agents.work.heard.get(host).is_some_and(|h| h.state == "offline")
     }
 
     fn host_connecting(&self, host: &str) -> bool {
         matches!(self.bot_screens.tasks.retries.asked.get(host), Some(Retry::Asked(..)))
-            || self.agents.work.list.hosts.iter().any(|h| h.host == host && h.state == "connecting")
+            || self.agents.work.heard.get(host).is_some_and(|h| h.state == "connecting")
     }
 
     /// Why nothing can be done on `host`.
@@ -76,9 +101,9 @@ impl Desktop {
     }
 
     /// Reconnects the computer, and does nothing else.
-    pub(super) fn host_retry_button(&self, host: &str, cx: &mut Context<Self>) -> Stateful<Div> {
+    pub(super) fn host_retry_button(&self, id: &'static str, host: &str, cx: &mut Context<Self>) -> Stateful<Div> {
         let trying = self.host_connecting(host);
-        let b = small("task-host-retry", Variant::Secondary, None, if trying { "Reconnecting…" } else { "Retry" }).flex_none();
+        let b = small(id, Variant::Secondary, None, if trying { "Reconnecting…" } else { "Retry" }).flex_none();
         if trying {
             return off(b);
         }
@@ -116,7 +141,7 @@ impl Desktop {
             .rounded(px(8.))
             .bg(FILL_2)
             .child(div().flex_1().min_w(px(180.)).child(note(self.host_said(host)).text_color(TEXT_BODY)).child(saved))
-            .child(self.host_retry_button(host, cx));
+            .child(self.host_retry_button("task-host-retry", host, cx));
         div().child(strip)
     }
 
@@ -151,11 +176,12 @@ impl Desktop {
 
 #[cfg(test)]
 mod tests {
-    use super::{Retries, Retry, WorkHost};
+    use super::{Retries, Retry, WorkHost, unready};
+    use std::collections::HashMap;
 
     #[test]
     fn a_retry_ends_with_the_computer_back_or_given_up() {
-        let host = |state: &str| [WorkHost { host: "studio".into(), state: state.into(), ..Default::default() }];
+        let host = |state: &str| HashMap::from([("studio".to_string(), WorkHost { state: state.into(), ..Default::default() })]);
         let mut r = Retries::default();
         r.ask("studio");
         r.settle(&host("offline"));
@@ -168,5 +194,14 @@ mod tests {
         assert_eq!(r.asked["studio"], Retry::Asked(n, false));
         r.settle(&host("online"));
         assert!(r.asked.is_empty());
+    }
+
+    #[test]
+    fn a_task_is_only_made_on_a_computer_known_to_be_ready() {
+        let said = |state| unready(state, "Studio");
+        assert_eq!(said(Some("online")), None);
+        assert_eq!(said(None).as_deref(), Some("Checking Studio…"));
+        assert_eq!(said(Some("outdated")).as_deref(), Some("Update Zoes on Studio to create tasks."));
+        assert_eq!(said(Some("offline")).as_deref(), Some("Studio is offline. Reconnect to make changes."));
     }
 }

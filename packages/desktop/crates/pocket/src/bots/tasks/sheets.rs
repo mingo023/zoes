@@ -85,7 +85,11 @@ fn moved_under(open: bool, sheet: &Sheet, t: &WorkCache) -> Option<Moved> {
 
 /// A sheet `width` wide: its title, its body and its buttons. Only the body scrolls in a short window.
 pub(crate) fn task_sheet(title: String, width: f32, body: impl IntoElement, buttons: Vec<Stateful<Div>>, window: &Window, cx: &mut Context<Desktop>) -> Div {
-    sheet_frame(title.into_any_element(), width, body, buttons, None, window, cx)
+    sheet_frame(title.into_any_element(), width, body, in_a_row(buttons), None, window, cx)
+}
+
+pub(super) fn in_a_row(buttons: Vec<Stateful<Div>>) -> Div {
+    div().flex().justify_end().gap(px(8.)).children(buttons)
 }
 
 /// The same, with a body scrolled by `over`'s handle under its layer.
@@ -93,7 +97,7 @@ pub(super) fn sheet_frame(
     title: AnyElement,
     width: f32,
     body: impl IntoElement,
-    buttons: Vec<Stateful<Div>>,
+    foot: Div,
     over: Option<(&ScrollHandle, Div)>,
     window: &Window,
     cx: &mut Context<Desktop>,
@@ -116,7 +120,7 @@ pub(super) fn sheet_frame(
         )
         // The room its fields' rings stand in, which scrolling would cut off.
         .child(div().id("task-sheet-body").m(px(-2.)).p(px(2.)).min_h_0().overflow_y_scroll().when_some(scroll, |d, s| d.track_scroll(s)).child(body))
-        .child(div().flex().flex_none().justify_end().gap(px(8.)).children(buttons))
+        .child(foot.flex_none())
         .children(layer);
     div().absolute().inset_0().flex().items_center().justify_center().child(sheet)
 }
@@ -479,7 +483,7 @@ impl Desktop {
                 let body = if ready { column().child(said(what)).child(rows) } else { column().child(said("No agent available for read-only review.")) };
                 let body = body.children(offline);
                 let go = self.confirm_button(Variant::Primary, "Start review", ready && fits, window, cx);
-                sheet_frame("Second opinion".into_any_element(), 420., body, vec![cancel, go], Some((scroll, div().absolute())), window, cx)
+                sheet_frame("Second opinion".into_any_element(), 420., body, in_a_row(vec![cancel, go]), Some((scroll, div().absolute())), window, cx)
             }
         }
     }
@@ -557,7 +561,7 @@ impl Desktop {
             .rounded(px(8.))
             .bg(FILL_2)
             .child(text)
-            .child(self.host_retry_button(&page.row.host, cx))
+            .child(self.host_retry_button("task-host-retry", &page.row.host, cx))
     }
 
     fn merge_sheet(&self, key: &TaskKey, t: &WorkCache, branch: &str, offline: Option<Stateful<Div>>, window: &Window, cx: &mut Context<Self>) -> Div {

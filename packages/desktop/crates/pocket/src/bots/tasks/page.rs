@@ -140,7 +140,7 @@ impl Desktop {
         if host.is_empty() {
             return channel::this_machine!().to_string();
         }
-        let named = self.agents.work.list.hosts.iter().find(|h| h.host == host).map(|h| h.name.clone());
+        let named = self.agents.work.heard.get(host).map(|h| h.name.clone());
         named.filter(|n| !n.is_empty()).unwrap_or_else(|| self.host_name(host))
     }
 
