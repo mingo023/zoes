@@ -1126,6 +1126,7 @@ mod tests {
             flashed: false,
             section: Section::Other,
             manual: false,
+            card: None,
             rows: vec![],
             designs,
         }
