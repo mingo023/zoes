@@ -121,6 +121,52 @@ func TestAWorkerItsExpiredRequestEndedFailedAndItsBotIsToldSo(t *testing.T) {
 	}
 }
 
+func TestAStopRightAfterARequestExpiredIsTheOwners(t *testing.T) {
+	expires := func(b *bench, id, session string) {
+		b.asks(session, "p1", "permission", "make deploy")
+		b.reaches(id, "needs/permission")
+		b.tasks.AskExpired(session, "p1")
+		b.engine.AskClosed(session, "p1", proto.AnswerExpired, nil)
+		b.mu.Lock()
+		b.status(b.sessions[session], "working")
+		b.mu.Unlock()
+		b.reaches(id, "working/running")
+	}
+	stopped := func(b *bench, id, session string) {
+		b.t.Helper()
+		b.reaches(id, "needs/stopped")
+		b.settled()
+		for _, r := range b.get(id).Runs {
+			if r.SessionID == session && (r.State != proto.WorkRunStopped || strings.Contains(r.Error, orch.Unanswered)) {
+				b.t.Errorf("run = %+v", r)
+			}
+		}
+		if got := b.events(id); slices.Contains(got, proto.WorkEventFailed) {
+			b.t.Errorf("activity = %v", got)
+		}
+	}
+	t.Run("of its own run", func(t *testing.T) {
+		b := newBench(t, nil)
+		id := b.asked("Fix cart")
+		own := b.prompted(1, "Fix cart").session
+		expires(b, id, own)
+		b.do("stop", id, nil)
+		stopped(b, id, own)
+	})
+	t.Run("of a worker's session", func(t *testing.T) {
+		b := newBench(t, nil)
+		id := b.asked("Fix cart")
+		own := b.prompted(1, "Fix cart").session
+		worker := b.delegates(own, id, "Deploy").session
+		b.end(own, "Waiting", "")
+		expires(b, id, worker)
+		b.dispatch(orch.CmdTurnInterrupt, worker, orch.StopPayload{})
+		if got := b.prompted(2, "Deploy").text; strings.Contains(got, orch.Unanswered) || !strings.Contains(got, "Stopped by the user") {
+			t.Errorf("its bot was told %q", got)
+		}
+	})
+}
+
 func TestAStopAfterARequestExpiredAndTheWorkWentOnIsTheOwners(t *testing.T) {
 	b := newBench(t, nil)
 	id := b.asked("Fix cart")
