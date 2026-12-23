@@ -446,7 +446,9 @@ struct ComposerView: View {
             let editable = store.hasCap(Caps.settings)
             let (model, effort) = ModelPill.label(agent)
             items.append(ChatMenuItem(title: "Model", value: model, enabled: editable && !ModelPill.aliases(agent.provider).isEmpty) { overlay = .model })
-            if let effort { items.append(ChatMenuItem(title: AgentName.effort(agent.provider), value: effort, enabled: editable && !efforts.isEmpty) { overlay = .effort }) }
+            if effort != nil || !efforts.isEmpty {
+                items.append(ChatMenuItem(title: AgentName.effort(agent.provider), value: effort ?? "Default", enabled: editable && !efforts.isEmpty) { overlay = .effort })
+            }
             if let access = agent.access, !access.isEmpty {
                 items.append(ChatMenuItem(title: "Access", value: AccessPill.label(access), enabled: store.setsAccess) { overlay = .access })
             }
@@ -472,11 +474,14 @@ struct ComposerView: View {
 
     private func effortPicker(_ agent: AgentSummary) -> some View {
         let efforts = efforts
+        let set = efforts.firstIndex { $0 == agent.effort }
+        let unset = set == nil ? 1 : 0
         return PopoverCard(width: 300) {
             ModelEffortPicker(
-                provider: agent.provider, effortTitle: AgentName.effort(agent.provider), levels: efforts.map(ModelPill.effortLabel),
-                level: efforts.firstIndex { $0 == agent.effort } ?? 0, unsetFirst: false, models: [], model: nil,
-                pickLevel: { store.settings(effort: efforts[$0]) }, pickModel: { _ in })
+                provider: agent.provider, effortTitle: AgentName.effort(agent.provider),
+                levels: (set == nil ? ["Default"] : []) + efforts.map(ModelPill.effortLabel),
+                level: set ?? 0, unsetFirst: set == nil, models: [], model: nil,
+                pickLevel: { if $0 >= unset { store.settings(effort: efforts[$0 - unset]) } }, pickModel: { _ in })
         }
     }
 

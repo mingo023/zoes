@@ -350,9 +350,9 @@ public enum Phase {
         }
     }
 
-    /// The phase's steps: its thinking and tool calls, without the todos updated among them.
+    /// The phase's steps: its thinking and tool calls, without the todos updated among them. A page written counts, though the chat shows it apart.
     public static func steps(_ blocks: ArraySlice<Block>) -> [(index: Int, block: Block)] {
-        zip(blocks.indices, blocks).filter { isWork($0.1) }.map { ($0.0, $0.1) }
+        zip(blocks.indices, blocks).filter { isWork($0.1) || edits($0.1) }.map { ($0.0, $0.1) }
     }
 
     /// How long a thought took: until the next thing the agent did. Nil under a second.

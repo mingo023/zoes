@@ -60,3 +60,11 @@ func detailsOnlyWhereThereIsSomething() {
     let ran = work(t, TurnRef(t, holding: 1))
     #expect(ran?.hasDetails == true && ran?.changes == TurnWork.Changes.none)
 }
+
+@Test("a page the agent wrote shows in the chat and still counts as an edit of its turn")
+func aWrittenPageIsAnEdit() {
+    let t = Transcript(turns: [turn(1, [call("c1", .write(path: "index.html", diff: nil))])])
+    let wrote = work(t, TurnRef(t, holding: 0))
+    #expect(wrote?.steps.compactMap(\.block.call?.id) == ["c1"])
+    #expect(wrote?.changes == .missing)
+}

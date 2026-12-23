@@ -75,7 +75,7 @@ public struct TurnWork: Hashable, Sendable {
     }
 }
 
-private func edits(_ block: Block) -> Bool {
+func edits(_ block: Block) -> Bool {
     guard case .tool(let call) = block, call.status == .ok else { return false }
     switch call.kind {
     case .edit, .write: return true
