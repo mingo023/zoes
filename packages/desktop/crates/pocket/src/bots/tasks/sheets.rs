@@ -25,6 +25,8 @@ pub(crate) enum Sheet {
         round: u32,
         title: String,
         after: Vec<TaskKey>,
+        /// The changes weren't read when it opened: it keeps a line for how that goes, so its buttons stay still.
+        waits: bool,
     },
     /// `branch` is the id of the branch whose pull request it merges.
     Merge {
@@ -138,6 +140,15 @@ fn said(text: impl Into<SharedString>) -> Div {
     div().text_size(px(14.)).line_height(px(21.)).text_color(TEXT_BODY).child(text.into())
 }
 
+/// What keeps the changes of `t` from the owner; none once they are read.
+fn changes_state(t: &WorkCache) -> Option<&'static str> {
+    match (t.failed.contains_key(&Part::Changes), &t.changes) {
+        (true, _) => Some("Couldn’t load the changes."),
+        (false, None) => Some("Changes are still loading."),
+        (false, Some(_)) => None,
+    }
+}
+
 fn column() -> Div {
     div().flex().flex_col().gap(px(8.))
 }
@@ -234,7 +245,8 @@ impl Desktop {
         let Some((key, t)) = self.picked_task() else { return };
         let Some(page) = t.page.as_ref().filter(|p| p.offers("approve") && t.round == 0) else { return };
         let after = logic::queue_after(&self.bot_screens.tasks.rows, key);
-        let sheet = Sheet::Approve { of: Held::of(key, t), round: page.row.round, title: page.row.title.clone(), after };
+        let waits = changes_state(t).is_some();
+        let sheet = Sheet::Approve { of: Held::of(key, t), round: page.row.round, title: page.row.title.clone(), after, waits };
         self.open_sheet(sheet, window, cx);
     }
 
@@ -442,13 +454,14 @@ impl Desktop {
         match sheet {
             Sheet::New => self.new_task_view(window, cx),
             Sheet::Goal { bot, goal } => self.close_goal_sheet(bot, goal, window, cx),
-            Sheet::Approve { of, round, title, .. } => {
+            Sheet::Approve { of, round, title, waits, .. } => {
                 let key = &of.key;
                 let Some(t) = task(key) else { return self.removed(window, cx) };
                 let wrong = t.page.as_ref().map(exceptions).unwrap_or_default();
                 let unsent = drafts::unsent(&self.task_draft(key));
                 let body = column()
                     .child(said(format!("This accepts round {round}. Your files, branch and pull request stay as they are.")))
+                    .when(*waits, |d| d.child(said(changes_state(t).unwrap_or("Changes loaded.")).id("approve-changes-status")))
                     .when(!wrong.is_empty(), |d| d.child(div().pt(px(4.)).flex().flex_col().gap(px(6.)).children(wrong)))
                     .when(unsent, |d| d.child(said("Your notes won’t be sent.").text_color(WAITING_TEXT)))
                     .children(offline);
@@ -628,8 +641,8 @@ impl Desktop {
 #[cfg(test)]
 mod tests {
     use super::{
-        Harness, Held, Sheet, TaskKey, WorkCache, WorkCheck, WorkRun, WorkTask, WorkUnmerged, author, into_view, leaves, moved_under, reviewer, reviewers,
-        wrong,
+        Harness, Held, Part, Sheet, TaskKey, WorkCache, WorkCheck, WorkRun, WorkTask, WorkUnmerged, author, changes_state, into_view, leaves, moved_under,
+        reviewer, reviewers, wrong,
     };
     use crate::bots::soul::settings::{Choice, Computer};
     use crate::modals::bot_fields::Choices;
@@ -642,13 +655,24 @@ mod tests {
             WorkCache { page: Some(WorkTask { revision: revision.into(), actions, ..Default::default() }), ..Default::default() }
         };
         let of = Held::of(&TaskKey::new("mira", "bt_1"), &task("9f2c"));
-        let approve = Sheet::Approve { of: of.clone(), round: 2, title: "Cart".into(), after: Vec::new() };
+        let approve = Sheet::Approve { of: of.clone(), round: 2, title: "Cart".into(), after: Vec::new(), waits: false };
         let close = Sheet::Close { of, title: "Cart".into(), leaves: String::new() };
         let said = |open, sheet: &Sheet, revision| moved_under(open, sheet, &task(revision)).map(|m| m.id);
         assert_eq!(said(true, &approve, "77ab").as_deref(), Some("approve-stale"));
         assert_eq!(said(true, &close, "77ab").as_deref(), Some("close-stale"));
         assert_eq!(said(true, &approve, "9f2c"), None);
         assert_eq!((said(false, &approve, "77ab"), said(false, &close, "77ab")), (None, None));
+    }
+
+    #[test]
+    fn approving_says_when_the_changes_are_not_there_to_see() {
+        let mut t = WorkCache::default();
+        assert_eq!(changes_state(&t), Some("Changes are still loading."));
+        t.failed.insert(Part::Changes, Default::default());
+        assert_eq!(changes_state(&t), Some("Couldn’t load the changes."));
+        t.failed.clear();
+        t.changes = Some(Default::default());
+        assert_eq!(changes_state(&t), None);
     }
 
     #[test]

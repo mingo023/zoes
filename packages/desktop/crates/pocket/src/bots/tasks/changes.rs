@@ -127,14 +127,15 @@ impl Desktop {
 
     /// The heading with its total lines and files, and which of them show: under it on a narrow page.
     pub(super) fn changes_head(&self, title: Div, t: &WorkCache, cx: &mut Context<Self>) -> Div {
-        let Some(c) = &t.changes else { return title };
-        let files: usize = c.branches.iter().map(|b| b.files.len()).sum();
         let scope = t.changes_of.1;
-        let row = title.child(ui::change_size(c.added, c.removed, files as u32, 12.).font_family(ui_font()).line_height(px(17.)));
+        let row = title.children(t.changes.as_ref().map(|c| {
+            let files: usize = c.branches.iter().map(|b| b.files.len()).sum();
+            ui::change_size(c.added, c.removed, files as u32, 12.).font_family(ui_font()).line_height(px(17.))
+        }));
         let moved = t.page.as_ref().is_some_and(|p| p.row.changed_since && p.row.state == "review" && t.round == 0);
         let row = row.when(moved, |d| d.child(chip("Changed since hand-in").id("task-changed-since").text_color(WAITING_TEXT)));
         let later = t.page.as_ref().is_some_and(|p| p.row.round > 1) && t.round == 0;
-        if !later || c.rewritten {
+        if !later || t.changes.as_ref().is_some_and(|c| c.rewritten) {
             return row;
         }
         let pick = cx.listener(|this, scope: &Scope, _, cx| {

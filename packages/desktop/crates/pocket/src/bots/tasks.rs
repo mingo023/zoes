@@ -678,6 +678,9 @@ impl Desktop {
 
     fn retry_part(&mut self, part: Part, cx: &mut Context<Self>) {
         if let Some(key) = self.bot_screens.tasks.picked.clone() {
+            if let Some(t) = self.agents.work.tasks.get_mut(&key).filter(|_| part == Part::Changes) {
+                t.failed.remove(&part);
+            }
             self.agents.work.read(&self.outbox.local, &key, part);
             cx.notify();
         }

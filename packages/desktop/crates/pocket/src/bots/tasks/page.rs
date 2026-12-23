@@ -301,6 +301,7 @@ impl Desktop {
             Block::ChangesNote(text) => {
                 let id = match *text {
                     blocks::DIFF_GONE => "task-diff-gone",
+                    blocks::LOADING => "task-section-changes-loading",
                     blocks::REWRITTEN => "task-history-rewritten",
                     _ => "task-changes-note",
                 };

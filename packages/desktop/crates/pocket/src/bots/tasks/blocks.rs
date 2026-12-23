@@ -5,6 +5,7 @@ use agents::bots::work::{Part, PatchKey, Scope, WorkCache, WorkChanges, WorkMemo
 use std::collections::HashSet;
 
 pub(super) const DIFF_GONE: &str = "The diff is no longer available.";
+pub(super) const LOADING: &str = "Loading changes…";
 pub(super) const REWRITTEN: &str = "Branch history changed. Showing all changes.";
 
 /// Something on the page that opens in place.
@@ -258,10 +259,17 @@ pub(crate) fn shown_file(t: &WorkCache, v: &View) -> Option<PatchKey> {
     (branch.source != "saved").then(|| key(changes, scope, b, &branch.files[0].path, false))
 }
 
-fn changes(t: &WorkCache, v: &View, out: &mut Vec<Block>) {
+/// Whether there is work whose changes the page waits for.
+fn worked(page: &WorkTask) -> bool {
+    page.handin.is_some() || page.runs.iter().any(|r| !r.branch.is_empty())
+}
+
+fn changes(page: &WorkTask, t: &WorkCache, v: &View, out: &mut Vec<Block>) {
     let Some(c) = &t.changes else {
         if t.failed.contains_key(&Part::Changes) {
             out.extend([Block::Section(Section::Changes), Block::Failed(Part::Changes)]);
+        } else if worked(page) {
+            out.extend([Block::Section(Section::Changes), Block::ChangesNote(LOADING)]);
         }
         return;
     };
@@ -399,7 +407,7 @@ pub(crate) fn blocks(t: &WorkCache, v: &View) -> Vec<Block> {
         out.push(Block::Outcome);
     }
     checks(page, v, &mut out);
-    changes(t, v, &mut out);
+    changes(page, t, v, &mut out);
     let lead = lead_image(page);
     let proof: Vec<usize> = (0..page.proof.len()).filter(|i| Some(*i) != lead).collect();
     listed(&mut out, Section::Proof, proof.len(), |i| Block::Proof(proof[i]));
@@ -468,6 +476,27 @@ mod tests {
     }
 
     #[test]
+    fn work_whose_changes_are_not_read_yet_keeps_their_place() {
+        let place = |t: &WorkCache| {
+            let shown = blocks(t, &View::default());
+            let at = shown.iter().position(|b| *b == Block::Section(Section::Changes))?;
+            Some((shown[at + 1].clone(), shown.get(at + 2).cloned()))
+        };
+        let mut t = task("review");
+        assert_eq!(place(&t), None, "no work, nothing to wait for");
+        let page = t.page.as_mut().unwrap();
+        page.handin = Some(WorkHandin { round: 1, ..Default::default() });
+        page.proof = vec![WorkProof::default()];
+        let proof = Some(Block::Section(Section::Proof));
+        assert_eq!(place(&t), Some((Block::ChangesNote(LOADING), proof.clone())));
+        t.failed.insert(Part::Changes, Default::default());
+        assert_eq!(place(&t), Some((Block::Failed(Part::Changes), proof)));
+        t.failed.clear();
+        t.changes = Some(WorkChanges::default());
+        assert_eq!(place(&t), None, "read, and there are none");
+    }
+
+    #[test]
     fn a_second_opinion_shows_from_its_start_until_its_findings_do() {
         let shown = |state: &str, found: bool| {
             let mut t = task("review");
@@ -526,6 +555,7 @@ mod tests {
         let insets = |t: &WorkCache, request| outcome_insets(&blocks(t, &View { request: Some(request), ..Default::default() }));
         assert_eq!([insets(&t, false), insets(&t, true)], [(4., 0.), (16., 0.)]);
         t.page.as_mut().unwrap().handin.as_mut().unwrap().checks.clear();
+        t.changes = Some(WorkChanges::default());
         assert_eq!(insets(&t, false), (4., 8.));
     }
 
