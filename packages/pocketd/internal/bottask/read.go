@@ -67,6 +67,15 @@ func (s *Tasks) row(t Task) (proto.WorkRow, error) {
 		if l := s.latest(rs); l != nil {
 			r.Preview = l.Text
 		}
+		if t.Reason != proto.WorkReasonHandingIn && !slices.ContainsFunc(rs, Run.Active) {
+			b, err := s.bot(t.BotID)
+			if err != nil {
+				return r, err
+			}
+			if b.Paused {
+				r.Reason = proto.WorkReasonPaused
+			}
+		}
 	}
 	return r, err
 }

@@ -275,6 +275,9 @@ func (s *Tasks) BotChanged(botID string) {
 		open, _ := tasks(s.store.DB(), `bot_id = ? AND state IN (?, ?, ?)`, botID, proto.WorkStateWorking, proto.WorkStateNeeds, proto.WorkStateReview)
 		for _, t := range open {
 			s.touch(t.ID)
+			if t.State == proto.WorkStateWorking {
+				s.notify(botID, t.ID, proto.WorkSectionList, proto.WorkSectionGet)
+			}
 		}
 	}()
 }

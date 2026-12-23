@@ -28,7 +28,7 @@ Three corrections to PRD Draft 4 are assumed (sent to the Product designer, no a
 | state | `reason` values |
 |---|---|
 | `planned` | `queued` (waits its turn), `start` (waits for Start), `paused` |
-| `working` | `running`, `handing_in`, `reminded` (asked once to hand in) |
+| `working` | `running`, `handing_in`, `reminded` (asked once to hand in), `paused` (no run is active and the bot is paused; only rows say it, the task keeps the reason it had) |
 | `needs` | `question`, `permission`, `failed`, `start_failed` (twice in a row), `not_handed_in`, `stopped`, `branch_gone`, `branch_elsewhere`, `reopened` |
 | `review` | `""` |
 | `approved` | `""` |
@@ -645,7 +645,7 @@ Shared files have one owner. Nobody else edits them; ask the owner.
 - **Reopening a task takes back the word of its approval** when the bot hasn't heard it yet.
 - **`delegation.botTask` is empty for a worker without a task**: `-`, which marks one that is to get none, stays inside pocketd.
 - **What a bot changes in a project with its own session isn't recorded** (R7 and R13 speak of the task's branch, commits and uncommitted edits). A task's changes are those of its workers' worktrees. The bot's rules forbid it to change a project itself, its sessions run in its own folder, and in the shared checkout its commits couldn't be told from the owner's.
-- **An idle task of a paused bot stays `working` until the bot resumes** and only then gets the reminder, since a reminder is a turn and pausing starts nothing new (R3). R12's 60 seconds are about a run a restart killed: that task goes to `needs/failed` while paused too.
+- **An idle task of a paused bot stays `working`, its row's reason `paused`, until the bot resumes** and only then gets the reminder, since a reminder is a turn and pausing starts nothing new (R3). R12's 60 seconds are about a run a restart killed: that task goes to `needs/failed` while paused too.
 - **`noPr` shows for a summary that speaks of a pull request, unless it says there is none** ("I opened no PR"). A plan to open one still counts as a claim: a line too many is better than a false claim passing.
 
 ## Known gaps and not checked yet

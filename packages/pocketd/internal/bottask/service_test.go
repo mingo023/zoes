@@ -1117,6 +1117,33 @@ func TestARunThatARestartKilledNeedsItsOwnerWhileItsBotIsPausedToo(t *testing.T)
 	b.reaches(id, "needs/failed")
 }
 
+func TestAnIdleTaskOfAPausedBotSaysItIsPausedUntilTheBotResumes(t *testing.T) {
+	b := newBench(t, nil)
+	id := b.asked("Fix cart")
+	own := b.prompted(1, "Fix cart").session
+	b.reaches(id, "working/running")
+	b.pause(true)
+	b.settled()
+	if row := b.get(id).Row; row.Reason != "running" {
+		t.Errorf("a run still going reads %s", row.Reason)
+	}
+	b.end(own, "Looked around", "")
+	b.settled()
+	if row := b.get(id).Row; row.State != "working" || row.Reason != "paused" {
+		t.Errorf("%s/%s", row.State, row.Reason)
+	}
+	if b.count("Nothing works on your task") != 0 {
+		t.Error("a paused bot was reminded")
+	}
+	b.pause(false)
+	b.reaches(id, "working/reminded")
+	b.prompted(1, "Nothing works on your task")
+	b.settled()
+	if row := b.get(id).Row; row.Reason != "reminded" {
+		t.Errorf("after it resumed: %s", row.Reason)
+	}
+}
+
 func TestAnAcceptedSuggestionOpensATaskAndGoesAway(t *testing.T) {
 	b := newBench(t, nil)
 	accept := func(r *proto.BotTaskRequest) { r.Text, r.SuggestionID = "Fix the build", "worker:t1" }
