@@ -1,0 +1,150 @@
+import { existsSync, mkdirSync, readFileSync, readdirSync, rmSync, writeFileSync } from "node:fs";
+import { cpus, homedir, loadavg, totalmem } from "node:os";
+import { basename, dirname, join, resolve } from "node:path";
+import { type Cpu, type Frames, round } from "./measure";
+import { type Env, linux, play } from "./play";
+import { BUSY, type Failure, type Report, type Result, medianOfRounds, previousOf, render } from "./report";
+import { parseScenario } from "./scenario";
+
+const here = import.meta.dir;
+const repo = resolve(here, "..");
+const reports = join(here, "reports");
+
+function die(message: string): never {
+  console.error(message);
+  process.exit(2);
+}
+
+const usage = "usage: benchmarks/run.sh [--rounds <n>] [--refresh] [<scenario> …]";
+let rounds = 3;
+let refresh = false;
+const only: string[] = [];
+const args = process.argv.slice(2);
+for (let i = 0; i < args.length; i++) {
+  const arg = args[i]!;
+  if (arg === "--rounds") rounds = Number(args[++i]);
+  else if (arg === "--refresh") refresh = true;
+  else if (arg.startsWith("-")) die(usage);
+  else only.push(basename(arg, ".txt"));
+}
+if (!Number.isInteger(rounds) || rounds < 1) die(usage);
+
+const all = readdirSync(join(here, "scenarios"))
+  .filter((file) => file.endsWith(".txt"))
+  .sort()
+  .map((file) => parseScenario(basename(file, ".txt"), readFileSync(join(here, "scenarios", file), "utf8")));
+const unknown = only.filter((name) => !all.some((s) => s.name === name));
+if (unknown.length) die(`no scenario ${unknown.join(", ")}; there are: ${all.map((s) => s.name).join(", ")}`);
+const chosen = only.length ? all.filter((s) => only.includes(s.name)) : all;
+
+// The default is not /tmp, often a small tmpfs, and is short: a unix socket's path holds 108 bytes, and the fixture's
+// sits a few folders under this.
+const scratch = process.env.TMPDIR ?? join(homedir(), ".cache", "zoes-bench");
+const runs = join(scratch, `bench-${process.pid}`);
+mkdirSync(runs, { recursive: true });
+const env: Env = { ...process.env, TMPDIR: scratch, PATH: `${dirname(process.execPath)}:${process.env.PATH}`, CAPTURE_CACHED: "1" };
+if (refresh) delete env.CAPTURE_CACHED;
+// Inside a Zoes terminal these point at the user's live pocketd.
+for (const name of ["POCKETD_SOCK", "POCKETD_PTY", "POCKETD_PARENT"]) delete env[name];
+if (linux) {
+  if (!Bun.which("cage")) die("a Linux run draws the app in cage, a headless compositor: install cage first");
+  // The compositor is the run's own, out of reach of the desktop it was started from.
+  for (const name of ["WAYLAND_DISPLAY", "DISPLAY", "DBUS_SESSION_BUS_ADDRESS"]) delete env[name];
+  const runtime = join(scratch, "runtime");
+  mkdirSync(runtime, { recursive: true, mode: 0o700 });
+  Object.assign(env, { XDG_RUNTIME_DIR: runtime, WLR_BACKENDS: "headless", WLR_LIBINPUT_NO_DEVICES: "1" });
+}
+
+console.log("Building pocket-desktop with --features capture");
+// drive.sh builds too, but silently and inside ctl.sh's five-minute wait for the app. So build first, where it shows,
+// as drive.sh does: on half the cores, behind the lock that every session's drive.sh takes.
+const lock = [...(Bun.which("lockf") ? ["lockf", "-k"] : ["flock"]), join(process.env.TMPDIR ?? "/tmp", "verify-zoes-build.lock")];
+const build = ["cargo", "build", "--release", "-j", String(cpus().length >> 1), "-p", "pocket", "--features", "capture", "--manifest-path", join(repo, "packages/desktop/Cargo.toml")];
+if (Bun.spawnSync([...lock, ...build], { env, stdout: "inherit", stderr: "inherit" }).exitCode !== 0) die("the build failed");
+// A build leaves the one-minute load average high after it ends, and the run would read as one on a busy machine.
+for (let waited = 0; loadavg()[0]! > BUSY && waited < 180; waited += 5) {
+  if (!waited) console.log(`Waiting for the load average to fall under ${BUSY}, three minutes at most`);
+  await Bun.sleep(5000);
+}
+
+const at = new Date().toISOString();
+const load = { start: round(loadavg()[0]!, 2), end: 0 };
+const taken = new Map<string, (Frames | Cpu)[]>();
+const failed: Failure[] = [];
+let window = "";
+for (let n = 1; n <= rounds; n++) {
+  for (const scenario of chosen) {
+    if (failed.some((f) => f.scenario === scenario.name)) continue;
+    const out = join(runs, `${scenario.name}-${n}`);
+    const began = performance.now();
+    process.stdout.write(`${scenario.name} (${n}/${rounds}) `);
+    const clear = () => {
+      rmSync(out, { recursive: true, force: true });
+      rmSync(`${out}.log`, { force: true });
+    };
+    try {
+      // The fixture listens on a port it picks at random, and now and then another program holds it. The app is then
+      // never started, and the round gets one more go.
+      const played = await play(scenario, out, env).catch((e) => {
+        if (existsSync(join(out, "desktop.log"))) throw e;
+        process.stdout.write(`failed (${e.message}), once more `);
+        clear();
+        return play(scenario, out, env);
+      });
+      window = played.window;
+      for (const [measure, value] of played.measures) {
+        const key = `${scenario.name}/${measure}`;
+        taken.set(key, [...(taken.get(key) ?? []), value]);
+      }
+      clear();
+      console.log(`${Math.round((performance.now() - began) / 1000)} s`);
+    } catch (e) {
+      const error = e instanceof Error ? e.message : String(e);
+      failed.push({ scenario: scenario.name, error });
+      console.log(`failed: ${error}`);
+    }
+  }
+}
+
+load.end = round(loadavg()[0]!, 2);
+const git = (...args: string[]) => Bun.spawnSync(["git", "-C", repo, ...args]).stdout.toString().trim();
+const report: Report = {
+  version: 1,
+  at,
+  commit: git("rev-parse", "--short=8", "HEAD"),
+  dirty: git("status", "--porcelain", "--", "packages/desktop", ".ui-review/fixture") !== "",
+  mode: refresh ? "refresh" : "cached",
+  rounds,
+  load,
+  machine: { os: process.platform, arch: process.arch, cpu: cpus()[0]!.model.trim(), threads: cpus().length, memoryGb: Math.round(totalmem() / 2 ** 30), window },
+  results: chosen
+    .filter((s) => !failed.some((f) => f.scenario === s.name))
+    .flatMap((s) =>
+      s.steps.flatMap((step) =>
+        step.kind === "run" || step.kind === "expect"
+          ? []
+          : [{ scenario: s.name, title: s.title, hash: s.hash, measure: step.name, kind: step.kind, ...medianOfRounds(taken.get(`${s.name}/${step.name}`)!) } as Result],
+      ),
+    ),
+};
+const earlier = existsSync(reports)
+  ? readdirSync(reports)
+      .filter((file) => file.endsWith(".json"))
+      .map((file) => JSON.parse(readFileSync(join(reports, file), "utf8")) as Report)
+  : [];
+const text = render(report, previousOf(report, earlier), failed);
+console.log(`\n${text}`);
+if (failed.length) {
+  console.error(`Not saved: ${failed.map((f) => f.scenario).join(", ")} failed. What each left is in ${runs}`);
+  process.exit(1);
+}
+rmSync(runs, { recursive: true, force: true });
+if (only.length) {
+  console.error("Not saved: a report holds the whole suite, and this ran part of it.");
+} else {
+  const stem = join(reports, `${at.slice(0, 19).replace(/:/g, "")}Z-${report.commit}`);
+  mkdirSync(reports, { recursive: true });
+  writeFileSync(`${stem}.json`, `${JSON.stringify(report, null, 2)}\n`);
+  writeFileSync(`${stem}.md`, text);
+  console.error(`Saved ${stem}.md and .json`);
+}
