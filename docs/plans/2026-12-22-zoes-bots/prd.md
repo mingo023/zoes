@@ -1,6 +1,6 @@
 # Zoes Bots: product requirements
 
-Draft 4, 2026-12-22: takes in the answers of Engineering, UI/UX and QA. Evidence is in `research.md`; the keep / change / new marks are checked against `inventory.md`.
+Draft 4, 2026-12-22: takes in the answers of Engineering, UI/UX and QA. Evidence is in `research.md`; the keep / change / new marks are checked against the code.
 
 ## The product in one paragraph
 
@@ -40,7 +40,7 @@ These belong to bots and are used in the UI. `CONTEXT.md` gets the same entries;
 | State | Means | Leaves when |
 |---|---|---|
 | **Planned** | Not started: waiting its turn, for you to press Start, or for a paused bot | it starts |
-| **Working** | A run is active | hand-in, question, failure or Stop |
+| **Working** | A run is active, or its last run ended without a hand-in while the bot is paused (R12) | hand-in, question, failure or Stop |
 | **Needs you** | It can't go on without you. Always carries a reason: question, permission, failed, stopped without handing in, stopped by you, can't continue, reopened | you answer, retry, send back or close |
 | **To review** | Handed in | you approve, send back or close |
 | **Approved** | You accepted it | you reopen it |
@@ -137,7 +137,7 @@ A timeline from open to close: starts, steps, commands, files touched, questions
 - With 1,000 entries, the captured layout holds fewer than 100 of their rows.
 
 **R7. What changed.** M · Change (today the diff is in chat only, and needs a PR)
-Files with added and removed lines, and the diff itself, from the task's branch against where it started. Read from the worktree while it exists, else from the branch, else from the PR.
+Files with added and removed lines, and the diff itself, from the task's branch against where it started. Read from the worktree while it exists, else from the branch, else from the PR. A task's changes are those of its workers' worktrees. Bots are told not to edit projects themselves; if one does, that change isn't on the task.
 - A worker commits to its branch without opening a PR → the task shows the right files, counts and diff.
 - With two workers on two branches, each branch's changes are shown under its own name.
 - From round 2 you can switch between "everything" and "since you sent it back"; the second shows only later commits.
@@ -170,6 +170,7 @@ Must: time worked, per task and per run. Should: tokens used. Today only agents 
 - With fake ACP runs reporting known usage twice, the task shows their sum.
 - (Should) A Claude run and a Codex run with known usage each show exactly that usage.
 - An agent that reports no usage shows "not reported", not 0. If only some runs report it, the total says so.
+- Calls Zoes makes around the work (compaction, titles, side questions) aren't counted.
 
 ### C. The hand-in
 
@@ -186,12 +187,13 @@ A bot hands in with a tool call: a summary of what changed and why, checks, proo
 - All runs of a Working task end with no hand-in → the bot is asked to hand in, once per round. A run you stopped never leads to this. If it still doesn't, the task becomes Needs you, "Stopped without handing in", with its last reply.
 - A run that crashes, can't start or loses its machine, with no hand-in stored this round → Needs you, "Failed", with the error text and Retry.
 - The same task failing to start twice in a row isn't started again on its own.
-- Restarting pocketd in the middle of a run leaves no task in Working without a live run for more than 60 seconds.
+- Restarting pocketd in the middle of a run leaves no task whose run it killed in Working for more than 60 seconds, paused bot or not.
+- A paused bot isn't reminded: a task whose run ended without a hand-in stays Working until the bot resumes, then the first rule applies. Until then the list and the task say "{bot} is paused" in place of the latest step, and the task offers Wake. A run that fails while the bot is paused still goes to Needs you.
 
 **R13. Quiet when there is nothing.** M · Change (quiet runs exist for schedules)
 A bot can end a task with "nothing to review" and a reason. The task goes straight to Closed: no notification, no place in the review list.
 - A scheduled run that finds nothing appears only under Closed, with its reason.
-- Zoes refuses a quiet end when the task has commits, uncommitted edits, a PR, proof or an open question; the bot must hand in.
+- Zoes refuses a quiet end when the task has commits or uncommitted edits (R7), a PR, proof or an open question; the bot must hand in.
 - Tasks you created yourself can't end quietly.
 
 ### D. Your review
@@ -418,3 +420,4 @@ The product is right if this works from start to finish on an isolated build (F)
 11. *"Finished without an error" is not "passed".* Zoes knows how a command ended, not what it proved.
 12. *A failed scheduled run doesn't block the next.* Skipping on every Needs you would let one failure silently end a schedule; letting each failure stay would pile them up.
 13. *A decision counts for what you saw.* A commit after the hand-in doesn't forbid approval, it asks you to look again.
+14. *A task answers only for its workers' worktrees.* In a folder you share with the bot, its commit can't be told from yours, and blaming the task for your commit is worse than missing one the bot was told not to make.

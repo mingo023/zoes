@@ -558,5 +558,5 @@ No cold build: another session was compiling in this worktree. Once cargo was id
 ## Waiting on
 
 - **Fake-agent script mode** (slice 4, started). R9.5, K1 and the night test need it. Shorter waits are `bottask.Timing`.
-- **A tree that builds** (`status.md`). Nothing is checked until then.
+- **A tree that builds.** Nothing is checked until then.
 - **Harness F** is `contract.md` slice 4, built with Engineering after slices 1–3; `fixture.ts` (D) is slice 0.
