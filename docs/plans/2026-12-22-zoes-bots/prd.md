@@ -125,7 +125,7 @@ From the task list: bot, what to do, project; optionally acceptance criteria and
 ### B. What a task shows
 
 **R5. A task explains itself in one page.** M · Change
-In order: title; one line with state, reason, who asked and the request, which expands to its full text; the latest hand-in's summary; what changed; checks and proof; open points; activity; comments.
+In order: title; one line with state, reason, who asked and the request, which expands to its full text; the latest hand-in's summary with its open points, and its first image beside or below them; checks; what changed; the rest of the proof; decisions; second opinion; runs; activity; comments.
 - For a task in To review, all of the above is reachable without opening the bot's chat or a session.
 - A section with nothing in it is left out. A missing PR, diff or proof is never drawn as an error.
 
@@ -243,6 +243,7 @@ Questions and permission requests show on the task with their options, and can b
 - Answering on the task also settles it in chat and in the session, and the reverse.
 - With two questions open, answering one leaves the other open and the task in Needs you.
 - A question that expired or was answered elsewhere says so and can't be answered again.
+- A question or permission request from any run of a task waits 24 hours for you, then is denied, and the task's activity says it expired. Plain chats keep today's 10 minutes.
 
 **R19. Stop, close, reopen.** M · Change
 - Stop ends every active run of the task and leaves it in Needs you, "You stopped it", with Send back and Close.
@@ -253,7 +254,7 @@ Questions and permission requests show on the task with their options, and can b
 **R20. Step in.** M · Change ("Bring into the project" on the Tasks tab does nothing today)
 From a task, open any run's session or its worktree (editor, terminal, changes).
 - "Bring into the project" works from the task, or isn't shown there.
-- The opened session is the one that did the work, and Back returns to the same task and scroll position.
+- The opened session is the one that did the work. It shows a "Back to task" breadcrumb, which returns to the same task, run and scroll position; Cmd+[ on macOS and Ctrl+[ on Linux and Windows do the same. Back from a worktree returns there too.
 
 **R21. A second opinion.** S · New
 On a task in To review, ask another agent, by default a different one from the author, to review it. It reads the diff and can't change the branch; its findings land on the task with file and line.
