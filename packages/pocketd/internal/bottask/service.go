@@ -260,16 +260,8 @@ func (s *Tasks) BotChanged(botID string) {
 		if err != nil {
 			return
 		}
-		kind, reason := evResume, proto.WorkReasonPaused
 		if b.Paused {
-			kind, reason = evPause, proto.WorkReasonQueued
-		}
-		ts, err := tasks(s.store.DB(), `bot_id = ? AND state = ? AND reason = ?`, botID, proto.WorkStatePlanned, reason)
-		if err != nil {
-			log.Printf("bottask: %s: %v", botID, err)
-		}
-		for _, t := range ts {
-			s.move(t.ID, b, Event{Kind: kind})
+			s.moveAll(b, proto.WorkReasonQueued, evPause)
 		}
 		s.pump(botID)
 		open, _ := tasks(s.store.DB(), `bot_id = ? AND state IN (?, ?, ?)`, botID, proto.WorkStateWorking, proto.WorkStateNeeds, proto.WorkStateReview)
@@ -280,6 +272,16 @@ func (s *Tasks) BotChanged(botID string) {
 			}
 		}
 	}()
+}
+
+func (s *Tasks) moveAll(b botstore.Bot, reason, event string) {
+	ts, err := tasks(s.store.DB(), `bot_id = ? AND state = ? AND reason = ?`, b.ID, proto.WorkStatePlanned, reason)
+	if err != nil {
+		log.Printf("bottask: %s: %v", b.ID, err)
+	}
+	for _, t := range ts {
+		s.move(t.ID, b, Event{Kind: event})
+	}
 }
 
 func (s *Tasks) move(id string, b botstore.Bot, e Event) {
@@ -322,6 +324,7 @@ func (s *Tasks) pump(botID string) {
 	if err != nil || b.Paused || b.RunsOn != "" || s.stopped() {
 		return
 	}
+	s.moveAll(b, proto.WorkReasonPaused, evResume)
 	var busy int
 	if err := s.store.DB().QueryRow(`SELECT COUNT(*) FROM bot_tasks WHERE bot_id = ? AND state = ? AND origin IN (?, ?)`, botID, proto.WorkStateWorking, proto.WorkOriginOwner, proto.WorkOriginSuggestion).Scan(&busy); err != nil {
 		log.Printf("bottask: the queue of %s: %v", botID, err)

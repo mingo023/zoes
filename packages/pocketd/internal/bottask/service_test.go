@@ -307,6 +307,20 @@ func TestACopyOfABotKeepsItsQueueWhileItsOwnerHasItPaused(t *testing.T) {
 	b.reaches(second, "working/running")
 }
 
+func TestATaskLeftPausedStartsOnceItsBotIsSeenAwake(t *testing.T) {
+	b := newBench(t, nil)
+	b.pause(true)
+	id := b.asked("Fix cart")
+	b.settled()
+	// pocketd dies after it saved the resume and before it told the tasks.
+	awake := false
+	if _, err := b.bots.UpdateBot(b.bot.ID, botstore.BotPatch{Paused: &awake}); err != nil {
+		t.Fatal(err)
+	}
+	b.boot()
+	b.reaches(id, "working/running")
+}
+
 func TestTheQueueStartsInOrderAsFarAsTheBotTakesTasksAtOnce(t *testing.T) {
 	b := newBench(t, nil)
 	first, second, third := b.asked("First"), b.asked("Second"), b.asked("Third")
@@ -1199,9 +1213,6 @@ func TestAnIdleTaskOfAPausedBotSaysItIsPausedUntilTheBotResumes(t *testing.T) {
 	}
 	b.end(own, "Looked around", "")
 	b.settled()
-	if row := b.get(id).Row; row.State != "working" || row.Reason != "paused" {
-		t.Errorf("%s/%s", row.State, row.Reason)
-	}
 	if b.count("Nothing works on your task") != 0 {
 		t.Error("a paused bot was reminded")
 	}
@@ -1214,6 +1225,10 @@ func TestAnIdleTaskOfAPausedBotSaysItIsPausedUntilTheBotResumes(t *testing.T) {
 	}
 }
 
+	b.wait("its row to say the bot is paused", func() bool {
+		row := b.get(id).Row
+		return row.State == "working" && row.Reason == "paused"
+	})
 func TestAnAcceptedSuggestionOpensATaskAndGoesAway(t *testing.T) {
 	b := newBench(t, nil)
 	accept := func(r *proto.BotTaskRequest) { r.Text, r.SuggestionID = "Fix the build", "worker:t1" }
