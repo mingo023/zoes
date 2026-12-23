@@ -862,7 +862,7 @@ impl Render for Desktop {
         self.refresh_merges(cx);
         self.sync_panels(cx);
         self.settle_visit(window, cx);
-        self.settle_tree_visit();
+        self.settle_tree_visit(window, cx);
         self.sync_pr_side(cx);
         // A capture draws one frame a step, which would catch a glide midway.
         let (now, capturing, reduce_motion) = (Instant::now(), self.capturing, cx.reduce_motion() || self.capturing);

@@ -9,6 +9,7 @@ use crate::status::Status;
 use crate::terminals::close::Busy;
 use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::*;
+use std::time::Instant;
 use theme::*;
 use ui::{self, State, icon_button_sized};
 use workspace::tree::Axis;
@@ -548,6 +549,10 @@ impl Desktop {
 
     pub(crate) fn toggle_sidebar(&mut self, _: &ToggleSidebar, _: &mut Window, cx: &mut Context<Self>) {
         self.close_menus(cx);
+        if self.tree_collapsed() {
+            self.sidebar.update(cx, |s, _| s.drawer.toggle(Instant::now()));
+            return cx.notify();
+        }
         self.sidebar.update(cx, |s, _| s.pin_drawer());
         self.layout = sidebar_toggled(self.layout);
         self.save_soon(cx);

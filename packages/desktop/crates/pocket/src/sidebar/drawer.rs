@@ -113,6 +113,17 @@ impl Drawer {
         Lights { hidden: has_lights && !settings && !still, in_drawer: self.open }
     }
 
+    /// Shuts it, or brings it out to stay until the pointer has been on it and left.
+    pub(crate) fn toggle(&mut self, now: Instant) {
+        let out = !self.open;
+        self.shut();
+        if out {
+            (self.open, self.over, self.moved_at) = (true, true, Some(now));
+            self.turn += 1;
+            self.opened += 1;
+        }
+    }
+
     /// Shuts it at once, with no slide back in.
     pub(crate) fn shut(&mut self) {
         (self.open, self.edge, self.over, self.wait, self.waiting, self.moved_at) = (false, false, false, None, false, None);
@@ -342,6 +353,24 @@ mod tests {
         d.settle(turn, false, now);
         d.shut();
         assert!(!d.leaving(now));
+    }
+
+    #[test]
+    fn a_drawer_brought_out_by_its_button_stays_until_the_pointer_has_been_on_it_or_the_button_shuts_it() {
+        let now = Instant::now();
+        let mut d = Drawer::default();
+        let edge = d.point(Spot::Edge, true);
+        d.toggle(now);
+        assert!(d.open && !d.unheld(false));
+        assert!(!d.settle(edge, false, now), "a wait from before it came out settles nothing");
+        d.point(Spot::Drawer, true);
+        let turn = d.point(Spot::Drawer, false);
+        assert!(d.settle(turn, false, now));
+        assert!(!d.open);
+
+        d.toggle(now);
+        d.toggle(now);
+        assert!(!d.open);
     }
 
     #[test]

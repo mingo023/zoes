@@ -263,6 +263,12 @@ impl Sidebar {
         self.drawer.shut();
     }
 
+    /// Puts the lead column where `layout` rests it, with no slide.
+    pub(crate) fn snap(&mut self, layout: Layout) {
+        self.drawer.shut();
+        self.lead = Glide::from(lead_stop(layout)).response(LEAD_RESPONSE);
+    }
+
     pub(crate) fn menu_open(&self, cx: &App) -> bool {
         self.rail.read(cx).update_open || self.inbox.read(cx).open || self.header.read(cx).menu_open() || self.machine_menu.read(cx).is_open()
     }

@@ -7,7 +7,7 @@ use super::tab::Tab;
 use crate::bot_chat::threads::View;
 use crate::delegated::{Crumb, CrumbEvent};
 use crate::desktop::Desktop;
-use crate::desktop::chrome::Screen;
+use crate::desktop::chrome::{Layout, RAIL, Screen};
 use agents::Summary;
 use agents::bots::BotInfo;
 use agents::bots::work::{TaskKey, WorkRun};
@@ -35,7 +35,21 @@ pub(super) struct TreeVisit {
     crumb: Entity<Crumb>,
     /// The button whose menu opened it, which gets the focus back.
     button: Option<FocusHandle>,
+    /// It has the sidebar collapsed for want of room, whatever the user keeps it at.
+    collapsed: bool,
     _sub: Subscription,
+}
+
+/// The least the sidebar leaves a visited worktree before it gives way.
+const TREE_ROOM: f32 = 320.;
+
+/// The layout of a window that leaves a visited worktree `room` beside the sidebar, and whether that is the visit's doing.
+fn make_room(layout: Layout, collapsed: bool, room: f32) -> (Layout, bool) {
+    match layout {
+        Layout::Sidebars if room < TREE_ROOM => (Layout::Focus, true),
+        Layout::Focus if collapsed && room >= TREE_ROOM => (Layout::Sidebars, false),
+        _ => (layout, collapsed),
+    }
 }
 
 /// Whether the worktree a visit is to is still what's on screen.
@@ -202,13 +216,43 @@ impl Desktop {
         let origin = Origin { task, bot: self.bot_screens.selected.clone(), home_shown: self.bot_screens.home_shown };
         let button = self.bot_screens.keys.opened_by();
         self.bot_screens.tasks.opened(&run.id);
+        self.end_tree_visit(cx);
         self.show_tree(&run.tree, cx);
-        self.bot_screens.tree_visit = Some(TreeVisit { tree: run.tree.clone(), origin, crumb, button, _sub: sub });
+        self.bot_screens.tree_visit = Some(TreeVisit { tree: run.tree.clone(), origin, crumb, button, collapsed: false, _sub: sub });
     }
 
-    pub(crate) fn settle_tree_visit(&mut self) {
-        let (screen, tree, offered) = (self.screen, self.worktree.as_deref(), self.agents.bots_v2_offered());
-        self.bot_screens.tree_visit.take_if(|v| !(offered && tree_shown(&v.tree, screen, tree)));
+    /// Ends a visit whose worktree is off screen, and keeps the sidebar out of the way of one going on.
+    pub(crate) fn settle_tree_visit(&mut self, window: &Window, cx: &mut Context<Self>) {
+        let room = window.viewport_size().width.as_f32() - RAIL - self.aside_width();
+        let (layout, offered) = (self.layout, self.agents.bots_v2_offered());
+        let Some(v) = &mut self.bot_screens.tree_visit else { return };
+        if !(offered && tree_shown(&v.tree, self.screen, self.worktree.as_deref())) {
+            self.end_tree_visit(cx);
+            return;
+        }
+        let (next, collapsed) = make_room(layout, v.collapsed, room);
+        v.collapsed = collapsed;
+        if next != layout {
+            self.snap_layout(next, cx);
+        }
+    }
+
+    fn end_tree_visit(&mut self, cx: &mut Context<Self>) -> Option<TreeVisit> {
+        let visit = self.bot_screens.tree_visit.take()?;
+        if visit.collapsed {
+            self.snap_layout(Layout::Sidebars, cx);
+        }
+        Some(visit)
+    }
+
+    fn snap_layout(&mut self, layout: Layout, cx: &mut Context<Self>) {
+        self.layout = layout;
+        self.sidebar.update(cx, |s, _| s.snap(layout));
+    }
+
+    /// Whether a visited worktree has the sidebar collapsed, which the user didn't.
+    pub(crate) fn tree_collapsed(&self) -> bool {
+        self.bot_screens.tree_visit.as_ref().is_some_and(|v| v.collapsed)
     }
 
     pub(crate) fn tree_crumb(&self) -> Option<Entity<Crumb>> {
@@ -217,8 +261,8 @@ impl Desktop {
 
     /// Back to the task the worktree on screen was opened from; false when it wasn't opened from one.
     pub(crate) fn back_from_tree(&mut self, window: &mut Window, cx: &mut Context<Self>) -> bool {
-        self.settle_tree_visit();
-        let Some(TreeVisit { origin, button, .. }) = self.bot_screens.tree_visit.take() else { return false };
+        self.settle_tree_visit(window, cx);
+        let Some(TreeVisit { origin, button, .. }) = self.end_tree_visit(cx) else { return false };
         self.open_bots(window, cx);
         // After what `open_bots` defers, which gives a bot's chat the keys.
         cx.defer_in(window, move |this, window, cx| {
@@ -254,8 +298,8 @@ impl Desktop {
 
 #[cfg(test)]
 mod tests {
-    use super::{Place, place, tree_shown};
-    use crate::desktop::chrome::Screen;
+    use super::{Place, make_room, place, tree_shown};
+    use crate::desktop::chrome::{Layout, Screen};
     use agents::Summary;
     use agents::bots::BotInfo;
 
@@ -298,5 +342,20 @@ mod tests {
         assert!(!tree_shown("/wt/a", Screen::Sessions, Some("/wt/b")));
         assert!(!tree_shown("/wt/a", Screen::Sessions, None), "the project's main worktree");
         assert!(!tree_shown("/wt/a", Screen::Bots, Some("/wt/a")));
+    }
+
+    #[test]
+    fn the_sidebar_gives_way_to_a_visited_worktree_only_while_the_window_is_too_narrow_for_both() {
+        let resized = |kept: Layout| {
+            let (mut at, mut seen) = ((kept, false), Vec::new());
+            for room in [320., 200., 0., 319., 320.] {
+                at = make_room(at.0, at.1, room);
+                seen.push(at);
+            }
+            seen
+        };
+        let (out, given) = ((Layout::Sidebars, false), (Layout::Focus, true));
+        assert_eq!(resized(Layout::Sidebars), [out, given, given, given, out]);
+        assert_eq!(resized(Layout::Focus), [(Layout::Focus, false); 5], "one the user collapsed stays so");
     }
 }
