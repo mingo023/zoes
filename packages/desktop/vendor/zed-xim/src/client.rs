@@ -49,6 +49,16 @@ impl fmt::Display for ClientError {
 #[cfg(feature = "std")]
 impl std::error::Error for ClientError {}
 
+fn decode_text(compound_text: &[u8]) -> Option<String> {
+    match xim_ctext::compound_text_to_utf8(compound_text) {
+        Ok(text) => Some(text),
+        Err(e) => {
+            log::warn!("Dropping input-method text that can't be decoded: {}", e);
+            None
+        }
+    }
+}
+
 pub fn handle_request<C: ClientCore>(
     client: &mut C,
     handler: &mut impl ClientHandler<C>,
@@ -140,9 +150,9 @@ pub fn handle_request<C: ClientCore>(
             input_context_id,
             preedit_string,
         } => {
-            let preedit_string =
-                xim_ctext::compound_text_to_utf8(&preedit_string).expect("Encoding error");
-            handler.handle_reset_ic(client, input_method_id, input_context_id, &preedit_string);
+            if let Some(preedit_string) = decode_text(&preedit_string) {
+                handler.handle_reset_ic(client, input_method_id, input_context_id, &preedit_string);
+            }
             Ok(())
         }
         Request::Error { code, detail, .. } => Err(ClientError::XimError(code, detail)),
@@ -183,12 +193,9 @@ pub fn handle_request<C: ClientCore>(
                 commited,
                 syncronous,
             } => {
-                handler.handle_commit(
-                    client,
-                    input_method_id,
-                    input_context_id,
-                    &xim_ctext::compound_text_to_utf8(&commited).expect("Encoding Error"),
-                )?;
+                if let Some(text) = decode_text(&commited) {
+                    handler.handle_commit(client, input_method_id, input_context_id, &text)?;
+                }
 
                 if syncronous {
                     client.send_req(Request::SyncReply {
@@ -233,8 +240,10 @@ pub fn handle_request<C: ClientCore>(
             status,
             feedbacks,
         } => {
-            let preedit_string =
-                xim_ctext::compound_text_to_utf8(&preedit_string).expect("Encoding Error");
+            let preedit_string = match decode_text(&preedit_string) {
+                Some(text) => text,
+                None => return Ok(()),
+            };
             handler.handle_preedit_draw(
                 client,
                 input_method_id,
