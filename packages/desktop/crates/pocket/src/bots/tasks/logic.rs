@@ -2,7 +2,7 @@
 //! lines, and the task that comes next.
 
 use agents::Usage;
-use agents::bots::work::{Scope, TaskKey, WorkCounts, WorkRound, WorkRow, WorkRun, WorkTotals};
+use agents::bots::work::{Scope, TaskKey, WorkCounts, WorkRound, WorkRow, WorkRun, WorkTask, WorkTotals};
 use std::ops::Range;
 use std::time::{Duration, Instant};
 use theme::{GOAL_TEXT, SUCCESS_TEXT, TEXT_2, Token, WAITING_TEXT, WORKING};
@@ -473,9 +473,19 @@ fn tokens(usage: &Usage) -> String {
 }
 
 /// "5m · 9,000 tokens", without a time nobody counted. pocketd's time already holds the turn still running.
-pub(crate) fn run_facts(run: &WorkRun) -> String {
+pub(crate) fn run_facts(run: &WorkRun, said_above: bool) -> String {
     let time = if run.worked_ms > 0 { worked(run.worked_ms) } else { String::new() };
-    join(&time, &run.usage.as_ref().map_or_else(|| "Tokens not reported".into(), tokens))
+    let used = match &run.usage {
+        None if said_above => String::new(),
+        None => "Tokens not reported".into(),
+        Some(u) => tokens(u),
+    };
+    join(&time, &used)
+}
+
+/// Whether the total beside Runs already says that the task's one run reported no tokens.
+pub(crate) fn said_above(page: &WorkTask) -> bool {
+    matches!(&page.runs[..], [run] if run.usage.is_none() && page.totals.usage.is_none())
 }
 
 /// "1h 3m worked · 123,700 tokens · 2 of 3 runs reported".
@@ -515,6 +525,16 @@ pub(crate) fn short(sha: &str) -> String {
 mod tests {
     use super::*;
     use agents::bots::work::WorkQueue;
+
+    #[test]
+    fn a_lone_run_leaves_the_missing_tokens_to_the_total() {
+        let run = WorkRun { worked_ms: 310_000, ..Default::default() };
+        let page = |runs: usize| WorkTask { runs: vec![run.clone(); runs], ..Default::default() };
+        assert_eq!([0, 1, 2].map(|n| said_above(&page(n))), [false, true, false]);
+        assert_eq!(run_facts(&run, true), "5m");
+        let used = WorkRun { usage: Some(Default::default()), ..run.clone() };
+        assert!(!said_above(&WorkTask { runs: vec![used], ..Default::default() }));
+    }
 
     #[test]
     fn a_page_past_round_1_opens_on_what_changed_since_and_keeps_the_owners_choice_in_a_round() {
@@ -794,8 +814,8 @@ mod tests {
         let t = WorkTotals { worked_ms: 3_780_000, usage: Some(usage), reported: 2, runs: 3 };
         assert_eq!(totals(&t), "1h 3m worked · 1,500 tokens · 2 of 3 runs reported");
         assert_eq!(totals(&WorkTotals { runs: 1, ..Default::default() }), "Tokens not reported");
-        assert_eq!(run_facts(&WorkRun { worked_ms: 310_000, ..Default::default() }), "5m · Tokens not reported");
-        assert_eq!(run_facts(&WorkRun { started_at: 1, ..Default::default() }), "Tokens not reported");
+        assert_eq!(run_facts(&WorkRun { worked_ms: 310_000, ..Default::default() }, false), "5m · Tokens not reported");
+        assert_eq!(run_facts(&WorkRun { started_at: 1, ..Default::default() }, false), "Tokens not reported");
     }
 
     #[test]

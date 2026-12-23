@@ -8,6 +8,7 @@ use super::{Menu, evidence::code};
 use crate::desktop::Desktop;
 use crate::modals::focus::stop;
 use agents::bots::work::{WorkCache, WorkEvent, WorkMemory, WorkRun, WorkTask};
+use gpui_kit::component::tooltip::Tooltip;
 use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::*;
 use serde_json::{Value, json};
@@ -72,36 +73,40 @@ impl Desktop {
         let open = self.bot_screens.tasks.picked.as_ref().is_some_and(|k| self.bot_screens.tasks.reader.view(k).open.contains(&fold));
         let own = matches!(run.kind.as_str(), "own" | "handoff");
         let who = if own { self.bot_named(if run.actor.is_empty() { &page.row.bot_id } else { &run.actor }) } else { (run.name.clone(), Default::default()) };
-        let lead = if own {
-            ui::mascot(who.1, 24., Mood::Idle).into_any_element()
-        } else {
-            div().w(px(24.)).flex().flex_none().justify_center().child(provider_icon(&run.agent, 16., TEXT)).into_any_element()
-        };
+        let lead = if own { ui::mascot(who.1, 24., Mood::Idle).into_any_element() } else { provider_icon(&run.agent, 16., TEXT).into_any_element() };
         let (word, mark) = run_state(&run.state);
         let settled = run.state == "done";
         let narrow = self.paper_width() < 520.;
-        let facts = logic::run_facts(run);
+        let facts = logic::run_facts(run, logic::said_above(page));
+        let name = div().min_w_0().text_color(TEXT).child(format!("{} · {}", who.0, provider_name(&run.agent)));
+        let state = (!settled).then(|| ui::status_pill(word.to_string(), mark));
+        let continued = run.continued.then(|| meta("Continued by a new worker").id("task-continued"));
+        let line = || div().flex().flex_wrap().items_center().gap(px(8.));
+        // Narrow, who did it goes over how it went and what it used.
+        let said = if narrow {
+            let how = line().children(state).children(continued).child(meta(facts).min_w_0());
+            div().flex_1().min_w_0().flex().flex_col().gap(px(2.)).child(name).child(how)
+        } else {
+            line().flex_1().min_w_0().child(name.truncate()).children(state).children(continued).child(div().flex_1()).child(meta(facts))
+        };
+        // Both slots are as tall as the first line, which the icons sit on.
+        let slot = || div().h(px(19.)).flex().flex_none().items_center().justify_center();
         let head = stop(div().id(SharedString::from(format!("task-run-{}", run.id))))
             .min_h(px(40.))
             .py(px(6.))
             .px(px(4.))
             .mx(px(-4.))
             .flex()
-            .flex_wrap()
-            .items_center()
+            .map(|d| if narrow { d.items_start() } else { d.items_center() })
             .gap(px(8.))
             .rounded(px(6.))
             .cursor_pointer()
             .hover(|s| s.bg(FILL_1))
             .text_size(px(13.))
             .line_height(px(19.))
-            .child(lead)
-            .child(div().min_w_0().truncate().text_color(TEXT).child(format!("{} · {}", who.0, provider_name(&run.agent))))
-            .when(!settled, |d| d.child(ui::status_pill(word.to_string(), mark)))
-            .when(run.continued, |d| d.child(meta("Continued by a new worker").id("task-continued")))
-            .child(div().flex_1())
-            .child(meta(facts).when(narrow, |d| d.pl(px(32.))))
-            .child(ui::disclosure(open, 12., TEXT_2))
+            .child(slot().w(px(24.)).child(lead))
+            .child(said)
+            .child(slot().w(px(12.)).child(ui::disclosure(open, 12., TEXT_2)))
             .on_click(cx.listener(move |this, _: &ClickEvent, _, cx| this.fold_task(fold.clone(), cx)));
         let body = open.then(|| self.run_body(run, cx));
         div().when(i > 0, |d| d.border_t_1().border_color(SEPARATOR)).child(head).children(body)
@@ -165,25 +170,26 @@ impl Desktop {
         let more = rest(e);
         let expands = more.is_some() || !e.result.is_empty();
         let open = expands && self.bot_screens.tasks.picked.as_ref().is_some_and(|k| self.bot_screens.tasks.reader.view(k).open.contains(&fold));
-        let line = div()
-            .id(SharedString::from(format!("task-event-{}", e.id)))
-            .min_h(px(27.))
-            .px(px(12.))
-            .py(px(4.))
-            .flex()
-            .items_start()
-            .gap(px(8.))
-            .text_size(px(13.))
-            .line_height(px(19.))
-            .child(div().flex_none().text_color(TEXT_2).child(e.actor.name.clone()))
-            .child(div().flex_1().min_w_0().text_color(TEXT_BODY).child(happened(e)))
-            .child(div().flex_none().text_size(px(12.)).text_color(TEXT_2).child(clock(e.at)))
-            .when(expands, |d| {
-                d.cursor_pointer()
-                    .hover(|s| s.bg(FILL_1))
-                    .child(div().h(px(19.)).flex().items_center().child(ui::disclosure(open, 12., TEXT_2)))
-                    .on_click(cx.listener(move |this, _: &ClickEvent, _, cx| this.fold_task(fold.clone(), cx)))
-            });
+        let narrow = self.paper_width() < 520.;
+        let said = div().min_w_0().text_color(TEXT_BODY).child(happened(e));
+        let at = div().flex_none().text_size(px(12.)).text_color(TEXT_2).child(clock(e.at));
+        let more_mark = expands.then(|| div().h(px(if narrow { 17. } else { 19. })).flex().flex_none().items_center().child(ui::disclosure(open, 12., TEXT_2)));
+        let line =
+            div().id(SharedString::from(format!("task-event-{}", e.id))).min_h(px(27.)).px(px(12.)).py(px(4.)).flex().text_size(px(13.)).line_height(px(19.));
+        let line = if narrow {
+            // Who and when over what happened, which gets the whole width.
+            let whole = SharedString::from(e.actor.name.clone());
+            let actor = div().id("task-event-actor").min_w_0().truncate().child(e.actor.name.clone());
+            let actor = actor.tooltip(move |window, cx| Tooltip::new(whole.clone()).build(window, cx));
+            let head = div().flex().items_center().gap(px(8.)).text_size(px(12.)).line_height(px(17.)).text_color(TEXT_2);
+            line.flex_col().child(head.child(actor).child(at).child(div().flex_1()).children(more_mark)).child(said)
+        } else {
+            let actor = div().flex_none().text_color(TEXT_2).child(e.actor.name.clone());
+            line.items_start().gap(px(8.)).child(actor).child(said.flex_1()).child(at).children(more_mark)
+        };
+        let line = line.when(expands, |d| {
+            d.cursor_pointer().hover(|s| s.bg(FILL_1)).on_click(cx.listener(move |this, _: &ClickEvent, _, cx| this.fold_task(fold.clone(), cx)))
+        });
         let body = open.then(|| {
             div()
                 .px(px(12.))

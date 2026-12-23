@@ -360,6 +360,7 @@ impl Desktop {
         let paper = self.paper_width();
         let place = [row.project_name.clone(), self.task_machine(&row.host)].into_iter().filter(|p| !p.is_empty()).collect::<Vec<_>>().join("  ·  ");
         let tiny = paper < 400.;
+        let short = paper < 276.;
         let bot = row.bot_id.clone();
         let whole = if tiny { format!("{name} · {place}") } else { "Open chat".into() };
         let owner = tipped(div().id("task-owner"), whole)
@@ -407,7 +408,7 @@ impl Desktop {
                 d.child(div().min_w_0().truncate().text_size(px(13.)).text_color(TEXT_2).child(format!("·  {place}")))
             })
             .child(div().flex_1())
-            .child(self.round_button(row, window, cx))
+            .child(self.round_button(row, short, window, cx))
             .child(previous)
             .child(next)
             .children(self.more_button(cx))
@@ -492,17 +493,19 @@ impl Desktop {
         row.child(body.with_animation(id, Animation::new(HANDS_IN).with_easing(ease_out_quint()), |d, t| d.opacity(t).top(px(8. * (1. - t)))))
     }
 
-    /// The round, which opens the earlier ones once there are any.
-    fn round_button(&self, row: &WorkRow, window: &Window, cx: &mut Context<Self>) -> AnyElement {
-        let label = |n: u32| format!("Round {n}");
+    /// The round, which opens the earlier ones once there are any. A `short` header names it by its number, so the
+    /// steps and More keep their size.
+    fn round_button(&self, row: &WorkRow, short: bool, window: &Window, cx: &mut Context<Self>) -> AnyElement {
+        let label = |n: u32| if short { n.to_string() } else { format!("Round {n}") };
         let Some((_, cache)) = self.picked_task() else { return div().into_any_element() };
         let rounds = cache.page.as_ref().map(|p| p.rounds.clone()).unwrap_or_default();
         let shown = if cache.round > 0 { cache.round } else { row.round };
         if rounds.len() < 2 && rounds.iter().all(|r| r.round == row.round) {
-            return div().flex_none().px(px(4.)).child(meta(label(row.round))).into_any_element();
+            return div().flex_none().px(px(4.)).child(meta(format!("Round {}", row.round))).into_any_element();
         }
         let open = self.bot_screens.tasks.menu == Some(Menu::Rounds);
         let button = small("task-round", Variant::Secondary, Some("clock"), label(shown));
+        let button = if short { tipped(button.px(px(6.)), format!("Round {shown}")) } else { button };
         let menu = open.then(|| {
             let picks = logic::round_picks(row, &rounds);
             let (n, current) = (picks.len(), row.round);
@@ -578,11 +581,13 @@ impl Desktop {
         let by = logic::requester(row, &self.bot_named(&row.bot_id).0);
         let first = crate::util::first_line(&page.request.text);
         let opened = SharedString::from(format!("Opened {}", clock(row.created_at)));
+        // Too narrow to share a line, the request goes under the requester, its text in line with the title.
+        let under = self.paper_width() < 400.;
         let request = div()
             .id("task-request")
             .h(px(24.))
             .px(px(4.))
-            .flex_1()
+            .map(|d| if under { d.ml(px(-4.)) } else { d.flex_1() })
             .min_w_0()
             .flex()
             .items_center()
@@ -593,25 +598,21 @@ impl Desktop {
             .child(div().min_w_0().truncate().child(if open { "Request".to_string() } else { first }))
             .child(ui::disclosure(open, 13., TEXT_2))
             .on_click(cx.listener(move |this, _: &ClickEvent, _, cx| this.turn_page(|v| v.request = Some(!open), cx)));
-        let line = div()
-            .flex()
-            .items_center()
-            .gap(px(8.))
-            .text_size(px(12.))
-            .text_color(TEXT_2)
-            .child(state_tag(&row.state))
-            .child(
-                div()
-                    .id("task-by")
-                    .flex_none()
-                    .max_w(relative(0.35))
-                    .truncate()
-                    .child(by)
-                    .tooltip(move |window, cx| gpui_kit::component::tooltip::Tooltip::new(opened.clone()).build(window, cx)),
-            )
-            .when(blocks::says_more(page), |d| d.child("·").child(request));
+        let by = div()
+            .id("task-by")
+            .map(|d| if under { d.flex_1().min_w_0() } else { d.flex_none().max_w(relative(0.35)) })
+            .truncate()
+            .child(by)
+            .tooltip(move |window, cx| gpui_kit::component::tooltip::Tooltip::new(opened.clone()).build(window, cx));
+        let line = div().flex().items_center().gap(px(8.)).text_size(px(12.)).text_color(TEXT_2).child(state_tag(&row.state)).child(by);
+        let said = blocks::says_more(page).then_some(request);
+        let (line, below) = match said {
+            Some(request) if under => (line, Some(div().flex().pt(px(2.)).text_size(px(12.)).text_color(TEXT_2).child(request))),
+            Some(request) => (line.child("·").child(request), None),
+            None => (line, None),
+        };
         let place = (width < 520.).then(|| meta(self.task_place(row)).pt(px(4.)));
-        div().pb(px(12.)).child(line).children(place)
+        div().pb(px(12.)).child(line).children(below).children(place)
     }
 
     /// A planned task's place in its bot's queue, and what moves it.
