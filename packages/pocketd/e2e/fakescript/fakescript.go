@@ -10,6 +10,7 @@
 //	await <word>                 stay in the turn until $HOME/<word> exists
 //	usage <in> <out> <cached>    report tokens used; in leaves out the cached ones
 //	say <text>                   reply text as it is
+//	fail <text>                  reply text and end the turn there as an error
 //	crash                        exit with status 1, in the middle of the turn
 //
 // A script that says nothing replies "script done".
@@ -66,7 +67,7 @@ func Find(prompt string) (lines []string, ok bool) {
 	return strings.Split(string(b), "\n"), true
 }
 
-// False when an interrupt cut the script short.
+// False when an interrupt cut the script short, or it failed.
 func Run(a Agent, lines []string) bool {
 	said := false
 	say := func(text string) {
@@ -110,6 +111,9 @@ func Run(a Agent, lines []string) bool {
 			a.Usage(in, out, cached)
 		case "say":
 			say(rest)
+		case "fail":
+			say(rest)
+			return false
 		case "crash":
 			os.Exit(1)
 		default:

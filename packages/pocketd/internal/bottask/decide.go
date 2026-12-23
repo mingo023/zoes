@@ -64,7 +64,8 @@ func (s *Tasks) decide(v *view) {
 
 // leave ends what a bot was at here before its owner had it run on another computer, as their Stop would.
 func (v *view) leave() bool {
-	if what, _ := v.owed(); v.bot.RunsOn == "" || what == string(fxStop) || !atWork.holds(v.Task) && len(v.active()) == 0 {
+	runs := slices.ContainsFunc(v.runs, func(r *Run) bool { return r.Active() })
+	if what, _ := v.owed(); v.bot.RunsOn == "" || what == string(fxStop) || !atWork.holds(v.Task) && !runs {
 		return false
 	}
 	if v.step(Event{Kind: evStop, Active: true}) != nil {

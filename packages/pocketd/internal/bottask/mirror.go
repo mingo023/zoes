@@ -43,10 +43,15 @@ func (s *Tasks) MirrorRows(botID string) ([]Mirrored, error) {
 	return s.mirrored(`bot_id = ? AND part = ?`, botID, MirrorRow)
 }
 
-// AtWorkAway is each host's bots with a task that was at work or asking there when last heard of.
+// AtWorkAway is each host's bots with a task that was at work or had a run still going there when last heard of. A task
+// that waits on its owner is kept with its runs.
 func (s *Tasks) AtWorkAway() (map[string][]string, error) {
-	rows, err := s.store.DB().Query(`SELECT DISTINCT host, bot_id FROM bot_task_mirror
-		WHERE part = ? AND (body ->> 'state' = ? OR body ->> 'reason' IN (?, ?))`, MirrorRow, proto.WorkStateWorking, proto.WorkReasonQuestion, proto.WorkReasonPermission)
+	rows, err := s.store.DB().Query(`SELECT DISTINCT r.host, r.bot_id FROM bot_task_mirror r
+		LEFT JOIN bot_task_mirror g ON g.host = r.host AND g.bot_id = r.bot_id AND g.task_id = r.task_id AND g.part = ?
+		WHERE r.part = ? AND (r.body ->> 'state' = ? OR r.body ->> 'reason' IN (?, ?) OR r.body ->> 'state' IN (?, ?)
+			AND EXISTS (SELECT 1 FROM json_each(g.body, '$.runs') WHERE value ->> 'state' IN (?, ?, ?)))`,
+		MirrorGet, MirrorRow, proto.WorkStateWorking, proto.WorkReasonQuestion, proto.WorkReasonPermission,
+		proto.WorkStateNeeds, proto.WorkStateReview, proto.WorkRunStarting, proto.WorkRunWorking, proto.WorkRunAsking)
 	if err != nil {
 		return nil, err
 	}

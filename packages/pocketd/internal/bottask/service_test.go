@@ -2,6 +2,7 @@ package bottask
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"path/filepath"
@@ -1116,6 +1117,29 @@ func TestWhatALinkedHostSaidOfATaskIsKeptUntilItsBotGoes(t *testing.T) {
 	}
 	if _, ok, err := b.tasks.Mirror("devbox", "bot_far", "bt_1", "get"); ok || err != nil {
 		t.Errorf("still there: %v, %v", ok, err)
+	}
+}
+
+func TestABotIsAtWorkOnAHostWhileARunOfItsTaskIsWhateverTheTaskCameTo(t *testing.T) {
+	b := newBench(t, nil)
+	for _, c := range []struct{ bot, state, run string }{
+		{"bot_worker", proto.WorkStateNeeds, proto.WorkRunWorking},
+		{"bot_over", proto.WorkStateNeeds, proto.WorkRunStopped},
+		{"bot_review", proto.WorkStateReview, proto.WorkRunAsking},
+		{"bot_closed", proto.WorkStateClosed, proto.WorkRunWorking},
+	} {
+		row, _ := json.Marshal(proto.WorkRow{State: c.state, Reason: proto.WorkReasonFailed})
+		get, _ := json.Marshal(proto.WorkGet{Runs: []proto.WorkRun{{State: proto.WorkRunFailed}, {State: c.run}}})
+		for part, body := range map[string][]byte{MirrorRow: row, MirrorGet: get} {
+			if err := b.tasks.SaveMirror(Mirrored{Host: "devbox", BotID: c.bot, TaskID: "bt_1", Part: part, Body: body}); err != nil {
+				t.Fatal(err)
+			}
+		}
+	}
+	got, err := b.tasks.AtWorkAway()
+	slices.Sort(got["devbox"])
+	if err != nil || !slices.Equal(got["devbox"], []string{"bot_review", "bot_worker"}) {
+		t.Errorf("at work = %v, %v", got, err)
 	}
 }
 

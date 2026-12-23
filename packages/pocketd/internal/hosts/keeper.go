@@ -348,7 +348,8 @@ func stopLeft(ctx context.Context, c *Client, bot string) error {
 		return err
 	}
 	for _, r := range now {
-		if r.State != proto.WorkStateWorking && r.State != proto.WorkStateReview && r.Reason != proto.WorkReasonQuestion && r.Reason != proto.WorkReasonPermission {
+		switch r.State {
+		case proto.WorkStatePlanned, proto.WorkStateApproved, proto.WorkStateClosed:
 			continue
 		}
 		_, err := send(ctx, c, proto.BotTaskRequest{Type: "bottask.stop", BotID: bot, TaskID: r.TaskID, RequestID: "left_" + rand.Text()})

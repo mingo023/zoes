@@ -7,6 +7,7 @@ import (
 	"encoding/json"
 	"fmt"
 	"path/filepath"
+	"slices"
 	"strings"
 	"syscall"
 	"testing"
@@ -156,14 +157,21 @@ func TestABotMovedOffALinkedHostEndsTheRunOfItsFiringThere(t *testing.T) {
 func TestABotsMoveStopsItsTaskWhereItRuns(t *testing.T) {
 	for _, c := range []struct {
 		name, from, to string
+		text, state    string
 		offline        bool
-	}{{"off a host", "devbox", "", false}, {"off a host that is offline", "devbox", "", true}, {"to a host", "", "devbox", false}} {
+	}{
+		{"off a host", "devbox", "", "stay-busy", "working", false},
+		{"off a host that is offline", "devbox", "", "stay-busy", "working", true},
+		{"off a host where only its worker still runs", "devbox", "", "lead-fails", "needs", false},
+		{"to a host", "", "devbox", "stay-busy", "working", false},
+	} {
 		t.Run(c.name, func(t *testing.T) {
 			mac, host := linkedHost(t)
 			phone := mac.Owner(proto.CapBotsV2, proto.CapOrchestrator, proto.CapBotTasksV2)
 			bot := createBot(phone, mac, "Scout")
 			fakeScript(t, mac, "stay-busy", "await never")
 			hostScript(t, host, "stay-busy", "await never")
+			hostScript(t, host, "lead-fails", `mcp delegate_task {"task":"stay-busy","title":"Build","project":"`+host.Repo+`"}`, "fail Out of credits")
 			moved := func(to string) {
 				moveBot(phone, bot, to, func(b proto.BotInfo) bool { return to == "" || strings.HasPrefix(b.HomeAgentID, to+"/") })
 			}
@@ -172,17 +180,19 @@ func TestABotsMoveStopsItsTaskWhereItRuns(t *testing.T) {
 				moved(c.from)
 				there = host
 			}
-			task := work[proto.WorkDone](phone, "bottask.create", bot, map[string]any{"text": "stay-busy"}).TaskID
+			task := work[proto.WorkDone](phone, "bottask.create", bot, map[string]any{"text": c.text}).TaskID
 			var session string
 			mac.eventually("its task at work", func() bool {
 				g := work[proto.WorkGet](phone, "bottask.get", bot, map[string]any{"taskId": task})
-				if len(g.Runs) == 1 {
-					_, theirs, tagged := strings.Cut(g.Runs[0].SessionID, "/")
-					if session = theirs; !tagged {
-						session = g.Runs[0].SessionID
-					}
+				i := slices.IndexFunc(g.Runs, func(r proto.WorkRun) bool { return r.State == proto.WorkRunWorking && r.SessionID != "" })
+				if i < 0 {
+					return false
 				}
-				return g.Row.State == proto.WorkStateWorking && session != "" && g.Runs[0].State == proto.WorkRunWorking
+				_, theirs, tagged := strings.Cut(g.Runs[i].SessionID, "/")
+				if session = theirs; !tagged {
+					session = g.Runs[i].SessionID
+				}
+				return g.Row.State == c.state
 			})
 			back := func() {}
 			if c.offline {
