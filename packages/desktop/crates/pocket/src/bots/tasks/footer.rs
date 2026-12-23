@@ -22,6 +22,8 @@ const OPENS: Duration = Duration::from_millis(150);
 const COUNTS: Duration = Duration::from_millis(180);
 const SCROLLBAR: f32 = 16.;
 const STAGED: f32 = 26.;
+/// Below 520 a note has its own line under where it goes.
+const STAGED_NARROW: f32 = 48.;
 
 #[derive(Clone, Debug, PartialEq)]
 pub(super) enum Editing {
@@ -580,8 +582,9 @@ impl Desktop {
 
     fn staged_notes(&self, n: usize, most: f32, cx: &mut Context<Self>) -> Option<Div> {
         let handle = &self.bot_screens.tasks.footer.staged;
-        let scrolls = n as f32 * STAGED > most;
-        let path = if self.paper_width() < 520. { 16 } else { 40 };
+        let narrow = self.paper_width() < 520.;
+        let tall = n as f32 * if narrow { STAGED_NARROW } else { STAGED };
+        let scrolls = tall > most;
         let rows = cx.processor(move |this: &mut Desktop, range: std::ops::Range<usize>, _, cx| {
             let Some((key, t)) = this.picked_task() else { return Vec::new() };
             let draft = this.task_draft(key);
@@ -589,11 +592,11 @@ impl Desktop {
                 .enumerate()
                 .skip(range.start)
                 .take(range.len())
-                .map(|(i, n)| staged(n, i, path, t, cx).when(scrolls, |d| d.pr(px(SCROLLBAR))))
+                .map(|(i, n)| staged(n, i, narrow, t, cx).when(scrolls, |d| d.pr(px(SCROLLBAR))))
                 .collect::<Vec<_>>()
         });
         let list = uniform_list("task-staged", n, rows).size_full().track_scroll(handle);
-        (n > 0).then(|| div().relative().h(px((n as f32 * STAGED).min(most))).child(list).vertical_scrollbar(handle))
+        (n > 0).then(|| div().relative().h(px(tall.min(most))).child(list).vertical_scrollbar(handle))
     }
 
     pub(super) fn note_line(&mut self, at: WorkNote, window: &mut Window, cx: &mut Context<Self>) {
@@ -658,34 +661,44 @@ impl Desktop {
     }
 }
 
-fn staged(d: &DraftNote, i: usize, path: usize, t: &WorkCache, cx: &mut Context<Desktop>) -> Stateful<Div> {
+fn staged(d: &DraftNote, i: usize, narrow: bool, t: &WorkCache, cx: &mut Context<Desktop>) -> Stateful<Div> {
     let n = &d.note;
     let (at, gone) = (n.clone(), n.clone());
-    let place = format!("{} · {}", logic::middle(&n.path, path), line_name(n));
+    let place = match narrow {
+        true => div()
+            .min_w_0()
+            .flex()
+            .child(div().min_w_0().truncate().text_ellipsis_middle().child(n.path.clone()))
+            .child(div().flex_none().child(format!(" · {}", line_name(n)))),
+        false => div().child(format!("{} · {}", logic::middle(&n.path, 40), line_name(n))),
+    };
     let branch = t.changes.as_ref().and_then(|c| c.branches.iter().position(|b| b.id == n.branch_id));
-    div()
-        .id(SharedString::from(ids::note(n)))
-        .w_full()
+    let text = || div().min_w_0().truncate().text_color(TEXT_BODY).child(n.text.clone());
+    let line = div()
         .h(px(STAGED))
         .flex()
         .items_center()
         .gap(px(8.))
         .text_size(px(12.))
-        .child(link_row(("task-staged-place", i)).font_family(code_font()).text_color(TEXT).child(place).on_click(cx.listener(
-            move |this, _: &ClickEvent, window, cx| {
-                if let Some(b) = branch {
-                    this.show_file(b, &at.path, cx);
-                }
-                this.open_editor(Editing::Note(at.clone()), window, cx);
-            },
-        )))
-        .child(div().flex_1().min_w_0().truncate().text_color(TEXT_BODY).child(n.text.clone()))
+        .child(
+            link_row(("task-staged-place", i)).when(narrow, |d| d.flex_shrink(1.).min_w_0()).font_family(code_font()).text_color(TEXT).child(place).on_click(
+                cx.listener(move |this, _: &ClickEvent, window, cx| {
+                    if let Some(b) = branch {
+                        this.show_file(b, &at.path, cx);
+                    }
+                    this.open_editor(Editing::Note(at.clone()), window, cx);
+                }),
+            ),
+        )
+        .child(if narrow { div().flex_1() } else { text().flex_1() })
         .when(drafts::earlier(d, acts::at(t)), |d| d.child(meta("Earlier version").flex_none().text_color(WAITING_TEXT)))
         .child(
             stop(ui::icon_button_sized(("task-staged-remove", i), "x", 22., TEXT_2))
                 .tooltip(|window, cx| Tooltip::new("Remove note").build(window, cx))
                 .on_click(cx.listener(move |this, _: &ClickEvent, _, cx| this.change_draft(|d| drafts::remove(d, &gone), cx))),
-        )
+        );
+    let row = div().id(SharedString::from(ids::note(n))).w_full().child(line);
+    if narrow { row.h(px(STAGED_NARROW)).child(text().text_size(px(13.)).line_height(px(19.))) } else { row }
 }
 
 #[cfg(test)]
