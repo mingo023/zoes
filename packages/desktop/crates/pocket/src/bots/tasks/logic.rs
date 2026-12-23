@@ -4,6 +4,7 @@
 use agents::Usage;
 use agents::bots::work::{Scope, TaskKey, WorkCounts, WorkRound, WorkRow, WorkRun, WorkTotals};
 use std::ops::Range;
+use std::time::{Duration, Instant};
 use theme::{GOAL_TEXT, SUCCESS_TEXT, TEXT_2, Token, WAITING_TEXT, WORKING};
 
 /// A state's word and mark. A state this app doesn't know reads as pocketd sent it.
@@ -410,6 +411,23 @@ pub(crate) fn opens_on_round(seen: Option<u32>, round: u32, of: (u32, Scope)) ->
     of == (0, Scope::All) && round > 1 && seen.is_none_or(|s| s < round)
 }
 
+/// How long the list may take to say where a task just decided went.
+const FOLLOWS: Duration = Duration::from_secs(2);
+
+/// The row the list marks as open: the page's, or the one just `decided` while the rows still have it waiting.
+pub(crate) fn marked<'a>(decided: Option<&'a (TaskKey, Instant)>, picked: Option<&'a TaskKey>, rows: &[WorkRow], now: Instant) -> Option<&'a TaskKey> {
+    let stands = |k: &TaskKey| rows.iter().any(|r| r.key() == *k && waits(r));
+    decided.filter(|(k, at)| now.duration_since(*at) < FOLLOWS && stands(k)).map(|(k, _)| k).or(picked)
+}
+
+/// How long a task's page may stay empty before it says why: most come within a frame or two, and a line would flash.
+pub(crate) const SLOW: Duration = Duration::from_millis(160);
+
+/// What an empty page says once its task has been on the way for `since`.
+pub(crate) fn loading(since: Duration) -> Option<&'static str> {
+    (since >= SLOW).then_some("Loading task…")
+}
+
 /// The row before or after `open`, with no wrap; the first when none is open.
 pub(crate) fn beside(rows: &[WorkRow], open: Option<&TaskKey>, forward: bool) -> Option<TaskKey> {
     let at = open.and_then(|k| rows.iter().position(|r| r.key() == *k));
@@ -506,6 +524,26 @@ mod tests {
         assert!(!opens_on_round(Some(2), 2, all), "the owner chose Everything");
         assert!(!opens_on_round(None, 1, all));
         assert!(!opens_on_round(None, 3, (0, Scope::Round)) && !opens_on_round(None, 3, (2, Scope::All)));
+    }
+
+    #[test]
+    fn a_task_just_decided_keeps_its_mark_until_its_row_moves() {
+        let row = |task: &str, state: &str| WorkRow { bot_id: "b".into(), task_id: task.into(), state: state.into(), ..Default::default() };
+        let (now, next) = (Instant::now(), TaskKey::new("b", "email"));
+        let decided = (TaskKey::new("b", "cart"), now);
+        let mark = |rows: &[WorkRow], at| marked(Some(&decided), Some(&next), rows, at).cloned();
+        let before = [row("cart", "review"), row("email", "review")];
+        assert_eq!(mark(&before, now).as_ref(), Some(&decided.0));
+        assert_eq!(mark(&[row("email", "review"), row("cart", "approved")], now).as_ref(), Some(&next));
+        assert_eq!(mark(&before[1..], now).as_ref(), Some(&next));
+        assert_eq!(mark(&before, now + FOLLOWS).as_ref(), Some(&next), "the list never heard");
+        assert_eq!(marked(None, Some(&next), &before, now), Some(&next));
+    }
+
+    #[test]
+    fn a_page_about_to_come_says_nothing_and_a_slow_one_says_it_loads() {
+        assert_eq!((loading(Duration::ZERO), loading(SLOW / 2)), (None, None));
+        assert_eq!(loading(SLOW), Some("Loading task…"));
     }
 
     #[test]

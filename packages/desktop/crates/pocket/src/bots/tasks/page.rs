@@ -749,7 +749,7 @@ impl Desktop {
         } else if let Some(why) = cache.and_then(|t| t.failed.get(&Part::Page)) {
             ("task-failed", retry_row("task-retry", "Couldn’t load this task.", &why.message, Part::Page, cx))
         } else {
-            ("task-loading", note("Loading task…"))
+            ("task-loading", div().children(logic::loading(self.bot_screens.tasks.reader.turned.elapsed()).map(note)))
         };
         div().size_full().flex().items_center().justify_center().p(px(24.)).child(body.id(state))
     }

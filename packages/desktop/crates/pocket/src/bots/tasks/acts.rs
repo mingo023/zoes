@@ -402,6 +402,7 @@ impl Desktop {
                 self.bot_screens.tasks.reader.enter(Enter::Slide);
             }
         }
+        self.bot_screens.tasks.decided = Some((done.clone(), Instant::now()));
         cx.notify();
     }
 

@@ -84,6 +84,8 @@ pub(crate) struct Tasks {
     drawn: Option<TaskKey>,
     /// The task on the page.
     picked: Option<TaskKey>,
+    /// The task just decided, and when the page went on from it.
+    decided: Option<(TaskKey, Instant)>,
     /// The page opened without naming a task: the first one waiting is picked once the rows are here.
     seek: bool,
     /// The task takes the list's place while the page is narrow.
@@ -155,6 +157,8 @@ struct Reader {
     wheel: Wheeled,
     /// How the task just opened comes in once there is something to show; none for one stepped to with the keys.
     wanted: Option<Enter>,
+    /// When the open task was turned to.
+    turned: Instant,
     /// How the page came in last and when, and how many did before it.
     entered: Option<(Enter, Instant)>,
     entries: usize,
@@ -199,6 +203,7 @@ impl Tasks {
             followed: None,
             drawn: None,
             picked: None,
+            decided: None,
             seek: true,
             reading: false,
             reader: Reader {
@@ -211,6 +216,7 @@ impl Tasks {
                 diff_wheel: Wheeled::default(),
                 wheel,
                 wanted: None,
+                turned: Instant::now(),
                 entered: None,
                 entries: 0,
                 rounds: HashMap::new(),
@@ -577,7 +583,7 @@ impl Desktop {
 
     /// Shows task `key` on the page.
     fn show_task(&mut self, key: TaskKey, how: Option<Enter>, cx: &mut Context<Self>) {
-        self.bot_screens.tasks.menu = None;
+        (self.bot_screens.tasks.menu, self.bot_screens.tasks.decided) = (None, None);
         if self.bot_screens.tasks.picked.as_ref() == Some(&key) {
             return cx.notify();
         }
@@ -594,8 +600,16 @@ impl Desktop {
         let t = &mut self.bot_screens.tasks;
         t.picked = Some(key);
         (t.reader.wanted, t.reader.entered, t.reader.returned) = (how, None, None);
+        t.reader.turned = Instant::now();
         (t.reader.was_copy, t.reader.line) = (false, None);
         self.settle_task_page(true, cx);
+        if self.picked_task().is_some_and(|(_, t)| t.page.is_none()) {
+            cx.spawn(async move |this, cx| {
+                cx.background_executor().timer(logic::SLOW).await;
+                this.update(cx, |_, cx| cx.notify()).ok();
+            })
+            .detach();
+        }
         cx.notify();
     }
 

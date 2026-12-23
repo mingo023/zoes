@@ -15,7 +15,7 @@ use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::*;
 use std::collections::BTreeMap;
 use std::ops::Range;
-use std::time::Duration;
+use std::time::{Duration, Instant};
 use theme::*;
 use ui::{Mood, Variant};
 
@@ -264,7 +264,7 @@ impl Desktop {
 
     fn task_list(&mut self, cx: &mut Context<Self>) -> Div {
         let t = &mut self.bot_screens.tasks;
-        t.drawn.clone_from(&t.picked);
+        t.drawn = logic::marked(t.decided.as_ref(), t.picked.as_ref(), &t.rows, Instant::now()).cloned();
         let state = self.bot_screens.tasks.list.clone();
         // Read here: the list is held while it draws its rows, and asking it anything then panics.
         let under = self.bot_screens.tasks.leaving().map(|l| (l.under.clone(), format!("{}-{}", l.row.bot_id, l.row.task_id)));
@@ -323,7 +323,7 @@ impl Desktop {
 
     fn task_row(&self, row: &WorkRow, cx: &mut Context<Self>) -> Stateful<Div> {
         let key = row.key();
-        let picked = self.bot_screens.tasks.picked.as_ref() == Some(&key);
+        let picked = self.bot_screens.tasks.drawn.as_ref() == Some(&key);
         let body = self
             .row_look(row, picked, true)
             .id(SharedString::from(format!("task-row-{}-{}", row.bot_id, row.task_id)))

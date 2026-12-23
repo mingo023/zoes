@@ -68,6 +68,15 @@ impl Sheet {
     }
 }
 
+/// How task `t` moved on under `sheet`. A sheet the owner left, `open` no more, asks nothing that could go stale.
+fn moved_under(open: bool, sheet: &Sheet, t: &WorkCache) -> Option<Moved> {
+    let (held, action) = sheet.asks().filter(|_| open)?;
+    let stays = |now: String| matches!(sheet, Sheet::Close { leaves, .. } if *leaves != now);
+    let told = t.page.as_ref().filter(|p| !p.copy).is_some_and(|p| stays(leaves(p)));
+    let said = held.moved(action, t).or_else(|| told.then(|| CHECK_STAYS.to_string()))?;
+    Some(Moved { key: held.key.clone(), id: format!("{action}-stale"), said })
+}
+
 /// A sheet `width` wide: its title, its body and its buttons. Only the body scrolls in a short window.
 pub(crate) fn task_sheet(title: String, width: f32, body: impl IntoElement, buttons: Vec<Stateful<Div>>, window: &Window, cx: &mut Context<Desktop>) -> Div {
     sheet_frame(title.into_any_element(), width, body, buttons, None, window, cx)
@@ -295,12 +304,9 @@ impl Desktop {
     /// What moved on under the open sheet, and the action that no longer fits: the task itself, or what its owner was told.
     fn sheet_moved(&self) -> Option<Moved> {
         let sheet = self.bot_screens.tasks.sheet.as_ref()?;
-        let (held, action) = sheet.asks()?;
+        let (held, _) = sheet.asks()?;
         let t = self.agents.work.tasks.get(&held.key).filter(|t| !t.gone)?;
-        let stays = |now: String| matches!(sheet, Sheet::Close { leaves, .. } if *leaves != now);
-        let told = t.page.as_ref().filter(|p| !p.copy).is_some_and(|p| stays(leaves(p)));
-        let said = held.moved(action, t).or_else(|| told.then(|| CHECK_STAYS.to_string()))?;
-        Some(Moved { key: held.key.clone(), id: format!("{action}-stale"), said })
+        moved_under(self.overlay == Some(Overlay::BotTask), sheet, t)
     }
 
     /// Shuts a sheet whose task moved on, and says on the page what did.
@@ -595,10 +601,29 @@ impl Desktop {
 
 #[cfg(test)]
 mod tests {
-    use super::{Harness, WorkCheck, WorkRun, WorkTask, WorkUnmerged, author, into_view, leaves, reviewer, reviewers, wrong};
+    use super::{
+        Harness, Held, Sheet, TaskKey, WorkCache, WorkCheck, WorkRun, WorkTask, WorkUnmerged, author, into_view, leaves, moved_under, reviewer, reviewers,
+        wrong,
+    };
     use crate::bots::soul::settings::{Choice, Computer};
     use crate::modals::bot_fields::Choices;
     use gpui_kit::px;
+
+    #[test]
+    fn only_a_sheet_still_open_goes_stale_when_its_task_moves_on() {
+        let task = |revision: &str| {
+            let actions = vec!["approve".to_string(), "close".to_string()];
+            WorkCache { page: Some(WorkTask { revision: revision.into(), actions, ..Default::default() }), ..Default::default() }
+        };
+        let of = Held::of(&TaskKey::new("mira", "bt_1"), &task("9f2c"));
+        let approve = Sheet::Approve { of: of.clone(), round: 2, title: "Cart".into(), after: Vec::new() };
+        let close = Sheet::Close { of, title: "Cart".into(), leaves: String::new() };
+        let said = |open, sheet: &Sheet, revision| moved_under(open, sheet, &task(revision)).map(|m| m.id);
+        assert_eq!(said(true, &approve, "77ab").as_deref(), Some("approve-stale"));
+        assert_eq!(said(true, &close, "77ab").as_deref(), Some("close-stale"));
+        assert_eq!(said(true, &approve, "9f2c"), None);
+        assert_eq!((said(false, &approve, "77ab"), said(false, &close, "77ab")), (None, None));
+    }
 
     #[test]
     fn a_row_out_of_sight_moves_just_far_enough_to_be_whole() {
