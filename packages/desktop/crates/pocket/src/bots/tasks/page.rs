@@ -742,7 +742,7 @@ impl Desktop {
         let t = &self.bot_screens.tasks;
         let list = &self.agents.work.list;
         let rest = || div().size_full().flex().flex_col().items_center().justify_center().gap(px(16.)).p(px(24.));
-        if !list.listed || (t.rows.is_empty() && list.failed.is_some()) {
+        if !list.listed || (t.rows.is_empty() && list.failed.is_some()) || logic::first_waiting(&t.rows).is_some() {
             return rest();
         }
         let filtered = t.filter != Default::default();

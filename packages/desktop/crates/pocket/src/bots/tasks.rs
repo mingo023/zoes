@@ -90,6 +90,7 @@ pub(crate) struct Tasks {
     watching: bool,
     wanted: Option<evidence::WantedFile>,
     refiltered: bool,
+    emptied: bool,
     revealing: Option<TaskKey>,
     from: Option<(String, Tab)>,
     direct: bool,
@@ -216,6 +217,7 @@ impl Tasks {
             watching: false,
             wanted: None,
             refiltered: false,
+            emptied: false,
             revealing: None,
             from: None,
             direct: false,
@@ -521,11 +523,10 @@ impl Desktop {
         }
         if self.on_tasks() && self.agents.work.list.listed && std::mem::take(&mut self.bot_screens.tasks.refiltered) {
             let t = &self.bot_screens.tasks;
-            if !t.rows.iter().any(|r| Some(r.key()) == t.picked) {
-                match logic::first_waiting(&t.rows).or_else(|| t.rows.first().map(WorkRow::key)) {
-                    Some(key) => self.show_task(key, Some(Enter::Fade), cx),
-                    None => self.put_task_away(),
-                }
+            match logic::after_filter(&t.rows, t.picked.as_ref(), t.emptied) {
+                Some(Some(key)) => self.show_task(key, Some(Enter::Fade), cx),
+                Some(None) => self.put_task_away(),
+                None => {}
             }
         }
         self.bot_screens.tasks.retries.settle(&self.agents.work.heard);
@@ -548,6 +549,7 @@ impl Desktop {
             t.list.scroll_to(ListOffset::default());
             t.visit += 1;
             (t.watching, t.refiltered) = (true, true);
+            t.emptied = logic::emptied(&before, &t.filter);
             self.agents.work.show(&self.outbox.local, t.filter.clone());
         }
         cx.notify();

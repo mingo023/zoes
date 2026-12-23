@@ -2,7 +2,7 @@
 //! lines, and the task that comes next.
 
 use agents::Usage;
-use agents::bots::work::{Scope, TaskKey, WorkCounts, WorkRound, WorkRow, WorkRun, WorkTask, WorkTotals};
+use agents::bots::work::{Scope, TaskKey, WorkCounts, WorkFilter, WorkRound, WorkRow, WorkRun, WorkTask, WorkTotals};
 use std::collections::{BTreeMap, HashSet};
 use std::ops::Range;
 use std::time::{Duration, Instant};
@@ -389,6 +389,23 @@ pub(crate) fn first_waiting(rows: &[WorkRow]) -> Option<TaskKey> {
     rows.iter().find(|r| waits(r) && !r.copy).map(WorkRow::key)
 }
 
+/// Whether `now` is `before` with the search emptied and nothing else changed.
+pub(crate) fn emptied(before: &WorkFilter, now: &WorkFilter) -> bool {
+    now.query.is_empty() && !before.query.is_empty() && *now == WorkFilter { query: String::new(), ..before.clone() }
+}
+
+/// What to open once a changed filter's rows are in, `Some(None)` for nothing; `None` leaves the page as it is.
+pub(crate) fn after_filter(rows: &[WorkRow], open: Option<&TaskKey>, emptied: bool) -> Option<Option<TaskKey>> {
+    let stays = emptied || rows.iter().any(|r| Some(&r.key()) == open);
+    (!stays).then(|| first_waiting(rows).or_else(|| rows.first().map(WorkRow::key)))
+}
+
+/// Whether the page has no task to show and no filter to blame, so it says so in one place. The rows a changed filter
+/// asked for are still to come, and its search keeps the focus meanwhile.
+pub(crate) fn bare(shows: bool, filter: &WorkFilter, refiltered: bool) -> bool {
+    !shows && !refiltered && *filter == WorkFilter::default()
+}
+
 pub(crate) fn queue_after(rows: &[WorkRow], open: &TaskKey) -> Vec<TaskKey> {
     let at = rows.iter().position(|r| r.key() == *open).map_or(0, |i| i + 1);
     rows[at..].iter().chain(&rows[..at]).filter(|r| waits(r) && !r.copy && r.key() != *open).map(WorkRow::key).collect()
@@ -526,6 +543,22 @@ mod tests {
     fn the_owner_lands_on_the_run_they_left_or_on_what_is_nearest_once_it_is_gone() {
         let runs = ["r1", "r2"].map(|id| WorkRun { id: id.into(), ..Default::default() });
         assert_eq!([returned(&runs, "r2"), returned(&runs, "r9"), returned(&[], "r2")], [Returned::Run("r2"), Returned::Runs, Returned::Title]);
+    }
+
+    #[test]
+    fn emptying_the_search_opens_no_task_and_keeps_the_field() {
+        let of = |query: &str, bots: &[&str]| WorkFilter { query: query.into(), bots: bots.iter().map(|b| b.to_string()).collect(), ..Default::default() };
+        assert!(emptied(&of("zzz", &[]), &of("", &[])) && emptied(&of("zzz", &["b"]), &of("", &["b"])));
+        assert!(!emptied(&of("zzz", &[]), &of("zz", &[])) && !emptied(&of("zzz", &["b"]), &of("", &[])) && !emptied(&of("", &["b"]), &of("", &[])));
+        let rows = ["cart", "email"].map(|id| WorkRow { bot_id: "b".into(), task_id: id.into(), state: "review".into(), ..Default::default() });
+        let cart = TaskKey::new("b", "cart");
+        assert_eq!(after_filter(&rows, None, true), None, "the search was emptied");
+        assert_eq!(after_filter(&rows, None, false), Some(Some(cart.clone())));
+        assert_eq!(after_filter(&rows[1..], Some(&cart), false), Some(Some(TaskKey::new("b", "email"))));
+        assert_eq!(after_filter(&rows, Some(&cart), false), None);
+        assert_eq!(after_filter(&[], Some(&cart), false), Some(None));
+        assert!(!bare(false, &of("", &[]), true), "its rows are still to come");
+        assert!(bare(false, &of("", &[]), false) && !bare(true, &of("", &[]), false) && !bare(false, &of("zzz", &[]), false));
     }
 
     #[test]

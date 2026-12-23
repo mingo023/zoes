@@ -243,7 +243,7 @@ impl Desktop {
     /// Whether there is no task to list or read, and no filter to blame: the page then says so in one place.
     pub(in crate::bots) fn tasks_bare(&self) -> bool {
         let t = &self.bot_screens.tasks;
-        t.rows.is_empty() && t.picked.is_none() && t.filter == WorkFilter::default() && !t.reading()
+        logic::bare(!t.rows.is_empty() || t.picked.is_some() || t.reading(), &t.filter, t.refiltered)
     }
 
     pub(in crate::bots) fn tasks_none(&self) -> bool {
