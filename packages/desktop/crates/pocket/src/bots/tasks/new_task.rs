@@ -102,6 +102,14 @@ fn read(file: DraftFile) -> Result<(String, Vec<u8>), Upload> {
     }
     read_files(vec![file]).map_err(failed)?.pop().ok_or_else(|| failed(String::new()))
 }
+/// A file name in two: what may be cut short, and the ending that stays.
+fn stem_and_ending(name: &str) -> (&str, &str) {
+    match name.rfind('.') {
+        Some(at) if at > 0 && name.len() - at <= 12 => name.split_at(at),
+        _ => (name, ""),
+    }
+}
+
 
 /// The project a bot starts on: the one asked for while it works there, else its first.
 fn project_for(bot: &BotInfo, wanted: &str) -> String {
@@ -444,13 +452,15 @@ impl Desktop {
                 this.send_new_files(cx);
             }))
         });
-        let short = logic::middle(&name, 48);
+        let (stem, ending) = stem_and_ending(&name);
+        let short = div().flex().text_size(px(13.)).line_height(px(19.)).text_color(TEXT);
+        let short = short.child(div().min_w_0().truncate().child(stem.to_string())).child(div().flex_none().child(ending.to_string()));
         let (tip, removes) = (name.clone(), SharedString::from(format!("Remove file {name}")));
         let said = div()
             .id(id)
             .flex_1()
             .min_w_0()
-            .child(div().truncate().text_size(px(13.)).line_height(px(19.)).text_color(TEXT).child(short))
+            .child(short)
             .children(state.map(|(said, ink)| div().text_size(px(12.)).line_height(px(17.)).text_color(ink).child(said)))
             .tooltip(move |window, cx| gpui_kit::component::tooltip::Tooltip::new(tip.clone()).build(window, cx));
         div()
@@ -507,7 +517,7 @@ impl Desktop {
 
 #[cfg(test)]
 mod tests {
-    use super::{BotInfo, DraftFile, MAX_BYTES, Upload, checks, missing, project_for, read};
+    use super::{BotInfo, DraftFile, MAX_BYTES, Upload, checks, missing, project_for, read, stem_and_ending};
 
     fn bot(projects: &[&str]) -> BotInfo {
         BotInfo { projects: projects.iter().map(|p| p.to_string()).collect(), ..Default::default() }
@@ -526,6 +536,12 @@ mod tests {
 
     #[test]
     fn changing_the_bot_keeps_the_project_only_where_it_works() {
+    #[test]
+    fn a_long_file_name_keeps_its_ending() {
+        assert_eq!(stem_and_ending("postcodes-and-areas.txt"), ("postcodes-and-areas", ".txt"));
+        assert_eq!([stem_and_ending(".env"), stem_and_ending("Makefile")], [(".env", ""), ("Makefile", "")]);
+    }
+
         assert_eq!(project_for(&bot(&["/a", "/b"]), "/b"), "/b");
         assert_eq!(project_for(&bot(&["/a"]), "/b"), "/a");
         assert_eq!(project_for(&bot(&[]), "/b"), "");
