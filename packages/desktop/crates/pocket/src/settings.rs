@@ -36,6 +36,7 @@ mod themes;
 pub(crate) mod toasts;
 
 pub(crate) use appearance::{reduce_motion, show_background};
+pub(crate) use experiments::Split;
 pub(crate) use keybindings::hint;
 pub(crate) use side::Side;
 
@@ -450,6 +451,8 @@ pub struct Settings {
     nav_scroll: ScrollHandle,
     /// The page is shown without the nav.
     alone: bool,
+    /// That page has no room for the line under its title.
+    terse: bool,
     /// The owner went from that page back to the nav.
     left_page: bool,
     /// Each row control's focus, by row id, so a search result can focus it.
@@ -546,6 +549,7 @@ impl Settings {
             nav_focus: Section::ALL.iter().map(|_| cx.focus_handle().tab_stop(true)).collect(),
             nav_scroll: ScrollHandle::new(),
             alone: false,
+            terse: false,
             left_page: false,
             focus: HashMap::new(),
             _subs: subs,
@@ -1409,7 +1413,7 @@ impl Settings {
         });
         let title =
             div().flex().items_center().gap(px(4.)).text_size(px(13.)).font_weight(FontWeight::SEMIBOLD).text_color(TEXT).children(up).child(section.label());
-        let subtitle = self.subtitle(section).filter(|s| !s.is_empty() && !has_hero(section)).map(|s| {
+        let subtitle = self.subtitle(section).filter(|s| !s.is_empty() && !has_hero(section) && !self.terse).map(|s| {
             let hosts = section == Section::Hosts;
             div().mt(px(if hosts { 2. } else { 1. })).truncate().text_size(px(12.)).text_color(if hosts { TEXT_2 } else { TEXT_3 }).child(s)
         });
@@ -1468,8 +1472,7 @@ impl Settings {
             bar.h_auto().px_0().pt(px(20.)).pb(px(12.)).justify_center().relative().child(content).children(crate::desktop::caption::corner())
         } else {
             let back = self.alone.then(|| self.page_back(cx));
-            let lights = crate::desktop::chrome::lights(crate::desktop::chrome::HAS_LIGHTS, self.store.appearance.zoom_factor());
-            let bar = if self.alone { bar.pl(px(lights.max(14.))).pr(px(14.)) } else { bar.px(px(22.)) };
+            let bar = if self.alone { bar.pl(px(self.alone_inset())).pr(px(14.)) } else { bar.px(px(22.)) };
             crate::desktop::chrome::with_caption(bar.gap(px(12.)).children(back).child(head).children(actions).children(advanced))
         };
         let hero = (!searching && has_hero(section)).then(|| hero(section, self.subtitle(section).unwrap_or_default()));
@@ -1522,6 +1525,7 @@ impl Render for Settings {
         if self.section == Section::Accounts {
             self.sync_accounts_hint(window, cx);
         }
+        self.terse = self.alone && !self.line_fits(window);
         let page = self.settings_page(cx);
         div().size_full().relative().child(page)
     }

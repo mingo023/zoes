@@ -45,7 +45,7 @@ use crate::palette::Palette;
 use crate::panels::Panels;
 use crate::removal::Removals;
 use crate::renames::Renames;
-use crate::settings::Settings;
+use crate::settings::{Settings, Split};
 use crate::side_panel::SidePanel;
 use crate::sidebar::Sidebar;
 use crate::star::Star;
@@ -882,11 +882,14 @@ impl Render for Desktop {
         self.sync_inbox(cx);
         let lead = (shown && !settings).then(|| self.lead(window, cx));
         let nav_width = self.width(crate::desktop::chrome::Column::Projects, 272.);
-        let room = window.viewport_size().width.as_f32() - nav_width;
-        let nav = shown && settings && !self.settings.update(cx, |s, cx| s.alone(room, cx));
-        let column = nav.then(|| self.settings.update(cx, |s, cx| s.nav(nav_width, cx)).into_any_element());
+        let whole = window.viewport_size().width.as_f32();
+        let split = (shown && settings).then(|| self.settings.update(cx, |s, cx| s.split(whole - nav_width, cx)));
+        let column = split.filter(|s| *s != Split::Page).map(|s| {
+            let width = if s == Split::Nav { whole } else { nav_width };
+            self.settings.update(cx, |s, cx| s.nav(width, cx)).into_any_element()
+        });
         let mut panes = false;
-        let page = shown.then(|| {
+        let page = (shown && split != Some(Split::Nav)).then(|| {
             if settings {
                 self.settings.clone().into_any_element()
             } else {

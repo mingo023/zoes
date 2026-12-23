@@ -1,5 +1,6 @@
 use super::catalog::Setting;
 use super::{Section, Settings};
+use crate::desktop::chrome::{HAS_LIGHTS, lights};
 use gpui_kit::*;
 use i18n::t;
 use ui::Variant;
@@ -14,15 +15,46 @@ pub(super) const ROWS: &[Setting] = &[Setting::switch("enable-bots", "Agents", "
         d.automations_changed(cx);
     })];
 
-fn takes_window(section: Section, searching: bool, left: bool, room: f32) -> bool {
-    section == Section::Experiments && !searching && !left && room < ROOM
+/// What of the nav and the page beside it the window shows.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub(crate) enum Split {
+    Both,
+    Page,
+    Nav,
+}
+
+fn split(section: Section, searching: bool, left: bool, room: f32) -> Split {
+    match (section == Section::Experiments && !searching && room < ROOM, left) {
+        (false, _) => Split::Both,
+        (true, true) => Split::Nav,
+        (true, false) => Split::Page,
+    }
 }
 
 impl Settings {
-    /// Whether the page is shown without the nav, which would leave it `room`.
-    pub(crate) fn alone(&mut self, room: f32, cx: &App) -> bool {
-        self.alone = takes_window(self.section, !self.query(cx).is_empty(), self.left_page, room);
-        self.alone
+    /// What the window shows where the nav leaves the page `room`.
+    pub(crate) fn split(&mut self, room: f32, cx: &App) -> Split {
+        let split = split(self.section, !self.query(cx).is_empty(), self.left_page, room);
+        self.alone = split == Split::Page;
+        split
+    }
+
+    /// How far in the bar of a page shown without the nav starts.
+    pub(super) fn alone_inset(&self) -> f32 {
+        lights(HAS_LIGHTS, self.store.appearance.zoom_factor()).max(14.)
+    }
+
+    /// Whether the line under the page's title fits whole beside Back to Settings.
+    pub(super) fn line_fits(&self, window: &Window) -> bool {
+        let Some(line) = self.subtitle(self.section) else { return true };
+        let width = |text: SharedString, size: f32, weight: FontWeight| {
+            let mut style = window.text_style();
+            style.font_weight = weight;
+            let run = style.to_run(text.len());
+            window.text_system().shape_line(text, px(size), &[run], None).width.as_f32()
+        };
+        let back = width(t("Back to Settings").into(), 13., FontWeight::MEDIUM) + 14. + 7. + 20.;
+        self.alone_inset() + back + 12. + width(line, 12., FontWeight::NORMAL) + 14. <= window.viewport_size().width.as_f32()
     }
 
     pub(super) fn page_back(&self, cx: &mut Context<Self>) -> Stateful<Div> {
@@ -46,18 +78,19 @@ impl Settings {
 
 #[cfg(test)]
 mod tests {
-    use super::{Section, takes_window};
+    use super::{Section, Split, split};
 
     #[test]
     fn experiments_takes_the_window_where_the_nav_leaves_it_too_little_room() {
-        let alone = |section, room| takes_window(section, false, false, room);
-        assert!(alone(Section::Experiments, 88.) && alone(Section::Experiments, 519.));
-        assert!(!alone(Section::Experiments, 520.) && !alone(Section::Privacy, 88.));
+        let split = |section, room| split(section, false, false, room);
+        assert_eq!([split(Section::Experiments, 88.), split(Section::Experiments, 519.)], [Split::Page; 2]);
+        assert_eq!([split(Section::Experiments, 520.), split(Section::Privacy, 88.)], [Split::Both; 2]);
     }
 
     #[test]
-    fn the_nav_comes_back_for_a_search_and_once_the_owner_leaves_the_page() {
-        assert!(!takes_window(Section::Experiments, true, false, 88.));
-        assert!(!takes_window(Section::Experiments, false, true, 88.));
+    fn the_nav_takes_the_window_once_the_owner_leaves_the_page_and_shares_it_with_a_search() {
+        assert_eq!(split(Section::Experiments, false, true, 88.), Split::Nav);
+        assert_eq!(split(Section::Experiments, false, true, 520.), Split::Both);
+        assert_eq!([true, false].map(|left| split(Section::Experiments, true, left, 88.)), [Split::Both; 2]);
     }
 }
