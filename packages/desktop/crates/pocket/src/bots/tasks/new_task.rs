@@ -17,6 +17,7 @@ use gpui_kit::component::input::{InputEvent, TextareaState};
 use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::*;
 use std::collections::HashMap;
+use store::prefs::bots::NewTaskDraft;
 use theme::*;
 use ui::{Mood, Variant};
 
@@ -103,6 +104,11 @@ fn stem_and_ending(name: &str) -> (&str, &str) {
         Some(at) if at > 0 && name.len() - at <= 12 => name.split_at(at),
         _ => (name, ""),
     }
+}
+
+/// The draft is still the task `new` asked `bot` for: nothing was added to it since.
+fn asks(d: &NewTaskDraft, bot: &str, new: &NewTask) -> bool {
+    d.bot == bot && d.project == new.project && d.text.trim() == new.text && checks(&d.criteria) == new.criteria
 }
 
 fn project_for(bot: &BotInfo, wanted: &str) -> String {
@@ -293,17 +299,20 @@ impl Desktop {
 
     fn settle_created(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         let Some(key) = self.agents.work.creating.as_ref().and_then(|c| c.made.clone()) else { return };
-        let suggested = self.agents.work.creating.take().is_some_and(|c| !c.new.suggestion_id.is_empty());
-        if suggested {
+        let Some(made) = self.agents.work.creating.take() else { return };
+        if !made.new.suggestion_id.is_empty() {
             return self.open_task_from_chat(key, window, cx);
         }
-        if self.overlay != Some(Overlay::BotTask) || !matches!(self.bot_screens.tasks.sheet, Some(Sheet::New)) {
+        let shown = self.overlay == Some(Overlay::BotTask) && matches!(self.bot_screens.tasks.sheet, Some(Sheet::New));
+        let d = &mut self.store.bots.new_task;
+        if shown || asks(d, &made.bot, &made.new) {
+            (d.text, d.criteria) = Default::default();
+            self.save_soon(cx);
+            self.bot_screens.tasks.form.files = Uploads::default();
+        }
+        if !shown {
             return;
         }
-        let d = &mut self.store.bots.new_task;
-        (d.text, d.criteria) = Default::default();
-        self.save_soon(cx);
-        self.bot_screens.tasks.form.files = Uploads::default();
         self.bot_screens.tasks.sheet = None;
         self.open_task_at(key, window, cx);
     }
@@ -516,7 +525,7 @@ impl Desktop {
 
 #[cfg(test)]
 mod tests {
-    use super::{BotInfo, DraftFile, MAX_BYTES, Upload, checks, missing, project_for, read, stem_and_ending};
+    use super::{BotInfo, DraftFile, MAX_BYTES, NewTask, NewTaskDraft, Upload, asks, checks, missing, project_for, read, stem_and_ending};
 
     fn bot(projects: &[&str]) -> BotInfo {
         BotInfo { projects: projects.iter().map(|p| p.to_string()).collect(), ..Default::default() }
@@ -537,6 +546,15 @@ mod tests {
         assert_eq!(missing(Some(&bot(&[])), "", "Fix it", 0), None);
         assert_eq!(missing(Some(&store), "/store", &"é".repeat(4_001), 0), Some("Use up to 8,000 bytes for the description."));
         assert_eq!(missing(Some(&store), "/store", "Fix it", 21), Some("Use up to 20 criteria."));
+    }
+
+    #[test]
+    fn a_draft_is_the_task_it_made_until_something_is_added_to_it() {
+        let mut draft = NewTaskDraft { bot: "b1".into(), project: "/store".into(), text: "Fix it\n".into(), criteria: "Tests pass\n".into() };
+        let made = NewTask { project: "/store".into(), text: "Fix it".into(), criteria: vec!["Tests pass".into()], ..Default::default() };
+        assert!(asks(&draft, "b1", &made));
+        draft.text.push_str("\nAnd the footer");
+        assert!(!asks(&draft, "b1", &made));
     }
 
     #[test]
