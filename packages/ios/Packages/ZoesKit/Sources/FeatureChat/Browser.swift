@@ -218,6 +218,8 @@ private struct BrowsedLink: Identifiable {
         private var hasBack = false
         private var hasPage = false
         @ObservationIgnored private var asked: URL?
+        /// From a tapped link until its page comes: WebKit doesn't report its redirects, or its load out of a new window, as taps.
+        @ObservationIgnored private var followingTap = false
         @ObservationIgnored private var observations: [NSKeyValueObservation] = []
 
         private let keepsCookies: Bool
@@ -321,10 +323,11 @@ private struct BrowsedLink: Identifiable {
         func webView(_ webView: WKWebView, decidePolicyFor action: WKNavigationAction) async -> WKNavigationActionPolicy {
             guard action.targetFrame?.isMainFrame ?? true, let url = action.request.url else { return .allow }
             let onFile = file != nil && (webView.url?.isFileURL ?? true)
-            // `createWebViewWith` loads a tapped link here itself, which WebKit no longer reports as a tap.
-            let tapped = action.navigationType == .linkActivated || url == asked
+            let tapped = action.navigationType == .linkActivated || followingTap
             switch BrowserLink.move(to: url, tapped: tapped, onFile: onFile, file: file) {
-            case .load: return .allow
+            case .load:
+                if tapped, BrowserLink.isWeb(url) { followingTap = true }
+                return .allow
             case .leave:
                 await UIApplication.shared.open(url)
                 return .cancel
@@ -342,11 +345,12 @@ private struct BrowsedLink: Identifiable {
             failure = nil
         }
 
-        func webView(_ webView: WKWebView, didFailProvisionalNavigation navigation: WKNavigation!, withError error: any Error) {
-            fail(error)
+        func webView(_ webView: WKWebView, didCommit navigation: WKNavigation!) {
+            followingTap = false
         }
 
-        func webView(_ webView: WKWebView, didFail navigation: WKNavigation!, withError error: any Error) {
+        func webView(_ webView: WKWebView, didFailProvisionalNavigation navigation: WKNavigation!, withError error: any Error) {
+            followingTap = false
             fail(error)
         }
 
@@ -358,7 +362,6 @@ private struct BrowsedLink: Identifiable {
         func webView(
             _ webView: WKWebView, createWebViewWith configuration: WKWebViewConfiguration, for action: WKNavigationAction, windowFeatures: WKWindowFeatures
         ) -> WKWebView? {
-            asked = action.request.url
             webView.load(action.request)
             return nil
         }
