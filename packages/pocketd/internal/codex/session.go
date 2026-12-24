@@ -460,7 +460,7 @@ func (s *Session) started(it item, parent string) {
 				parts = append(parts, c.Text)
 			}
 		}
-		e := timeline.Event{Kind: "user", Text: strings.Join(parts, "\n")}
+		e := timeline.Event{Kind: "user", Text: timeline.WithoutNote(strings.Join(parts, "\n"))}
 		if parent == "" {
 			e.Steer = begun
 		}

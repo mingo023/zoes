@@ -60,7 +60,18 @@ type Daemon struct {
 	MCPCodex   func(terminalID string, handedDown bool) map[string]any
 	MCPServers func(terminalID string) []any
 
+	// Arrived hears a new agent and its Terminal before anyone else does.
+	Arrived func(agentID, terminalID string)
+	// Lasts says an agent must not end: its process is started again under its ids whenever it does.
+	Lasts func(agentID string) bool
+	// Instructions is what a Codex chat is told beyond its own; "" for nothing.
+	Instructions func(agentID string) string
+	// Note is what an agent is told ahead of its next turn, "" for nothing, and told notes that it was.
+	Note func(agentID string) (note string, told func())
+
 	mu       sync.Mutex
+	revivals map[string]revival // by agent id; under mu
+	stopping bool               // under mu
 	env      *shellenv.Result
 	retrying bool                          // a failed capture is to be read again
 	backoff  time.Duration                 // the wait before that, doubled each time it fails again
@@ -304,7 +315,7 @@ func (d *Daemon) Hook(ctx context.Context, p peer.Principal, m ops.Msg) ([]byte,
 		pr.mu.Unlock()
 		pr.report.Unlock()
 		if d.OnPrompt != nil && in.Prompt != "" {
-			d.OnPrompt(pr.a, in.Prompt, pr.env)
+			d.OnPrompt(pr.a, timeline.WithoutNote(in.Prompt), pr.env)
 		}
 	}
 	reported := pr.isReported()

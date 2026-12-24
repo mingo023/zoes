@@ -51,6 +51,8 @@ pub struct Summary {
     /// The worktree it runs in, or the project's folder when that's no repository.
     pub tree: String,
     pub recap: Recap,
+    /// The bot whose main chat or thread this is; empty for the user's own sessions.
+    pub bot_id: String,
 }
 
 /// What a session's last turn did: the prompt the user last sent, how many files it read and edited, and the last

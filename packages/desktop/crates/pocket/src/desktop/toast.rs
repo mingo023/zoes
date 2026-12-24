@@ -274,7 +274,7 @@ impl Desktop {
     pub(crate) fn toasts_view(&self, cx: &mut Context<Self>) -> Entity<Toasts> {
         let shown = self.session_tree(cx).and_then(|t| self.workspaces.read(cx).get(&t)).map(|w| w.shown()).unwrap_or_default();
         let frame = Frame {
-            over_chat: over_chat(shown.iter().map(|(_, t)| *t), |t| self.chat_shown(t)),
+            over_chat: self.screen == crate::desktop::chrome::Screen::Bots || over_chat(shown.iter().map(|(_, t)| *t), |t| self.chat_shown(t)),
             deleting: self.removals.label(),
             added: self.chat.read(cx).added().map(|p| self.agent_name(p)),
             tree: self.explorer.read(cx).notice.as_ref().map(|(n, _)| n.clone()),

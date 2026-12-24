@@ -5,6 +5,7 @@ mod golden;
 pub mod agent_login;
 pub mod automations;
 pub mod boat;
+pub mod bots;
 pub mod browser;
 pub mod catalogs;
 pub mod chat_handoff;
@@ -55,7 +56,7 @@ pub use summary::{Goal, GoalStatus, ListedModel, ModelSetting, Recap, Summary, m
 
 use automations::Automations;
 use caps::{
-    ACCESS_CAP, AUTOMATIONS_CAP, BOARD_CAP, BOAT_CAP, CLOUD_CAP, FORK_CAP, HOSTS_CAP, LOCALS_CAP, NAMES_CAP, OPEN_CAP, ORCHESTRATOR_CAP, PAIR_CAP,
+    ACCESS_CAP, AUTOMATIONS_CAP, BOARD_CAP, BOAT_CAP, BOTS_CAP, CLOUD_CAP, FORK_CAP, HOSTS_CAP, LOCALS_CAP, NAMES_CAP, OPEN_CAP, ORCHESTRATOR_CAP, PAIR_CAP,
     REGISTRY_CAP, REMOTE_CONTROL_STATE_CAP, RETITLE_CAP, SETTINGS_CAP, SIM_CAP, SUGGEST_CAP, WORKTREES_CAP,
 };
 use delegations::Delegations;
@@ -127,6 +128,7 @@ pub struct Agents {
     pub suggests: HashMap<String, bool>,
     /// The worktrees each project lists on the sidebar, by the project's key, from its pocketd's `project.list`.
     pub projects: HashMap<String, Vec<worktrees::Tree>>,
+    pub bots: bots::Bots,
     /// What listens under each pocketd's terminals, this Mac's as "" and a host's by its id, from its `ports.list`.
     pub ports: HashMap<String, Vec<ports::Port>>,
 }
@@ -210,6 +212,9 @@ impl Agents {
                 self.remote_control_reporters.insert(host.into());
             } else {
                 self.remote_control_reporters.remove(host);
+            }
+            if !caps.iter().any(|c| c == BOTS_CAP) {
+                self.bots.drop_from(host);
             }
         }
         let lineage = matches!(ev, Event::Agents(_) | Event::Agent(_) | Event::Delegations { .. } | Event::Delegated { .. });
@@ -334,14 +339,21 @@ impl Agents {
                 self.projects.extend(projects.into_iter().map(|p| (p.path, p.worktrees)));
             }
             Event::Automations { automations, runs } => {
-                let mut snapshot = Automations::default();
-                snapshot.apply(automations, runs);
-                self.automations = Arc::new(snapshot);
+                let (of_bots, plain): (Vec<_>, Vec<_>) = automations.into_iter().partition(|a| !a.bot_id.is_empty());
+                let (bot_runs, plain_runs) = runs.into_iter().partition(|r| of_bots.iter().any(|a| a.id == r.automation_id));
+                self.bots.automate(source.unwrap_or_default(), of_bots, bot_runs);
+                // Only this Mac's pocketd feeds the Automations page.
+                if source.is_none() {
+                    let mut snapshot = Automations::default();
+                    snapshot.apply(plain, plain_runs);
+                    self.automations = Arc::new(snapshot);
+                }
             }
             Event::Board { tickets, limit, labels } => self.board = Arc::new(Board { tickets, limit, labels }),
             Event::Delegations { agent, items } => self.delegations.replace(&agent, items),
             Event::Delegated { agent, delegation } => self.delegations.update(&agent, delegation),
             Event::Queue { agent, entries } => self.queues.replace(&agent, entries),
+            Event::Bot(event) => self.bots.apply(source.unwrap_or_default(), event),
             Event::Ports(ports) => _ = self.ports.insert(source.unwrap_or_default().to_string(), ports),
             Event::Checkpoints { agent, turns } => self.checkpoints.replace(&agent, turns),
             Event::Checkpoint { agent, turn } => self.checkpoints.update(&agent, turn),
@@ -527,6 +539,11 @@ impl Agents {
     }
 
     /// pocketd keeps the Board and takes its messages.
+    /// Whether any pocketd has listed its bots.
+    pub fn bots_offered(&self) -> bool {
+        self.bots.any()
+    }
+
     pub fn board_offered(&self) -> bool {
         self.caps.iter().any(|c| c == BOARD_CAP)
     }

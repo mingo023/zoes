@@ -9,6 +9,7 @@ mod agent_cli;
 mod automations;
 mod board;
 mod boat;
+mod bots;
 mod browser;
 mod capture;
 mod chat;

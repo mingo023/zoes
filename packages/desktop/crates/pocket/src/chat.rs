@@ -166,7 +166,8 @@ impl ChatState {
 impl Desktop {
     /// Whether `terminal`'s pane shows its agent's chat, which it does only while its agent runs.
     pub(crate) fn chat_shown(&self, terminal: &str) -> bool {
-        can_chat(self.store.chats.contains(terminal), self.summary(terminal))
+        let agent = self.summary(terminal);
+        agent.is_some_and(|a| !a.bot_id.is_empty()) || can_chat(self.store.chats.contains(terminal), agent)
     }
 
     /// How text reaches the agent in `terminal`.
@@ -195,12 +196,14 @@ impl Desktop {
 
     /// Whether a chat on screen previews an image; one left open in a chat no longer drawn can't take its Esc.
     pub(crate) fn chat_previewing_image(&self, cx: &App) -> bool {
+        let previewing = |t: &str| self.summary(t).and_then(|a| self.chats.views.get(&a.id)).is_some_and(|v| v.read(cx).images.lightbox.is_some());
+        if self.screen == Screen::Bots {
+            return self.bots_terms().iter().any(|t| previewing(t));
+        }
         let Some(w) = self.session_tree(cx).and_then(|t| self.workspaces.read(cx).get(&t)) else { return false };
         self.screen == Screen::Sessions
             && w.shown().into_iter().any(|(_, tab)| match tab {
-                Tab::Term(t) => {
-                    self.summary(&self.delegated_term(t)).and_then(|a| self.chats.views.get(&a.id)).is_some_and(|v| v.read(cx).images.lightbox.is_some())
-                }
+                Tab::Term(t) => previewing(&self.delegated_term(t)),
                 _ => false,
             })
     }

@@ -68,8 +68,17 @@ fn eyes_icon(happy: bool) -> &'static str {
     if happy { "eyes-happy" } else { "eyes" }
 }
 
+/// The mascot at rest without its glow, whose blur doesn't shrink with it.
+pub(crate) fn face(side: f32) -> Div {
+    drawn(STILL, side, false)
+}
+
 /// The mascot in `look`, `side` px square.
 pub(crate) fn mascot(look: Look, side: f32) -> Div {
+    drawn(look, side, true)
+}
+
+fn drawn(look: Look, side: f32, glows: bool) -> Div {
     let k = side / 200.;
     let ring = RING * side;
     let shade = |hex: u32, alpha: f32| Hsla::from(rgb(hex)).opacity(alpha);
@@ -90,16 +99,20 @@ pub(crate) fn mascot(look: Look, side: f32) -> Div {
         .relative()
         .flex_none()
         .size(px(side))
-        .child(div().absolute().left(px((side - glow) / 2.)).top(px(side * 0.58 - glow / 2.)).size(px(glow)).rounded_full().shadow(vec![ui::shadow(
-            shade(GLOW_COLOR, 0.4),
-            0.,
-            40.,
-        )]))
-        .child(div().absolute().top(px(side * 0.84)).left(px(side * 0.25)).w(px(side * 0.5)).h(px(4.)).rounded_full().shadow(vec![ui::shadow(
-            shade(0x000000, 0.25),
-            0.,
-            6.,
-        )]))
+        .when(glows, |d| {
+            d.child(div().absolute().left(px((side - glow) / 2.)).top(px(side * 0.58 - glow / 2.)).size(px(glow)).rounded_full().shadow(vec![ui::shadow(
+                shade(GLOW_COLOR, 0.4),
+                0.,
+                40.,
+            )]))
+            .child(
+                div().absolute().top(px(side * 0.84)).left(px(side * 0.25)).w(px(side * 0.5)).h(px(4.)).rounded_full().shadow(vec![ui::shadow(
+                    shade(0x000000, 0.25),
+                    0.,
+                    6.,
+                )]),
+            )
+        })
         .children(rings)
         .when(look.lit, |d| d.child(layer("halo", shade(LIGHT_ON, 0.35))))
         .child(layer("body", rgb(BODY).into()))

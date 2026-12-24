@@ -909,7 +909,7 @@ impl Desktop {
     }
 
     pub(crate) fn session_panel_escape(&mut self, window: &mut Window, cx: &mut Context<Self>) -> bool {
-        if self.screen != crate::desktop::chrome::Screen::Sessions || self.overlay.is_some() || self.new_form.read(cx).shown() {
+        if !self.chats_on_screen(cx) || self.overlay.is_some() {
             return false;
         }
         let Some(slot) = self.session().filter(|id| self.delegated_parent(id).is_none()).and_then(|id| self.delegated.panels.get(id)) else {

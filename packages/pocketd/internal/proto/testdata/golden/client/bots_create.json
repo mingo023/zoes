@@ -1,0 +1,1 @@
+{"type":"bots.create","id":"bc","botId":"b1","name":"Scout","purpose":"Take bug reports and fix them","project":"/Users/me/dev/pocket","provider":"claude","model":"opus","effort":"medium","access":"auto"}

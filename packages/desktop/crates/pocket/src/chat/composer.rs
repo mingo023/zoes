@@ -880,6 +880,9 @@ impl Desktop {
         if self.summary(terminal).is_some_and(|a| self.chats.private.contains_key(&a.id)) {
             return Mode::ViewOnly;
         }
+        if self.bot_of(terminal).is_some_and(|b| b.paused) {
+            return Mode::ViewOnly;
+        }
         // A prompt sent once a handoff began would miss the code and conversation the host gets.
         if self.summary(terminal).is_some_and(|a| self.handoff_mark(&a.id, cx).is_some()) {
             return Mode::ViewOnly;
@@ -1207,7 +1210,8 @@ impl Desktop {
         let composer = self.chats.composer.clone();
         let asked = matches!((mode, &ask), (Mode::Permission { .. } | Mode::Question { .. }, Some(_)));
         let face = (!asked).then(|| {
-            let locked = (mode == Mode::ViewOnly).then_some(mark.as_ref().map_or("View only", crate::handoff::Mark::composer));
+            let paused = self.bot_of(terminal).is_some_and(|b| b.paused);
+            let locked = (mode == Mode::ViewOnly).then_some(mark.as_ref().map_or(if paused { "Paused" } else { "View only" }, crate::handoff::Mark::composer));
             self.prompt_face(terminal, agent, locked, cx)
         });
         let held = self.chats.views.get(&agent.id).map(|v| {

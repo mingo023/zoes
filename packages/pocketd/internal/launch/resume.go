@@ -72,8 +72,8 @@ func invalidResume(detail string) *Failure {
 // resumeCmd is how Daemon.Resume runs saved's resume argv in a login shell,
 // or the reason it can't. find is where the provider's command is, which
 // The config may point away from the bare name the argv starts with.
-// account is the env of the managed account saved ran on.
-func resumeCmd(saved state.Terminal, args config.AgentArgs, shell, exe string, account, mcp []string, find func(provider string) (string, bool)) (string, []string, string) {
+// account is the env of the managed account saved ran on, and flags what a chat gets beyond its resume argv.
+func resumeCmd(saved state.Terminal, args config.AgentArgs, shell, exe string, account, flags []string, find func(provider string) (string, bool)) (string, []string, string) {
 	argv, f := Resume(saved, args)
 	if f != nil {
 		return "", nil, f.Code
@@ -86,7 +86,7 @@ func resumeCmd(saved state.Terminal, args config.AgentArgs, shell, exe string, a
 	argv = accounts.Argv(saved.Provider, argv, account)
 	if saved.Chat {
 		argv[0] = serverExe(saved.Provider, path)
-		argv = Piped(exe, append(argv, mcp...))
+		argv = Piped(exe, append(argv, flags...))
 	}
 	return shell, Wrap(shell, exe, "", argv, account), ""
 }

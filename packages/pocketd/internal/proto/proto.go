@@ -322,6 +322,8 @@ type AgentSummary struct {
 	CreatedBy  string         `json:"createdBy,omitempty"`
 	Delegation *DelegationRef `json:"delegation,omitempty"`
 	Recap      Recap          `json:"recap,omitzero"`
+	// BotID is the bot whose main chat or thread this is. Only clients with CapBots get such a session.
+	BotID string `json:"botId,omitempty"`
 }
 
 // GoalFailed is Claude's judge giving a goal up; Codex has no such status.

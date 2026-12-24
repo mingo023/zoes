@@ -26,6 +26,18 @@ type Starter func(runID string, a proto.Automation) launch.Result
 // Watcher looks at an agent; false when there is no such agent.
 type Watcher func(agentID string) (Seen, bool)
 
+// Posted is how a run went into a session that was already open.
+type Posted struct {
+	launch.Result
+	// After is the session's timeline seq before the prompt went in, and Entry its queue entry when it queued behind others.
+	After int64
+	Entry string
+	// Access is what the session runs with.
+	Access string
+	// Skipped is why the run was left out, "" when it wasn't.
+	Skipped string
+}
+
 type Scheduler struct {
 	Store *Store
 	Now   func() time.Time
@@ -38,6 +50,8 @@ type Scheduler struct {
 	// when that session is gone or runs with broader access, and the run starts a new one.
 	// after is the session's timeline seq before the prompt went in, and entry its queue entry when it queued behind others.
 	Post func(runID string, a proto.Automation) (res launch.Result, after int64, entry string, ok bool)
+	// PostBot puts a bot's automation into its main chat, waiting for one that is still starting.
+	PostBot func(a proto.Automation) Posted
 	// Turn follows a posted run's own turn, as TurnWatcher finds it, not the session's earlier ones.
 	Turn func(after int64, prompt, entry string) Watcher
 	// OnFinish runs once a run has finished, with it as stored.
@@ -107,6 +121,10 @@ func (s *Scheduler) Resume() {
 }
 
 func (s *Scheduler) launch(run proto.Run, a proto.Automation) {
+	if a.BotID != "" {
+		s.post(run, a)
+		return
+	}
 	watch := s.Watch
 	var res launch.Result
 	var after int64
@@ -139,6 +157,28 @@ func (s *Scheduler) launch(run proto.Run, a proto.Automation) {
 		s.observe(run.ID, watch, false, 0)
 	} else {
 		s.finished(run.ID)
+	}
+}
+
+// post runs a in its bot's main chat, never in a new session.
+func (s *Scheduler) post(run proto.Run, a proto.Automation) {
+	p := s.PostBot(a)
+	err := s.Store.Update(run.ID, func(r *proto.Run) {
+		r.Access = p.Access
+		switch {
+		case p.Skipped != "":
+			r.Status, r.Why = "skipped", p.Skipped
+		case p.Err != nil:
+			r.Status, r.Why, r.FinishedAt = "failed", Plain(p.Err.Message, maxWhy), s.Now().UnixMilli()
+		default:
+			r.Status, r.AgentID, r.TerminalID, r.TurnAfter, r.TurnPrompt, r.TurnEntry = "running", p.AgentID, p.TerminalID, p.After, a.Prompt, p.Entry
+		}
+	})
+	if err != nil {
+		log.Printf("automations: run %s: %v", run.ID, err)
+	}
+	if p.Skipped == "" && p.Err == nil {
+		s.observe(run.ID, s.Turn(p.After, a.Prompt, p.Entry), false, 0)
 	}
 }
 

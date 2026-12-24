@@ -138,6 +138,8 @@ type listedAgent struct {
 	ID      string `json:"id"`
 	Restore string `json:"restore"`
 	Access  string `json:"access"`
+
+	TerminalID string `json:"terminalId"`
 }
 
 func (p *Phone) agents() []listedAgent {

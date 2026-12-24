@@ -89,6 +89,8 @@ public struct AgentSummary: Codable, Hashable, Sendable, Identifiable {
     public var createdBy: String?
     public var delegation: DelegationRef?
     public var recap: Recap?
+    /// The bot whose main chat or thread this is.
+    public var botId: String?
 
     public init(
         id: String, terminalId: String, title: String, cwd: String, provider: String, model: String? = nil, effort: String? = nil,

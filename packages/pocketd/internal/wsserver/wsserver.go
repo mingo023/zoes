@@ -21,6 +21,7 @@ import (
 	"pocketd/internal/agent"
 	"pocketd/internal/automation"
 	"pocketd/internal/board"
+	"pocketd/internal/bots"
 	"pocketd/internal/broker"
 	"pocketd/internal/browser"
 	"pocketd/internal/cloud"
@@ -136,6 +137,9 @@ type Server struct {
 
 	// Ports serves the ports.v1 verbs and feed; nil serves none.
 	Ports *ports.Monitor
+	// Bots serve the bots.v3 verbs and feed; nil serves none.
+	Bots       *bots.Bots
+	makingBots makings
 
 	// Setup serves the project-setup.v1 verbs; nil serves none.
 	Setup *projectsetup.Manager
@@ -213,6 +217,7 @@ type conn struct {
 	stopLocals        func()
 	stopRegistry      func()
 	stopPorts         func()
+	stopBots          func()
 	stopAutomations   func()
 	stopBoard         func()
 	// boardMu keeps a verb's ack ahead of the snapshot it causes.
@@ -431,16 +436,15 @@ func (c *conn) handle(raw []byte) {
 		if !local || c.direct != nil || !browserOwner(who, c.ctx) || m.ClientID != proto.ClientDesktop || c.s.Browser == nil {
 			caps = slices.DeleteFunc(caps, func(cap string) bool { return cap == proto.CapBrowser })
 		}
+		if c.s.Bots == nil || !who.Has(peer.Own) {
+			caps = slices.DeleteFunc(caps, func(cap string) bool { return cap == proto.CapBots })
+		}
 		c.caps = caps
 		// Subscribing before the snapshot means no update falls in the gap;
 		// the channel buffers them until hello.ok and agent.list are out.
 		var msgs <-chan []byte
 		if !c.authed {
-			if slices.Contains(caps, proto.CapSubagents) {
-				msgs, c.stop = c.s.Hub.SubscribeSubagents()
-			} else {
-				msgs, c.stop = c.s.Hub.Subscribe()
-			}
+			msgs, c.stop = c.s.Hub.SubscribeTo(c.takes())
 			c.authed = true
 			c.onAuth()
 		}
@@ -465,7 +469,7 @@ func (c *conn) handle(raw []byte) {
 		localMsgs := c.withLocals(caps)
 		registryMsgs := c.withRegistry(caps)
 		c.send(ok)
-		c.send(proto.NewAgentList("", c.s.agents()))
+		c.send(proto.NewAgentList("", c.agents()))
 		c.automations(caps)
 		c.boardFeed(caps)
 		c.hostsFeed(caps)
@@ -476,6 +480,9 @@ func (c *conn) handle(raw []byte) {
 		}
 		c.cloudFeed(caps)
 		for _, req := range c.s.Broker.Open() {
+			if c.hidden(req.AgentID) {
+				continue
+			}
 			c.send(proto.NewPermissionRequest(req))
 		}
 		if c.stopNames != nil && slices.Contains(caps, proto.CapNames) {
@@ -544,7 +551,7 @@ func (c *conn) withNames(caps []string) <-chan []byte {
 		return nil
 	}
 	var msgs <-chan []byte
-	msgs, c.stopNames = c.s.Names.Subscribe()
+	msgs, c.stopNames = c.s.Names.SubscribeTo(c.takes())
 	return msgs
 }
 
@@ -557,6 +564,7 @@ func (c *conn) helloAreas() {
 	c.helloFiles()
 	c.helloPush()
 	c.helloPorts()
+	c.helloBots()
 }
 
 // closeAreas runs once the socket is gone.
@@ -576,6 +584,7 @@ func (c *conn) closeAreas() {
 	}
 	c.closeCloud()
 	c.closePorts()
+	c.closeBots()
 }
 
 // notImplemented answers a phone verb whose handler hasn't landed.
@@ -587,6 +596,9 @@ func (c *conn) notImplemented(m proto.ClientMessage) error {
 func errorReply(id string, err error) proto.Error {
 	if errors.Is(err, agent.ErrResuming) {
 		return proto.NewErrorCode(id, proto.CodeAgentResuming, err.Error())
+	}
+	if f, ok := errors.AsType[*orch.Failure](err); ok && proto.AboutBots(f.Code) {
+		return proto.NewErrorCode(id, f.Code, f.Message)
 	}
 	if code := peer.CodeOf(err); code != "" {
 		return proto.NewErrorCode(id, code, err.Error())
@@ -723,6 +735,9 @@ func (c *conn) dispatch(m proto.ClientMessage) error {
 	if r := c.who.Check(verb, c.asking(m.AgentID), m.Text); r != nil {
 		return r
 	}
+	if c.hidden(m.AgentID) {
+		return errors.New("Unknown agent: " + m.AgentID)
+	}
 	if done, err := c.resolveMachine(m); done {
 		return err
 	}
@@ -765,7 +780,7 @@ func (c *conn) dispatch(m proto.ClientMessage) error {
 		c.send(proto.NewAck(m.ID))
 		return nil
 	case "agent.list":
-		c.send(proto.NewAgentList(m.ID, c.s.agents()))
+		c.send(proto.NewAgentList(m.ID, c.agents()))
 		return nil
 	case "project.list":
 		c.projectList(m)
@@ -814,6 +829,8 @@ func (c *conn) dispatch(m proto.ClientMessage) error {
 		return c.terminalVerb(m)
 	case "ports.list", "port.stop":
 		return c.portVerb(m)
+	case "bots.create", "bots.update", "bots.pause", "bots.delete", "bots.memory.get", "bots.soul.set", "bots.memory.set", "bots.memory.undo", "bots.thread.done", "bots.thread.delete":
+		return c.botVerb(m)
 	case "browser.result":
 		return c.answerBrowser(m)
 	case "sim.open":

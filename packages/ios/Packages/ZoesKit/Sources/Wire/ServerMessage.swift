@@ -47,6 +47,10 @@ public enum ServerMessage: Codable, Hashable, Sendable {
     case terminalCreated(TerminalCreated)
     case portList(PortList)
     case portStopped(PortStopped)
+    case botList(BotList)
+    case botCreated(BotCreated)
+    case botMemory(BotMemory)
+    case botMemoryChanged(BotRef)
     case simOpened(SimOpened)
     case worktreeProgress(LaunchProgress)
     case worktreeCreated(WorktreeCreated)
@@ -139,6 +143,10 @@ public enum ServerMessage: Codable, Hashable, Sendable {
         case "terminal.created": self = .terminalCreated(try TerminalCreated(from: decoder))
         case "ports.list": self = .portList(try PortList(from: decoder))
         case "port.stopped": self = .portStopped(try PortStopped(from: decoder))
+        case "bots.list": self = .botList(try BotList(from: decoder))
+        case "bots.created": self = .botCreated(try BotCreated(from: decoder))
+        case "bots.memory": self = .botMemory(try BotMemory(from: decoder))
+        case "bots.memory.changed": self = .botMemoryChanged(try BotRef(from: decoder))
         case "sim.opened": self = .simOpened(try SimOpened(from: decoder))
         case "worktree.progress": self = .worktreeProgress(try LaunchProgress(from: decoder))
         case "worktree.created": self = .worktreeCreated(try WorktreeCreated(from: decoder))
@@ -234,6 +242,10 @@ public enum ServerMessage: Codable, Hashable, Sendable {
         case .terminalCreated(let m): try m.encode(to: encoder)
         case .portList(let m): try m.encode(to: encoder)
         case .portStopped(let m): try m.encode(to: encoder)
+        case .botList(let m): try m.encode(to: encoder)
+        case .botCreated(let m): try m.encode(to: encoder)
+        case .botMemory(let m): try m.encode(to: encoder)
+        case .botMemoryChanged(let m): try m.encode(to: encoder)
         case .simOpened(let m): try m.encode(to: encoder)
         case .worktreeProgress(let m): try m.encode(to: encoder)
         case .worktreeCreated(let m): try m.encode(to: encoder)
@@ -326,6 +338,10 @@ public enum ServerMessage: Codable, Hashable, Sendable {
         case .terminalCreated: "terminal.created"
         case .portList: "ports.list"
         case .portStopped: "port.stopped"
+        case .botList: "bots.list"
+        case .botCreated: "bots.created"
+        case .botMemory: "bots.memory"
+        case .botMemoryChanged: "bots.memory.changed"
         case .simOpened: "sim.opened"
         case .worktreeProgress: "worktree.progress"
         case .worktreeCreated: "worktree.created"

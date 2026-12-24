@@ -49,6 +49,11 @@ impl PullRequests {
             .or_else(|| trees.iter().find(|t| stale(t, OTHERS_EVERY)).cloned())
     }
 
+    /// Of `trees`, the one `gh` was asked about longest ago, or never.
+    pub(crate) fn stalest<'a>(&self, trees: impl Iterator<Item = &'a str>) -> Option<&'a str> {
+        trees.min_by_key(|t| self.by_tree.get(*t).map(|(at, _)| *at).max(self.failed.get(*t).copied()))
+    }
+
     /// Records a Settings check of `gh`; a ready one lets PR polling resume at once.
     pub(crate) fn checked(&mut self, status: GhStatus) {
         if matches!(status, GhStatus::Ready { .. }) {
@@ -251,9 +256,12 @@ impl Desktop {
             .flatten()
             .filter(|w| !w.main && w.branch != "detached" && self.gh_accounts.accounts_of(&w.path).is_some())
             .map(|w| w.path)
+            .chain(self.thread_trees().filter(|t| self.gh_accounts.accounts_of(t).is_some()).map(str::to_string))
             .collect();
         trees.sort();
-        let Some(tree) = self.prs.due(self.cwd(cx).as_deref(), self.store.general.prs_every(), &trees, Instant::now()) else { return };
+        let Some(tree) = self.prs.due(self.bot_tree().or_else(|| self.cwd(cx)).as_deref(), self.store.general.prs_every(), &trees, Instant::now()) else {
+            return;
+        };
         let started = Instant::now();
         self.prs.start(&tree, started);
         let (dir, gh) = (tree.clone(), self.gh_in(&tree, cx));

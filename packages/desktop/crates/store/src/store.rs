@@ -5,6 +5,7 @@ use std::path::{Path, PathBuf};
 use workspace::Workspace;
 
 pub mod backgrounds;
+pub mod bots;
 pub mod prefs;
 pub mod registry;
 pub mod scope;
@@ -528,6 +529,9 @@ pub struct Store {
     /// The sidebar's pins and project groups.
     #[serde(deserialize_with = "lenient")]
     pub sections: sections::Sections,
+    /// How the Bots page sorts its bots out.
+    #[serde(deserialize_with = "lenient")]
+    pub bots: bots::Bots,
     /// Terminals of sessions started as a chat, which show their agent's chat for good.
     #[serde(deserialize_with = "lenient")]
     pub chats: BTreeSet<String>,

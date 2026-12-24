@@ -948,6 +948,7 @@ mod tests {
             (Pick::Next, "Go to next Needs you"),
             (Pick::UpNext, "Go to Up next"),
             (Pick::Browser, "Open browser"),
+            (Pick::Go(Screen::Sessions), "Go to Home"),
             (Pick::Go(Screen::Activity), "Go to Activity"),
             (Pick::Go(Screen::Automations), "Go to Automations"),
             (Pick::HostFolder, "Open folder on a host…"),
@@ -991,6 +992,7 @@ mod tests {
                 Pick::Next,
                 Pick::UpNext,
                 Pick::Browser,
+                Pick::Go(Screen::Sessions),
                 Pick::Go(Screen::Activity),
                 Pick::Go(Screen::Automations),
                 Pick::PairPhone,
@@ -999,11 +1001,29 @@ mod tests {
         );
         assert_eq!(
             picks(&["observe"]),
-            vec![Pick::Next, Pick::UpNext, Pick::Browser, Pick::Go(Screen::Activity), Pick::Go(Screen::Automations), Pick::HostFolder]
+            vec![
+                Pick::Next,
+                Pick::UpNext,
+                Pick::Browser,
+                Pick::Go(Screen::Sessions),
+                Pick::Go(Screen::Activity),
+                Pick::Go(Screen::Automations),
+                Pick::HostFolder
+            ]
         );
         assert_eq!(
             picks(&[]),
-            vec![Pick::New, Pick::Split, Pick::Next, Pick::UpNext, Pick::Browser, Pick::Go(Screen::Activity), Pick::Go(Screen::Automations), Pick::HostFolder]
+            vec![
+                Pick::New,
+                Pick::Split,
+                Pick::Next,
+                Pick::UpNext,
+                Pick::Browser,
+                Pick::Go(Screen::Sessions),
+                Pick::Go(Screen::Activity),
+                Pick::Go(Screen::Automations),
+                Pick::HostFolder
+            ]
         );
     }
 

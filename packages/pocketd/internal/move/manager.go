@@ -12,6 +12,7 @@ import (
 	"sync"
 	"time"
 
+	"pocketd/internal/bots"
 	"pocketd/internal/hosts"
 	"pocketd/internal/hub"
 	"pocketd/internal/machinepolicy"
@@ -228,6 +229,9 @@ func (m *Manager) StartWith(ctx context.Context, id, agent, machine, who, allowe
 	source, err := m.runtime.Source(ctx, agent)
 	if err != nil {
 		return err
+	}
+	if source.Summary.BotID != "" {
+		return bots.ErrMove
 	}
 	if err = m.runtime.Checkpoint(ctx, agent); err != nil {
 		return err

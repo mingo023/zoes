@@ -68,6 +68,16 @@ public enum ClientMessage: Codable, Hashable, Sendable {
     case terminalClose(ClientMessage.TerminalRef)
     case portsList
     case portStop(ClientMessage.PortStop)
+    case botCreate(ClientMessage.BotCreate)
+    case botUpdate(ClientMessage.BotUpdate)
+    case botPause(ClientMessage.BotPause)
+    case botDelete(BotRef)
+    case botMemoryGet(BotRef)
+    case botSoulSet(ClientMessage.BotSoulSet)
+    case botMemorySet(ClientMessage.BotMemorySet)
+    case botMemoryUndo(ClientMessage.BotMemoryUndo)
+    case botThreadDone(ClientMessage.BotThreadDone)
+    case botThreadDelete(ClientMessage.BotThreadRef)
     case simOpen
     case worktreeCreate(ClientMessage.WorktreeCreate)
     case projectAdd(ClientMessage.ProjectAdd)
@@ -214,6 +224,16 @@ public enum ClientMessage: Codable, Hashable, Sendable {
         case "terminal.close": self = .terminalClose(try ClientMessage.TerminalRef(from: decoder))
         case "ports.list": self = .portsList
         case "port.stop": self = .portStop(try ClientMessage.PortStop(from: decoder))
+        case "bots.create": self = .botCreate(try ClientMessage.BotCreate(from: decoder))
+        case "bots.update": self = .botUpdate(try ClientMessage.BotUpdate(from: decoder))
+        case "bots.pause": self = .botPause(try ClientMessage.BotPause(from: decoder))
+        case "bots.delete": self = .botDelete(try BotRef(from: decoder))
+        case "bots.memory.get": self = .botMemoryGet(try BotRef(from: decoder))
+        case "bots.soul.set": self = .botSoulSet(try ClientMessage.BotSoulSet(from: decoder))
+        case "bots.memory.set": self = .botMemorySet(try ClientMessage.BotMemorySet(from: decoder))
+        case "bots.memory.undo": self = .botMemoryUndo(try ClientMessage.BotMemoryUndo(from: decoder))
+        case "bots.thread.done": self = .botThreadDone(try ClientMessage.BotThreadDone(from: decoder))
+        case "bots.thread.delete": self = .botThreadDelete(try ClientMessage.BotThreadRef(from: decoder))
         case "sim.open": self = .simOpen
         case "worktree.create": self = .worktreeCreate(try ClientMessage.WorktreeCreate(from: decoder))
         case "project.add": self = .projectAdd(try ClientMessage.ProjectAdd(from: decoder))
@@ -358,6 +378,16 @@ public enum ClientMessage: Codable, Hashable, Sendable {
         case .terminalList: break
         case .portsList, .simOpen: break
         case .portStop(let m): try m.encode(to: encoder)
+        case .botCreate(let m): try m.encode(to: encoder)
+        case .botUpdate(let m): try m.encode(to: encoder)
+        case .botPause(let m): try m.encode(to: encoder)
+        case .botDelete(let m): try m.encode(to: encoder)
+        case .botMemoryGet(let m): try m.encode(to: encoder)
+        case .botSoulSet(let m): try m.encode(to: encoder)
+        case .botMemorySet(let m): try m.encode(to: encoder)
+        case .botMemoryUndo(let m): try m.encode(to: encoder)
+        case .botThreadDone(let m): try m.encode(to: encoder)
+        case .botThreadDelete(let m): try m.encode(to: encoder)
         case .terminalAttach(let m): try m.encode(to: encoder)
         case .terminalDetach(let m): try m.encode(to: encoder)
         case .terminalInput(let m): try m.encode(to: encoder)
@@ -499,6 +529,16 @@ public enum ClientMessage: Codable, Hashable, Sendable {
         case .terminalClose: "terminal.close"
         case .portsList: "ports.list"
         case .portStop: "port.stop"
+        case .botCreate: "bots.create"
+        case .botUpdate: "bots.update"
+        case .botPause: "bots.pause"
+        case .botDelete: "bots.delete"
+        case .botMemoryGet: "bots.memory.get"
+        case .botSoulSet: "bots.soul.set"
+        case .botMemorySet: "bots.memory.set"
+        case .botMemoryUndo: "bots.memory.undo"
+        case .botThreadDone: "bots.thread.done"
+        case .botThreadDelete: "bots.thread.delete"
         case .simOpen: "sim.open"
         case .worktreeCreate: "worktree.create"
         case .projectAdd: "project.add"

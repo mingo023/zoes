@@ -103,7 +103,11 @@ func (d *Daemon) startAgent(t *terminal.Terminal, provider string, p proc.Proc) 
 			pr.a.ChangeProvider(provider, h.saved.Launch.Model, h.saved.Account)
 		}
 	} else {
-		pr.a = d.Agents.AddFunc(terminal.NewID(), info.Cwd, provider, driver)
+		id := terminal.NewID()
+		if d.Arrived != nil {
+			d.Arrived(id, info.ID)
+		}
+		pr.a = d.Agents.AddFunc(id, info.Cwd, provider, driver)
 	}
 	// A handed-down Terminal has lost its origin; its hint still knows.
 	pr.typed = origin == "" && (h == nil || h.saved.Typed)
@@ -430,6 +434,12 @@ func (pr *presence) accessSwitched(access string) {
 	pr.a.SetAccess(access)
 }
 
+func (pr *presence) launched() state.Launch {
+	pr.mu.Lock()
+	defer pr.mu.Unlock()
+	return pr.launch
+}
+
 // save puts pr's Conversation in e, once there is one to resume.
 func (pr *presence) save(e *state.Terminal) {
 	s := pr.a.Summary()
@@ -484,11 +494,17 @@ func (d *Daemon) endAgent(pr *presence) {
 		return
 	}
 	d.Broker.DenyAll(pr.a.ID())
-	if h == nil {
+	switch {
+	case h != nil:
+		d.finish(h, "agent_exited")
+	case d.lasts(pr.a.ID()):
+		info, launch := pr.t.Info(), pr.launched()
+		e := state.Terminal{TerminalID: info.ID, LaunchDir: info.Cwd, Cols: info.Cols, Rows: info.Rows, Provider: pr.provider, AgentID: pr.a.ID(), Launch: &launch, Chat: pr.stream != nil}
+		pr.save(&e)
+		d.revive(pr.a, e)
+	default:
 		d.Agents.Remove(pr.a.ID())
-		return
 	}
-	d.finish(h, "agent_exited")
 }
 
 type termDriver struct {

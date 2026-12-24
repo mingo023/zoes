@@ -3,12 +3,14 @@ package move
 import (
 	"context"
 	"database/sql"
+	"errors"
 	"os"
 	"path/filepath"
 	"strings"
 	"testing"
 	"time"
 
+	"pocketd/internal/bots"
 	"pocketd/internal/proto"
 	"pocketd/internal/statedb/dbtest"
 )
@@ -406,5 +408,13 @@ func TestRetryingAFailedMoveClearsWhatTheAgentLastPrinted(t *testing.T) {
 	}
 	if v := m.snapshot("m1").View; v.Reason != "" || v.Detail != "" {
 		t.Fatalf("%+v", v)
+	}
+}
+
+func TestABotsSessionStaysOnItsMachine(t *testing.T) {
+	m, _ := savedManager(t)
+	m.runtime = &threadRuntime{source: Source{Summary: proto.AgentSummary{BotID: "bot-scout"}}}
+	if err := m.Start(t.Context(), "m2", "a2", "destination", "", "", false); !errors.Is(err, bots.ErrMove) {
+		t.Fatal(err)
 	}
 }

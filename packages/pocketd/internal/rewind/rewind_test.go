@@ -116,7 +116,7 @@ func newWorld(t *testing.T) *world {
 	}
 	t.Cleanup(func() { store.Close() })
 	w := &world{t: t, dir: dir, store: store, reg: agent.NewRegistry(hub.New())}
-	w.tr = &Tracker{Git: checkpoint.Git{Env: isolated}, Store: store, Registry: w.reg, Publish: func(m any) {
+	w.tr = &Tracker{Git: checkpoint.Git{Env: isolated}, Store: store, Registry: w.reg, Publish: func(_ string, m any) {
 		w.mu.Lock()
 		defer w.mu.Unlock()
 		w.sent = append(w.sent, m)

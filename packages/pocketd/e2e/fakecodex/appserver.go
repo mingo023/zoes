@@ -2,6 +2,7 @@ package main
 
 import (
 	"bufio"
+	"cmp"
 	"crypto/rand"
 	"encoding/json"
 	"fmt"
@@ -27,6 +28,8 @@ import (
 //	elicit <server> <tool>  ask before calling another server's tool, then reply "echo: elicitation <action>"
 //	call <tool>  call a client-side tool by item/tool/call, then reply "echo: result <json>" or "echo: error <message>"
 //	put-file <path> <text>  write text to path under its cwd, as a patch would, then reply "echo: wrote <path>"
+//	soul         reply the developerInstructions of the thread/start or thread/resume that opened the thread
+//	note         reply what Zoes put ahead of this prompt, which every command goes without
 //	history      reply the prompts of the thread's earlier turns, as "echo: a | b"
 //
 // thread/revert drops the turn it names and every later one.
@@ -50,6 +53,7 @@ type appServer struct {
 	mcp          []fakemcp.Server
 	mcpNames     []string
 	mcpApproved  []bool
+	soul         string
 }
 
 type thread struct {
@@ -182,6 +186,7 @@ func (a *appServer) handle(id json.RawMessage, method string, p map[string]any) 
 		a.reply(id, map[string]any{"data": []map[string]any{{"id": "fake-codex-sol", "model": "fake-codex-sol", "hidden": false, "supportedReasoningEfforts": efforts("low", "medium", "high"), "defaultReasoningEffort": "medium", "isDefault": true}}, "nextCursor": "2"})
 	case "thread/start":
 		a.thread = &thread{ID: "th-" + uuid()}
+		a.soul, _ = p["developerInstructions"].(string)
 		a.save()
 		config, _ := p["config"].(map[string]any)
 		a.useMCP(config)
@@ -197,6 +202,7 @@ func (a *appServer) handle(id json.RawMessage, method string, p map[string]any) 
 			}
 			a.thread = &thread{}
 			json.Unmarshal(b, a.thread)
+			a.soul, _ = p["developerInstructions"].(string)
 			config, _ := p["config"].(map[string]any)
 			a.useMCP(config)
 		}
@@ -338,6 +344,7 @@ func (a *appServer) run(t *liveTurn, text string) {
 	a.start(t)
 	note("prompt: %s", text)
 	a.user(t, text)
+	told, text := cutNote(text)
 	switch {
 	case model == "bogus":
 		msg := "The 'bogus' model is not supported when using Codex with a ChatGPT account."
@@ -367,6 +374,10 @@ func (a *appServer) run(t *liveTurn, text string) {
 		os.MkdirAll(filepath.Dir(filepath.Join(cwd, path)), 0o755)
 		os.WriteFile(filepath.Join(cwd, path), []byte(body+"\n"), 0o644)
 		a.say(t, "wrote "+path)
+	case text == "soul":
+		a.say(t, a.soul)
+	case text == "note":
+		a.say(t, cmp.Or(told, "no note"))
 	case text == "history":
 		a.say(t, strings.Join(a.prompts(), " | "))
 	case strings.HasPrefix(text, "steered "):
@@ -511,4 +522,14 @@ func (a *appServer) prompts() []string {
 		}
 	}
 	return out
+}
+
+// cutNote parts what Zoes put ahead of a prompt from it.
+func cutNote(text string) (note, prompt string) {
+	if rest, ok := strings.CutPrefix(text, "<zoes-note>\n"); ok {
+		if note, prompt, ok := strings.Cut(rest, "\n</zoes-note>\n\n"); ok {
+			return note, prompt
+		}
+	}
+	return "", text
 }

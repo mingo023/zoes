@@ -1,0 +1,6 @@
+{
+  "type": "bots.created",
+  "id": "c1",
+  "botId": "b1",
+  "agentId": "a1"
+}

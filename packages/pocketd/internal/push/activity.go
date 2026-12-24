@@ -35,9 +35,10 @@ const subjectMax = 60
 var verbs = map[string]string{"run": "Run", "edit": "Edit", "write": "Write", "read": "Read", "search": "Search", "start": "Start", "use": "Use"}
 
 // status is the session's status as the phone shows it: an agent not attached shows none.
+// A bot's session has no state here: no phone shows bots.
 func status(a proto.AgentSummary) string {
 	switch {
-	case !a.Attached:
+	case !a.Attached, a.BotID != "":
 		return ""
 	case a.Status == "done" && a.Failed:
 		return Failed

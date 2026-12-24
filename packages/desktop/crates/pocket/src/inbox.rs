@@ -16,8 +16,11 @@ use std::cmp::Reverse;
 use std::collections::{HashMap, HashSet};
 use store::prefs::sidebar::InboxSort;
 
-/// What the Inbox lists of `a`: Needs you, Failed, and Done, which never lists a ticket's session (`quiet`).
+/// What the Inbox lists of `a`: Needs you, Failed, and Done, which never lists a ticket's session (`quiet`). A bot's sessions say so on the Bots page.
 pub(crate) fn noted(a: &Summary, quiet: &HashSet<String>) -> Option<Status> {
+    if !a.bot_id.is_empty() {
+        return None;
+    }
     crate::status::alert_status(a, quiet).filter(Status::alerting)
 }
 

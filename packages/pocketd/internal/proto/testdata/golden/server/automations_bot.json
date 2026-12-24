@@ -1,0 +1,23 @@
+{
+  "type": "automations",
+  "automations": [
+    {
+      "id": "au4",
+      "name": "Morning digest",
+      "prompt": "read the new reports",
+      "provider": "claude",
+      "folder": "",
+      "schedule": {
+        "kind": "days",
+        "days": [
+          1
+        ],
+        "time": "09:00"
+      },
+      "enabled": true,
+      "nextRunAt": 1791450000000,
+      "botId": "b1"
+    }
+  ],
+  "runs": []
+}

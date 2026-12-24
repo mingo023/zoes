@@ -281,6 +281,7 @@ pub(crate) fn serve<S: Socket>(
             .or_else(|| crate::workspace::decode(&f.kind, &raw))
             .or_else(|| crate::worktrees::decode(&f.kind, &raw))
             .or_else(|| crate::ports::decode(&f.kind, &raw))
+            .or_else(|| crate::bots::decode(&f.kind, &raw))
             .or_else(|| crate::sim::decode(&f.kind, &raw))
             .or_else(|| crate::setup::decode(&f.kind, &raw))
             .or_else(|| crate::boat::decode(&f.kind, &raw))

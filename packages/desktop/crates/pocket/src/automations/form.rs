@@ -155,6 +155,7 @@ impl Values {
             model: self.model.clone(),
             effort: self.effort.clone(),
             time_zone,
+            bot_id: String::new(),
         };
         draft.problem().map_or(Ok(draft), Err)
     }
@@ -246,6 +247,7 @@ mod tests {
             webhook: false,
             webhook_url: String::new(),
             time_zone: String::new(),
+            bot_id: String::new(),
         }
     }
 
@@ -276,6 +278,7 @@ mod tests {
                 model: String::new(),
                 effort: String::new(),
                 time_zone: String::new(),
+                bot_id: String::new(),
             }
         );
         assert_eq!(Values { title: " Mine ".into(), ..ready() }.draft().unwrap().name, "Mine");

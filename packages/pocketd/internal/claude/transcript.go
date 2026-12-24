@@ -771,6 +771,7 @@ func userEvents(c *content) []timeline.Event {
 			}
 		}
 	}
+	text = timeline.WithoutNote(text)
 	name := tag(text, "command-name")
 	switch {
 	case strings.HasPrefix(text, "[Request interrupted by user"):

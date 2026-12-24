@@ -551,3 +551,17 @@ func TestADelegatedSessionsDoneGetsNoAlertButItsNeedsYouDoes(t *testing.T) {
 		t.Fatalf("%+v", n)
 	}
 }
+
+func TestABotsSessionGetsNoAlert(t *testing.T) {
+	r := newRig(t, fast)
+	r.agents.Bot = func(string) string { return "bot-scout" }
+	r.register("d1", false)
+	a := r.add("a1")
+	a.Working()
+	a.TurnEnded(false)
+	r.relay.await("alert-", 0, 3*quiet)
+	a.Working()
+	a.NeedsYou()
+	r.ask("a1")
+	r.relay.await("alert-", 0, 3*quiet)
+}

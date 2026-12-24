@@ -154,9 +154,13 @@ func (h *Host) launchTask(ctx context.Context, e orch.Effect, p orch.LaunchPaylo
 		}
 		return map[string]any{"relayed": true, "status": orch.TaskCompleted, "summary": result.Summary, "resultBranch": result.Branch, "access": result.Access, "environmentId": result.MachineID, "machineName": result.MachineName}, nil
 	}
-	source, err := h.TaskRuntime.Source(ctx, p.Parent)
-	if err != nil {
-		return nil, err
+	// A task that names its project runs there, wherever its parent is: a bot's main chat is in none.
+	source := sessionmove.Source{Project: p.Project}
+	if p.Env != "" || p.Cwd != "" {
+		var err error
+		if source, err = h.TaskRuntime.Source(ctx, p.Parent); err != nil {
+			return nil, err
+		}
 	}
 	machine, err := h.Tasks.Acquire(ctx, p.TaskID, p.Env, source.Machine, func(ctx context.Context) ([]sharework.Machine, error) { return h.taskMachines(ctx, p, source) })
 	if errors.Is(err, sharework.ErrNoMachine) && p.RequiresOS != "" {

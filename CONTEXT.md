@@ -129,6 +129,28 @@ _Avoid_: task, issue
 Started and waiting for a slot. pocketd starts the first in line while fewer Tickets than the limit are Starting, Working or Needs you.
 _Avoid_: pending, backlog
 
+### Bots
+
+**Bot**:
+A teammate on the Bots page: a name, a Soul, a Memory, the agent and access it runs with, and maybe a project. It lives on one machine for life, and pocketd there owns it. Paused, it takes no message and its automations wait.
+_Avoid_: agent, assistant, persona
+
+**Main chat**:
+The one lasting session of a bot, where the user talks to it. It can't be closed; deleting the bot ends it.
+_Avoid_: conversation, home chat
+
+**Thread**:
+A session a bot starts for one piece of work, in a worktree of its own when the bot has a project. Only the bot starts one; the user can write in it, mark it done or delete it. It shows on the Bots page, never on the sidebar, and isn't a Ticket.
+_Avoid_: task, work item, sub-agent
+
+**Soul**:
+Who a bot is and how it works, in the user's words. Its main chat and every thread start by reading it.
+_Avoid_: system prompt, instructions
+
+**Memory**:
+What a bot has learned, one line each, from the user, its main chat or a thread. All its sessions share it.
+_Avoid_: notes, knowledge
+
 ### Orchestrator
 
 **Delegated session**:

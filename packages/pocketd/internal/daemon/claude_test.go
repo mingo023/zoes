@@ -141,7 +141,7 @@ func TestAClientReadingAlongIsNotDroppedAsALongTranscriptOpens(t *testing.T) {
 			}
 			subscribe := h.Subscribe
 			if c.ofASubagent {
-				subscribe = h.SubscribeSubagents
+				subscribe = func() (<-chan []byte, func()) { return h.SubscribeTo(hub.Takes{Subagents: true}) }
 			}
 			msgs, stop := subscribe()
 			defer stop()

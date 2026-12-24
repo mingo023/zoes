@@ -46,6 +46,9 @@ impl Desktop {
     }
 
     fn step_tab(&mut self, forward: bool, window: &mut Window, cx: &mut Context<Self>) {
+        if self.step_bot_tab(if forward { 1 } else { -1 }, window, cx) {
+            return;
+        }
         let Some(tree) = self.panel_tree(cx) else { return };
         if let Some((pane, i)) = self.workspace(&tree, cx, |w| w.tree.step(forward)) {
             self.select_tab(pane, i, window, cx);

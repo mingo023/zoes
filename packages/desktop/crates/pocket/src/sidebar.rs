@@ -477,7 +477,11 @@ impl Desktop {
             self.sync_aside(cx);
         }
         let rail = self.rail_column(cx);
-        let side = div().flex_none().h_full().child(region::cached(&self.sidebar, region::column(wide)));
+        let side = if self.screen == Screen::Bots && out {
+            self.bots_column(wide, cx)
+        } else {
+            div().flex_none().h_full().child(region::cached(&self.sidebar, region::column(wide)))
+        };
         div()
             .relative()
             .flex()
@@ -519,7 +523,7 @@ impl Desktop {
         AsideFrame {
             width: self.aside_width(),
             // The session pane already leaves an 8px gutter beside the docked sidebar.
-            right_pad: if self.screen == Screen::Sessions && self.layout == Layout::Sidebars { 0. } else { 8. },
+            right_pad: if matches!(self.screen, Screen::Sessions | Screen::Bots) && self.layout == Layout::Sidebars { 0. } else { 8. },
             seam: self.overlay.is_none(),
             reduce_motion,
             scratch: self.scratch_frame(&query, cx),

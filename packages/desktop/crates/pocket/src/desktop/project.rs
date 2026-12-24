@@ -129,13 +129,13 @@ impl Desktop {
             return;
         }
         let cwds: Vec<&str> = self.terminals.read(cx).sessions.items.iter().map(|s| s.info.cwd.as_str()).filter(|c| readable(c)).collect();
-        for cwd in self.tree_lookups.ask(cwds, &self.store.projects, &self.worktrees) {
+        for cwd in self.git_refresh.lookups.ask(cwds, &self.store.projects, &self.worktrees) {
             let task = cx.background_executor().spawn(async move { git::worktrees(&hosts::runner_for(&cwd), &cwd) });
             cx.spawn(async move |this, cx| {
                 let trees = task.await;
                 this.update(cx, |d, cx| {
                     let Some(main) = trees.iter().find(|w| w.main).map(|w| w.path.clone()).filter(|m| d.store.projects.contains(m)) else { return };
-                    d.tree_lookups.listed(&main, d.git_refresh.run);
+                    d.git_refresh.lookups.listed(&main, d.git_refresh.run);
                     d.worktrees.insert(main, trees);
                     cx.notify();
                 })
@@ -318,7 +318,8 @@ impl Desktop {
     }
 
     fn git_cwds(&self, cx: &App) -> Vec<String> {
-        let sessions = self.project.as_deref().map(|p| self.cards(p, cx).into_iter().map(|c| c.cwd).collect()).unwrap_or_default();
+        let mut sessions: Vec<String> = self.project.as_deref().map(|p| self.cards(p, cx).into_iter().map(|c| c.cwd).collect()).unwrap_or_default();
+        sessions.extend(self.bot_tree());
         let listed: project::Worktrees = self.project.iter().filter_map(|p| Some((p.clone(), self.listed_trees(p)?))).collect();
         project::git_cwds(self.project.as_deref(), sessions, &listed, self.cwd(cx))
     }
@@ -467,7 +468,7 @@ impl Desktop {
                     }
                 }
                 let mut keep = unread;
-                keep.extend(d.tree_lookups.since(run));
+                keep.extend(d.git_refresh.lookups.since(run));
                 let worktrees = project::refreshed(worktrees, &d.worktrees, &keep);
                 d.renames.relisted(d.worktrees.values().flatten(), worktrees.values().flatten(), Instant::now());
                 let (host_repos, repos): (Vec<_>, Vec<_>) = repos.into_iter().partition(|(c, _)| on_host(c));

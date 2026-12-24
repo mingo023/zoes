@@ -293,7 +293,7 @@ func (l *loop) fire(id string, gen int) {
 		return
 	}
 	s := a.Summary()
-	if s.Status != p.status || !s.Attached || a.Seen() {
+	if s.Status != p.status || !s.Attached || s.BotID != "" || a.Seen() {
 		return
 	}
 	// A delegated session's parent takes its result; only its Needs you is the user's.

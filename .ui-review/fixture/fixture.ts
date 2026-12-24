@@ -99,6 +99,9 @@
 import { appendFileSync, mkdirSync, readdirSync, readFileSync, realpathSync, rmSync, statSync, writeFileSync } from "node:fs";
 import { createConnection, createServer, type Socket } from "node:net";
 import { dirname, join } from "node:path";
+import { BOT_AGENTS, botPr, botVerbs } from "./bots.ts";
+
+// FIXTURE_BOTS=1 has three bots, with Scout's four threads on worktrees of their own, a memory, an automation and `gh` knowing their pull requests; 2 has none yet.
 
 // In the order every list shows them, as agents::providers::ALL holds them.
 const PROVIDER_IDS = ["claude", "codex", "cursor", "grok", "opencode", "pi", "omp", "fx", "hermes", "antigravity", "copilot", "kimi", "cline", "vibe"] as const;
@@ -106,7 +109,7 @@ type Provider = (typeof PROVIDER_IDS)[number];
 type Agent = {
   id: string; title: string; provider: Provider; repo: string; branch?: string;
   status: "running" | "idle"; ago: number; waiting?: string; failed?: boolean; model?: string; effort?: string; pinned?: boolean; activity?: string;
-  diff?: [string, number, number][]; children?: string[][]; term?: string; restore?: string; cwd?: string;
+  diff?: [string, number, number][]; children?: string[][]; term?: string; restore?: string; cwd?: string; botId?: string; items?: Item[];
 };
 type Scenario = { repos: string[]; merged?: string[]; agents: Agent[] };
 
@@ -195,6 +198,8 @@ if (!scenario || !arg) throw new Error(`usage: bun fixture.ts <${Object.keys(SCE
 // FIXTURE_SESSIONS=n adds n sessions, each on its own worktree, spread over the scenario's repos: a long day's sidebar.
 for (let i = 0; i < Number(process.env.FIXTURE_SESSIONS ?? 0); i++)
   scenario.agents.push({ id: `load${i}`, title: `Load session ${i}`, provider: i % 2 ? "claude" : "codex", repo: scenario.repos[i % scenario.repos.length], branch: `load/s${i}`, status: i % 3 ? "idle" : "running", ago: i });
+const BOTS = process.env.FIXTURE_BOTS;
+if (BOTS === "1") scenario.agents.push(...(BOT_AGENTS as Agent[]).map((a) => (a.repo ? a : { ...a, cwd: join(arg, "pocket", "bots", a.botId!) })));
 rmSync(arg, { recursive: true, force: true });
 mkdirSync(join(arg, "pocket"), { recursive: true });
 // git reports worktree paths resolved (/tmp → /private/tmp); agent cwds must match them.
@@ -341,10 +346,11 @@ if (process.env.FIXTURE_IDLE) for (const a of scenario.agents) a.status = "idle"
 
 // FIXTURE_GH_STUB=1 puts a `gh` on this Mac's login-shell PATH: one account, `pr view` always refused (so the PRs a capture step set stay), and
 // comment, create, merge, ready and graphql mutations succeed. Each call is appended to <home>/gh.log, argv then the working directory.
-if (process.env.FIXTURE_GH_STUB) {
+if (process.env.FIXTURE_GH_STUB || BOTS) {
   const script = `#!/bin/sh
 echo "$* (in $PWD)" >> "$HOME/gh.log"
 case "$1 $2" in
+  "pr view") f="$HOME/prs/$(basename "$PWD").json"; [ -f "$f" ] && exec cat "$f"; echo "stub: gh $*" >&2; exit 1;;
   "--version "*) echo "gh version 2.81.0 (2026-01-01)";;
   "auth status") printf 'github.com\\n  ✓ Logged in to github.com account me (keyring)\\n  - Active account: true\\n';;
   "auth token") echo stubtoken;;
@@ -355,11 +361,13 @@ case "$1 $2" in
 esac
 `;
   write(join(home, "bin", "gh"), script);
+  for (const a of scenario.agents) if (a.branch && botPr(a.id, a.branch)) write(join(home, "prs", `${a.branch.replace("/", "-")}.json`), JSON.stringify(botPr(a.id, a.branch)));
   Bun.spawnSync(["chmod", "+x", join(home, "bin", "gh")]);
   write(join(home, ".config", "fish", "config.fish"), "set -gx PATH $HOME/bin $PATH\n");
   for (const f of [".zprofile", ".profile", ".bash_profile"]) write(join(home, f), 'export PATH="$HOME/bin:$PATH"\n');
 }
 const now = Date.now();
+for (const a of scenario.agents) if (a.botId && a.cwd) mkdirSync((a.cwd = a.cwd.replace(arg, dir)), { recursive: true });
 if (process.env.FIXTURE_LOOSE) {
   for (const d of ["Downloads", "notes"]) mkdirSync(join(home, d), { recursive: true });
   scenario.agents.push({ id: "loose", title: "Sort the downloads folder", provider: "claude", repo: "", cwd: join(home, "Downloads"), status: "running", ago: 2 });
@@ -374,7 +382,7 @@ const cwd = (a: Agent) => a.cwd ?? (a.branch ? treePath(a.repo, a.branch) : repo
 const status = (a: Agent) => (a.waiting ? "needsYou" : a.failed ? "done" : a.status === "running" ? "working" : "idle");
 const left: Record<Provider, number> = { claude: 62, codex: 41, cursor: 77, grok: 58, opencode: 49, pi: 83, omp: 91, fx: 66, hermes: 35, antigravity: 72, copilot: 54, kimi: 47, cline: 69, vibe: 58 };
 const summaries = scenario.agents.map((a) => ({
-  id: a.id, terminalId: a.id, attached: true, failed: !!a.failed, title: a.title, cwd: cwd(a), provider: (a.id === "fix" && (process.env.FIXTURE_HANDOFF_PROVIDER as Provider)) || a.provider, model: a.model, effort: a.effort, pinned: a.pinned, chatOnly: (!!conversation && a.id === CHAT_AGENT) || !!process.env.FIXTURE_HOST_ONLY || (!!process.env.FIXTURE_HANDOFF_CHAT && a.id === "fix"), status: process.env.FIXTURE_HANDOFF_WORKING && a.id === "fix" ? "working" : status(a), restore: a.restore, activity: a.activity ?? "",
+  id: a.id, terminalId: a.id, attached: true, failed: !!a.failed, title: a.title, cwd: cwd(a), provider: (a.id === "fix" && (process.env.FIXTURE_HANDOFF_PROVIDER as Provider)) || a.provider, model: a.model, effort: a.effort, pinned: a.pinned, chatOnly: (!!conversation && a.id === CHAT_AGENT) || !!process.env.FIXTURE_HOST_ONLY || (!!process.env.FIXTURE_HANDOFF_CHAT && a.id === "fix"), status: process.env.FIXTURE_HANDOFF_WORKING && a.id === "fix" ? "working" : status(a), restore: a.restore, activity: a.activity ?? "", botId: a.botId, tree: a.botId && cwd(a),
   createdAt: now - (a.ago + 30) * 60_000, updatedAt: now - a.ago * 60_000,
   tokensUsed: conversation && a.id === CHAT_AGENT ? (conversation === "high" ? 184_000 : 146_000) : (100 - left[a.provider]) * 2000, contextWindow: 200_000, resets: 0,
   ...(process.env.FIXTURE_HANDOFF && a.id === "fix" && { providerSessionId: FIX_SESSION }),
@@ -403,7 +411,7 @@ const paged = (items: { seq: number }[], limit = 200) => {
   const page = items.slice(Math.max(0, items.length - limit));
   return { items: page, hasOlder: page.length < items.length };
 };
-const timeline = (a: Agent) => a.id === CHAT_AGENT ? stamp(a.id, firstChat) : process.env.FIXTURE_HANDOFF && a.id === "fix" ? handoffTurns.map((t, i) => ({ id: `fix-${i}`, seq: i, ts: now - (40 - i) * 60_000, kind: t.kind, text: t.text.replace("<fix>", cwd(a)) })) : turns && a.waiting ? stamp(a.id, asking(a)) : [...(turns && a.failed ? [{ id: `${a.id}-user`, seq: 0, ts: now - (a.ago + 1) * 60_000, kind: "user", text: a.title }] : []), {
+const timeline = (a: Agent) => a.items ? stamp(a.id, a.items) : a.id === CHAT_AGENT ? stamp(a.id, firstChat) : process.env.FIXTURE_HANDOFF && a.id === "fix" ? handoffTurns.map((t, i) => ({ id: `fix-${i}`, seq: i, ts: now - (40 - i) * 60_000, kind: t.kind, text: t.text.replace("<fix>", cwd(a)) })) : turns && a.waiting ? stamp(a.id, asking(a)) : [...(turns && a.failed ? [{ id: `${a.id}-user`, seq: 0, ts: now - (a.ago + 1) * 60_000, kind: "user", text: a.title }] : []), {
   id: `${a.id}-result`, seq: 1, ts: now - a.ago * 60_000, kind: "result", ok: !a.failed, error: a.failed ? failedError : "",
   usage: { inputTokens: (100 - left[a.provider]) * 2000, cacheReadTokens: 0 },
 }];
@@ -469,7 +477,8 @@ let cloudDevices = [
 const SCOPES = process.env.FIXTURE_OBSERVE ? ["observe"] : ["observe", "drive", "approve", "spawn", "owner"];
 const port = 45000 + Math.floor(Math.random() * 5000);
 write(join(pocket, "config.json"), JSON.stringify({ token: "fixture", port }));
-const tracked = [...trees.keys()].map((key) => treePath(...(key.split("\t") as [string, string])));
+// As pocketd: a bot's thread's worktree is on no project's list.
+const tracked = [...trees].filter(([, agents]) => !agents[0].botId).map(([key]) => treePath(...(key.split("\t") as [string, string])));
 const legacyHosts = process.env.FIXTURE_NO_HOSTS ? [{ id: "devbox", name: "devbox", target: { kind: "alias", name: "devbox" } }] : [];
 const hostProjects = ONE_SIDEBAR ? ["//devbox/home/dev/code/app-android", "//devbox/home/dev/code/app-ios", "//10-0-4-12/home/dev/code/app-android"] : process.env.FIXTURE_HANDOFF_UNLISTED ? [] : process.env.FIXTURE_HANDOFF ? handoffHosts.filter((h) => h.clone).map((h) => `//${h.id}${h.home}/code/app-android`) : process.env.FIXTURE_HOST_FILES ? ["//devbox/home/dev/code/app-ios", "//10-0-4-12/home/dev/api"] : [];
 if (ONE_SIDEBAR) tracked.push(...(process.env.FIXTURE_BACK_HOST ? [] : ["//devbox/home/dev/code/app-android-search"]), "//10-0-4-12/home/dev/code/app-android-holder");
@@ -687,7 +696,7 @@ const screen = (id: string) => {
 };
 
 const MIN = 60_000;
-const AUTOMATIONS = [
+const AUTOMATIONS: Record<string, unknown>[] = [
   { id: "au1", name: "Morning PR review", prompt: "Review the pull requests opened since yesterday and leave comments on anything risky.", provider: "claude", folder: repoPath("app-android"), schedule: { kind: "days", days: [1, 2, 3, 4, 5], time: "09:00" }, enabled: true, nextRunAt: now + 19 * 60 * MIN },
   { id: "au2", name: "Dependency audit", prompt: "Check for outdated or vulnerable dependencies and open a summary.", provider: "codex", folder: repoPath("app-ios"), schedule: { kind: "days", days: [5], time: "17:00" }, enabled: true, nextRunAt: now + 3 * 24 * 60 * MIN },
   { id: "au3", name: "Flaky test triage", prompt: "Find tests that failed and passed on the same commit this week.", provider: "codex", folder: repoPath("app-hook"), schedule: { kind: "interval", everyMin: 120 }, enabled: true, nextRunAt: now + 97 * MIN },
@@ -2102,6 +2111,15 @@ const drive = async (agentId: string, dark: boolean) => {
   }
 };
 
+const bots = botVerbs(BOTS === "1", repoPath("app-android"), now);
+// A bot's main chat, once bots.create made the bot.
+const create = (id: string, botId: string, title: string) => {
+  const at = join(pocket, "bots", botId);
+  mkdirSync(at, { recursive: true });
+  sessions.push({ id, cmd: "claude", args: [], cwd: at });
+  summaries.push({ ...summaries[0], id, terminalId: id, title, cwd: at, provider: "claude", status: "idle", pinned: false, botId, createdAt: Date.now(), updatedAt: Date.now() });
+  return { type: "agent.list", agents: summaries.map(withRemote) };
+};
 Bun.serve({
   port,
   fetch: (req, server) => (server.upgrade(req) ? undefined : demoPage(new URL(req.url).pathname)),
@@ -2127,13 +2145,16 @@ Bun.serve({
         if (moveClients.has(ws)) remoteState.push("session-move.v1");
         if (f.caps?.includes("board-run.v1")) remoteState.push("board-run.v1");
         if (f.caps?.includes("board-comments.v1")) remoteState.push("board-comments.v1");
+        if (BOTS && f.caps?.includes("bots.v3")) remoteState.push("bots.v3");
         ws.send(JSON.stringify({ type: "hello.ok", id: f.id, serverId: "fixture", hostname: "fixture", protocolVersion: 3, caps: ["pair.v1", "scopes.v1", "summary.v2", "host.v1", "suggest.v1", "automations.v1", "board.v1", "locals.v1", "settings.v1", "access.v1", "workspace.v1", "worktrees.v1", ...(process.env.FIXTURE_IGNORED ? ["project-ignored.v1", "session-move-options.v1"] : []), ...(process.env.FIXTURE_RETITLE ? ["names.v1", "retitle.v1"] : []), ...(process.env.FIXTURE_REGISTRY ? ["registry.v2"] : []), ...(process.env.FIXTURE_NO_ORCHESTRATOR ? [] : ["orchestrator.v1"]), ...(process.env.FIXTURE_NO_HOSTS ? [] : ["hosts.v1"]), ...(process.env.FIXTURE_DELIVERY ? ["delivery.v1"] : []), ...(CHECKPOINTS && f.caps?.includes("checkpoint.v1") ? ["checkpoint.v1"] : []), ...(f.caps?.includes("cloud.v1") ? ["cloud.v1"] : []), ...(process.env.FIXTURE_BOAT && f.caps?.includes("boat.v1") ? ["boat.v1"] : []), ...(process.env.FIXTURE_SIM_URL && f.caps?.includes("sim.v1") ? ["sim.v1"] : []), ...remoteState], protocol: { min: 3, max: 3 }, scopes: SCOPES, host: { tailnet: false, keepingAwake: true } }));
         if (f.caps?.includes("cloud.v1")) ws.send(JSON.stringify({ type: "cloud.status", ...cloud }));
         ws.send(JSON.stringify({ type: "agent.list", agents: [...summaries.map(withRemote), ...(ONE_SIDEBAR ? [{ ...summaries[0], id: "10-0-4-12/holder", terminalId: "10-0-4-12/holder", title: "Holder survives a pocketd crash", cwd: "//10-0-4-12/home/dev/code/app-android-holder", status: "idle", chatOnly: true, attached: true }] : [])] }));
         if (process.env.FIXTURE_REGISTRY) ws.send(registryList());
         ws.send(projectList());
         const none = process.env.FIXTURE_NO_AUTOMATIONS === "1";
-        ws.send(JSON.stringify({ type: "automations", automations: none ? [] : AUTOMATIONS, runs: none ? [] : RUNS }));
+        const [botAutomations, botRuns] = BOTS && f.caps?.includes("bots.v3") ? bots.automations() : [[], []];
+        ws.send(JSON.stringify({ type: "automations", automations: none ? [] : [...AUTOMATIONS, ...botAutomations], runs: none ? [] : [...RUNS, ...botRuns] }));
+        if (BOTS) ws.send(JSON.stringify(bots.list()));
         if (boardMode === "loading") setTimeout(() => ws.send(boardSnapshot()), 8000);
         else ws.send(boardSnapshot());
         if (!process.env.FIXTURE_NO_HOSTS) ws.send(JSON.stringify({ type: "host.list", hosts }));
@@ -2158,6 +2179,7 @@ Bun.serve({
           else ws.send(JSON.stringify({ type: "permission.request", request: { requestId: `ask-${a.id}`, agentId: a.id, toolName: "Bash", detail: { kind: "shell", command: a.waiting } } }));
         }
       }
+      if (BOTS && bots.verb(f, (msg) => ws.send(JSON.stringify(msg)), create)) return;
       if (moveVerb(ws,f)) return;
       if (process.env.FIXTURE_SIM_URL && f.type === "sim.open") {
         ws.send(JSON.stringify({ type: "sim.opened", id: f.id, url: process.env.FIXTURE_SIM_URL }));

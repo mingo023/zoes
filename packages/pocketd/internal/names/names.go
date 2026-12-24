@@ -51,6 +51,11 @@ func Open(db *sql.DB) (*Names, error) {
 
 func (n *Names) Subscribe() (<-chan []byte, func()) { return n.hub.Subscribe() }
 
+func (n *Names) SubscribeTo(t hub.Takes) (<-chan []byte, func()) { return n.hub.SubscribeTo(t) }
+
+// SetOfBot is hub.Hub's OfBot, for Failed.
+func (n *Names) SetOfBot(is func(session string) bool) { n.hub.OfBot = is }
+
 // Titles is every non-empty display name, by path.
 func (n *Names) Titles() map[string]string {
 	n.mu.Lock()
@@ -86,7 +91,7 @@ func (n *Names) Rename(path, title string) error {
 }
 
 // Failed tells clients naming gave up on agentID's session.
-func (n *Names) Failed(agentID string) { n.hub.Publish(proto.NewNamingFailed(agentID)) }
+func (n *Names) Failed(agentID string) { n.hub.PublishFor(agentID, proto.NewNamingFailed(agentID)) }
 
 // Forget drops path's name, so a new Worktree there starts unnamed.
 func (n *Names) Forget(path string) {

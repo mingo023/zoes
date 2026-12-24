@@ -99,6 +99,14 @@ func (s *Store) CancelUnstarted(parents []string, now time.Time) error {
 	})
 }
 
+// Unbot has retention treat what a deleted bot's sessions left like any other session's.
+func (s *Store) Unbot(bot string) error {
+	return s.Tx(func(tx *Tx) error {
+		_, err := tx.Exec(`UPDATE sessions SET bot_id = '' WHERE bot_id = ?`, bot)
+		return err
+	})
+}
+
 // Prune drops what retention no longer keeps: events after a day (each
 // session's newest stays), receipts after a week, and a closed session with
 // everything it owns 15 days after it closed, unless a bot had it as its Home

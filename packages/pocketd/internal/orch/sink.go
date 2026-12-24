@@ -292,15 +292,16 @@ func (k *Sink) putSummary(tx *Tx, s proto.AgentSummary) (*TurnChange, error) {
 		raw, _ := json.Marshal(s.Recap)
 		recap = string(raw)
 	}
-	_, err := tx.Exec(`INSERT INTO sessions (id, project, worktree, cwd, branch, agent, account, access, model, effort, conversation, terminal, chat, status, failed, error, pinned, title, origin, resets, recap, created_at, updated_at, closed_at)
-		VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+	_, err := tx.Exec(`INSERT INTO sessions (id, project, worktree, cwd, branch, agent, account, access, model, effort, conversation, terminal, chat, status, failed, error, pinned, title, origin, resets, recap, bot_id, created_at, updated_at, closed_at)
+		VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
 		ON CONFLICT (id) DO UPDATE SET project = excluded.project, worktree = excluded.worktree, cwd = excluded.cwd, branch = excluded.branch,
 			agent = excluded.agent, account = excluded.account, access = excluded.access, model = excluded.model, effort = excluded.effort,
 			conversation = excluded.conversation, terminal = excluded.terminal, chat = excluded.chat, status = excluded.status, failed = excluded.failed,
 			error = excluded.error, pinned = excluded.pinned, title = excluded.title, origin = excluded.origin, resets = excluded.resets,
-			recap = CASE WHEN excluded.recap != '' THEN excluded.recap ELSE sessions.recap END, updated_at = excluded.updated_at, closed_at = CASE WHEN excluded.closed_at > 0 AND sessions.closed_at = 0 THEN excluded.closed_at WHEN excluded.closed_at = 0 THEN 0 ELSE sessions.closed_at END`,
+			recap = CASE WHEN excluded.recap != '' THEN excluded.recap ELSE sessions.recap END,
+			bot_id = CASE WHEN excluded.bot_id != '' THEN excluded.bot_id ELSE sessions.bot_id END, updated_at = excluded.updated_at, closed_at = CASE WHEN excluded.closed_at > 0 AND sessions.closed_at = 0 THEN excluded.closed_at WHEN excluded.closed_at = 0 THEN 0 ELSE sessions.closed_at END`,
 		s.ID, s.Project, s.Worktree, s.Cwd, s.Branch, s.Provider, s.Account, s.Access, s.Model, s.Effort, s.ProviderSessionID, s.TerminalID,
-		s.ChatOnly, s.Status, s.Failed, s.Error, s.Pinned, s.Title, s.Origin, s.Resets, recap, s.CreatedAt, s.UpdatedAt, closedAt)
+		s.ChatOnly, s.Status, s.Failed, s.Error, s.Pinned, s.Title, s.Origin, s.Resets, recap, s.BotID, s.CreatedAt, s.UpdatedAt, closedAt)
 	if err != nil {
 		return nil, err
 	}

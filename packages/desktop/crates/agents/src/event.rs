@@ -218,6 +218,8 @@ pub enum Event {
         request: String,
         result: Result<String, String>,
     },
+    /// A pocketd's bots, or its answer about one.
+    Bot(crate::bots::BotEvent),
     /// What listens under a pocketd's terminals, sent whole on each change.
     Ports(Vec<crate::ports::Port>),
     Setup(crate::setup::Setup),

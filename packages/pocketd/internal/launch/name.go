@@ -64,6 +64,12 @@ func (l *Launcher) Prompted(a *agent.Agent, prompt string, env []string) {
 	if !ok {
 		return
 	}
+	if l.Bots != nil {
+		if b, ok := l.Bots.OfSession(a.ID()); ok {
+			a.SetNamed(claim, b.Name)
+			return
+		}
+	}
 	go func() {
 		if exe, ok := l.find(a.Provider(), env); ok {
 			l.name(a, claim, job{provider: a.Provider(), exe: exe, env: env, prompt: prompt})

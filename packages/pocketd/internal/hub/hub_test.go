@@ -44,8 +44,8 @@ func TestUnsubscribeTwiceIsSafe(t *testing.T) {
 func TestASubagentsItemReachesOnlySubscribersThatTakeThem(t *testing.T) {
 	h := New()
 	plain, _ := h.Subscribe()
-	subs, _ := h.SubscribeSubagents()
-	h.PublishSubagent(1)
+	subs, _ := h.SubscribeTo(Takes{Subagents: true})
+	h.PublishSubagent("a", 1)
 	h.Publish(2)
 	if got := string(<-subs); got != "1" {
 		t.Fatal(got)
@@ -143,5 +143,21 @@ func TestDrainsThatWaitAtOnceSpendASubscribersPatienceOnce(t *testing.T) {
 	}
 	if longest < 90*time.Millisecond {
 		t.Fatalf("four at once waited only %v for one with 100ms of patience", longest)
+	}
+}
+
+func TestWhatIsAboutABotsSessionReachesOnlySubscribersThatTakeBots(t *testing.T) {
+	h := New()
+	h.OfBot = func(session string) bool { return session == "bot" }
+	plain, _ := h.SubscribeTo(Takes{Subagents: true})
+	bots, _ := h.SubscribeTo(Takes{Bots: true})
+	h.PublishFor("bot", 1)
+	h.PublishSubagent("bot", 2)
+	h.PublishFor("other", 3)
+	if got := string(<-plain); got != "3" {
+		t.Fatalf("a subscriber without bots got %s", got)
+	}
+	if one, two := string(<-bots), string(<-bots); one != "1" || two != "3" {
+		t.Fatalf("got %s %s", one, two)
 	}
 }

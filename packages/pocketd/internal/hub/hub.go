@@ -11,13 +11,22 @@ import (
 const buffer = 1024
 
 type Hub struct {
+	// OfBot says whether a session is a bot's, whose messages go only to subscribers that take them; nil has none.
+	// Set it before the first publish.
+	OfBot func(session string) bool
+
 	mu   sync.Mutex
 	subs map[chan []byte]*sub
 }
 
+// Takes is what a subscriber gets beyond the messages everyone does.
+type Takes struct {
+	// Subagents is sub-agents' items, and Bots what is about bots' sessions.
+	Subagents, Bots bool
+}
+
 type sub struct {
-	// subagents is whether it takes sub-agents' items.
-	subagents bool
+	Takes
 	// waited is how long Drain has waited for it since it last had nothing left to take.
 	waited time.Duration
 	// late is whether Drain last saw it more than half a buffer behind, at charged.
@@ -27,15 +36,12 @@ type sub struct {
 
 func New() *Hub { return &Hub{subs: map[chan []byte]*sub{}} }
 
-func (h *Hub) Subscribe() (<-chan []byte, func()) { return h.subscribe(false) }
+func (h *Hub) Subscribe() (<-chan []byte, func()) { return h.SubscribeTo(Takes{}) }
 
-// SubscribeSubagents also takes what PublishSubagent sends.
-func (h *Hub) SubscribeSubagents() (<-chan []byte, func()) { return h.subscribe(true) }
-
-func (h *Hub) subscribe(subagents bool) (<-chan []byte, func()) {
+func (h *Hub) SubscribeTo(t Takes) (<-chan []byte, func()) {
 	ch := make(chan []byte, buffer)
 	h.mu.Lock()
-	h.subs[ch] = &sub{subagents: subagents}
+	h.subs[ch] = &sub{Takes: t}
 	h.mu.Unlock()
 	return ch, func() { h.drop(ch) }
 }
@@ -58,11 +64,20 @@ func (h *Hub) drop(ch chan []byte) {
 
 // Publish never blocks: a subscriber that fell a whole buffer behind is
 // dropped, and its phone reconnects and pages the timeline again.
-func (h *Hub) Publish(msg any) { h.publish(msg, false) }
+func (h *Hub) Publish(msg any) { h.publish(msg, Takes{}) }
 
-// PublishSubagent sends a sub-agent's item only to SubscribeSubagents, so
-// clients that predate them don't show its work as the agent's own.
-func (h *Hub) PublishSubagent(msg any) { h.publish(msg, true) }
+// PublishFor is Publish for a message about session.
+func (h *Hub) PublishFor(session string, msg any) {
+	h.publish(msg, Takes{Bots: h.ofBot(session)})
+}
+
+// PublishSubagent sends an item of a sub-agent in session only to who takes
+// them, so clients that predate them don't show its work as the agent's own.
+func (h *Hub) PublishSubagent(session string, msg any) {
+	h.publish(msg, Takes{Subagents: true, Bots: h.ofBot(session)})
+}
+
+func (h *Hub) ofBot(session string) bool { return h.OfBot != nil && h.OfBot(session) }
 
 // Drain waits while a subscriber is more than half a buffer behind, up to ctx's end, and returns how long it waited.
 // What publishes a long run of messages at once calls it between them, so a subscriber that is reading isn't dropped.
@@ -98,7 +113,7 @@ func (h *Hub) charge(slept, patience time.Duration) (wait bool) {
 	return wait
 }
 
-func (h *Hub) publish(msg any, subagent bool) {
+func (h *Hub) publish(msg any, needs Takes) {
 	raw, err := json.Marshal(msg)
 	if err != nil {
 		panic(err)
@@ -106,7 +121,7 @@ func (h *Hub) publish(msg any, subagent bool) {
 	h.mu.Lock()
 	defer h.mu.Unlock()
 	for ch, s := range h.subs {
-		if subagent && !s.subagents {
+		if needs.Subagents && !s.Subagents || needs.Bots && !s.Bots {
 			continue
 		}
 		select {

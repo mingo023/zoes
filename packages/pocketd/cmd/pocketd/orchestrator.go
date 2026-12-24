@@ -9,6 +9,7 @@ import (
 	"database/sql"
 	"encoding/hex"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"io"
 	"log"
@@ -23,6 +24,7 @@ import (
 
 	"pocketd/internal/agent"
 	"pocketd/internal/automation"
+	"pocketd/internal/bots"
 	"pocketd/internal/checkpoint"
 	"pocketd/internal/config"
 	"pocketd/internal/github"
@@ -117,7 +119,7 @@ func openOrchestrator(home string, settings *config.Settings, reg *agent.Registr
 	}
 	news := taskNews{store: store}
 	publish := func(t orch.Delegation) {
-		h.Publish(proto.NewDelegationUpdate(t.ParentID, wsserver.WireDelegation(e, t)))
+		h.PublishFor(t.ParentID, proto.NewDelegationUpdate(t.ParentID, wsserver.WireDelegation(e, t)))
 	}
 	e.OnChange = func(c orch.Change) {
 		for _, t := range c.Delegations {
@@ -135,10 +137,10 @@ func openOrchestrator(home string, settings *config.Settings, reg *agent.Registr
 			}
 		}
 		for _, s := range c.Queues {
-			h.Publish(proto.NewQueueUpdate(s, wsserver.QueueEntries(e, s)))
+			h.PublishFor(s, proto.NewQueueUpdate(s, wsserver.QueueEntries(e, s)))
 		}
 	}
-	o.checkpoints = &rewind.Tracker{Store: store, Registry: reg, Publish: h.Publish, Git: checkpoint.Git{Env: func() []string {
+	o.checkpoints = &rewind.Tracker{Store: store, Registry: reg, Publish: h.PublishFor, Git: checkpoint.Git{Env: func() []string {
 		if o.host.LoginEnv != nil {
 			return o.host.LoginEnv()
 		}
@@ -513,6 +515,54 @@ func postBound(reg *agent.Registry, e *orch.Engine) func(string, proto.Automatio
 		var sent struct{ EntryID string }
 		json.Unmarshal(r.Result, &sent)
 		return launch.Result{AgentID: a.Bound, TerminalID: bound.Summary().TerminalID}, after, sent.EntryID, true
+	}
+}
+
+// How long a bot's main chat has to be back when an automation is due, and to take its prompt.
+const (
+	botChatBack  = 2 * time.Minute
+	botChatTakes = time.Minute
+)
+
+// postBot is automation.Scheduler.PostBot. The prompt waits for the turn under way, so the run has one of its own.
+func postBot(reg *agent.Registry, e *orch.Engine, store *bots.Bots) func(proto.Automation) automation.Posted {
+	return func(a proto.Automation) automation.Posted {
+		failed := func(err error) automation.Posted {
+			return automation.Posted{Result: launch.Result{Err: &launch.Failure{Message: err.Error()}}}
+		}
+		for deadline := time.Now().Add(botChatBack); ; time.Sleep(time.Second) {
+			b, ok := store.Get(a.BotID)
+			if !ok {
+				return failed(bots.ErrUnknown)
+			}
+			if b.Paused {
+				return automation.Posted{Skipped: bots.ErrPaused.Message}
+			}
+			chat, err := reg.Get(b.AgentID)
+			if err == nil {
+				_, after := chat.Timeline.State()
+				mode := "auto"
+				if busy(chat.Turn()) {
+					mode = "queue"
+				}
+				var r orch.Receipt
+				r, err = e.Dispatch(orch.NewCommand("", orch.CmdMessageSend, b.AgentID, orch.SendPayload{Text: a.Prompt, Mode: mode, Origin: orch.OriginUser}))
+				if err == nil {
+					err = e.Wait(r.Effects, botChatTakes)
+				}
+				if err == nil {
+					var sent struct{ EntryID string }
+					json.Unmarshal(r.Result, &sent)
+					return automation.Posted{Result: launch.Result{AgentID: b.AgentID, TerminalID: chat.Summary().TerminalID}, After: after, Entry: sent.EntryID, Access: b.Access}
+				}
+				if !errors.Is(err, agent.ErrResuming) {
+					return failed(err)
+				}
+			}
+			if time.Now().After(deadline) {
+				return failed(err)
+			}
+		}
 	}
 }
 

@@ -142,7 +142,7 @@ func TestEnablingACodexMcpServerWritesItsOwningFileBeforeReloading(t *testing.T)
 				}
 				t.Cleanup(c.Close)
 				a := agent.NewRegistry(hub.New()).Add("a", "/project", "codex", nil)
-				x := &codexChat{c: c, pr: &presence{ctx: context.Background(), a: a}}
+				x := &codexChat{d: &Daemon{}, c: c, pr: &presence{ctx: context.Background(), a: a}}
 				url, err := x.mcpAct("enable", `a.b"c`)
 				wantError := "config is read only"
 				if failure == "configLayerReadonly" {
@@ -194,7 +194,7 @@ func TestACodexPromptMakesItsChatWorkBeforeCodexSaysSo(t *testing.T) {
 			a.Working()
 			a.TurnEnded(true)
 			ended, starts := a.Turn(), a.Starts()
-			x := &codexChat{c: c, pr: &presence{ctx: context.Background(), a: a}}
+			x := &codexChat{d: &Daemon{}, c: c, pr: &presence{ctx: context.Background(), a: a}}
 			err = x.prompt("hello")
 			want := "working"
 			if failure != "" {

@@ -196,7 +196,7 @@ func TestAClientReadingAlongIsNotDroppedAsAnUpgradeCatchesUpWithALongSubAgent(t 
 	t.Cleanup(term.Close)
 	saved := state.Terminal{TerminalID: term.Info().ID, LaunchDir: t.TempDir(), Cols: 80, Rows: 24, Provider: "claude", ConversationID: "s1",
 		TranscriptPath: path, Launch: &state.Launch{Access: "ask"}, AgentID: "a-1", CreatedAt: 7, Status: "working"}
-	msgs, stop := h.SubscribeSubagents()
+	msgs, stop := h.SubscribeTo(hub.Takes{Subagents: true})
 	defer stop()
 	d.expect(saved, term, "", &handoff.Agent{Phase: "working", Seq: 1, Read: written(path), Background: timeline.Background{Tasks: map[string]string{"a1": "t1"}, Lasting: []string{"t1"}}})
 	read := make(chan string)

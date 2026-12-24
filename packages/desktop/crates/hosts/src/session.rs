@@ -114,6 +114,40 @@ fn tag_summary(host: &str, a: &mut Summary) {
     if !a.tree.is_empty() {
         a.tree = crate::place(host, &a.tree);
     }
+    if !a.bot_id.is_empty() {
+        a.bot_id = tag(host, &a.bot_id);
+    }
+}
+
+fn tag_bot(host: &str, ev: &mut agents::bots::BotEvent) {
+    use agents::bots::BotEvent::*;
+    let t = |id: &mut String| {
+        if !id.is_empty() {
+            *id = tag(host, id);
+        }
+    };
+    match ev {
+        List { bots, done } => {
+            for b in bots {
+                t(&mut b.id);
+                t(&mut b.agent_id);
+                if !b.project.is_empty() {
+                    b.project = crate::place(host, &b.project);
+                }
+            }
+            done.iter_mut().for_each(t);
+        }
+        Created { bot, agent } => {
+            t(bot);
+            t(agent);
+        }
+        CreateFailed { bot, .. } | MemoryChanged(bot) => t(bot),
+        Memory { bot, memory } => {
+            t(bot);
+            memory.lines.iter_mut().for_each(|l| t(&mut l.agent_id));
+        }
+        Failed(_) => {}
+    }
 }
 
 fn tag_delegation(host: &str, d: &mut agents::delegations::Delegation) {
@@ -196,6 +230,14 @@ pub fn tag_event(host: &str, ev: &mut Event) -> bool {
                 l.project = crate::place(host, &l.project);
             }
         }
+        Event::Bot(ev) => tag_bot(host, ev),
+        // Only its bots' show here; the Automations page is this Mac's.
+        Event::Automations { automations, runs } => {
+            automations.retain(|a| !a.bot_id.is_empty());
+            runs.retain(|r| automations.iter().any(|a| a.id == r.automation_id));
+            automations.iter_mut().for_each(|a| t(&mut a.bot_id));
+            runs.iter_mut().filter(|r| !r.agent_id.is_empty()).for_each(|r| t(&mut r.agent_id));
+        }
         // Kept under the host, whose Ports panel places each `cwd` itself.
         Event::Ports(_) => {}
         Event::WorktreeInspected { request, .. } => t(request),
@@ -227,7 +269,6 @@ pub fn tag_event(host: &str, ev: &mut Event) -> bool {
         | Event::PairCode { .. }
         | Event::Paired(_)
         | Event::PairFailed(_)
-        | Event::Automations { .. }
         | Event::AutomationError(_)
         | Event::Board { .. }
         | Event::BoardError(_)
@@ -286,6 +327,20 @@ impl Outboxes {
     /// The pocketd holding `agent_id`, to answer what it asked of this desktop; `None` while its host isn't linked.
     pub fn of_agent(&self, agent_id: &str) -> Option<Outbox> {
         self.to(untag(agent_id).0)
+    }
+
+    /// Asks the pocketd holding `bot` for `verb`, whose session and project ids are this desktop's; false while its host isn't linked.
+    pub fn bot(&self, bot: &str, mut verb: agents::bots::Verb) -> bool {
+        use agents::bots::Verb::*;
+        let project = |p: &mut String| *p = crate::split(p).1.to_string();
+        match &mut verb {
+            Create(b) => project(&mut b.project),
+            Update(e) => e.project.iter_mut().for_each(project),
+            ThreadDone { agent_id, .. } | ThreadDelete { agent_id } => *agent_id = untag(agent_id).1.to_string(),
+            _ => {}
+        }
+        let (host, id) = untag(bot);
+        self.to(host).map(|out| out.bot(id, &verb)).is_some()
     }
 
     /// Each pocketd hears of the agents in `ids` it holds; every one of them hears it when `all`, even of none.

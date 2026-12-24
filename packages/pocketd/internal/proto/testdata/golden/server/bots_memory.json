@@ -1,0 +1,26 @@
+{
+  "type": "bots.memory",
+  "id": "m1",
+  "botId": "b1",
+  "soul": "# Scout\n\nTake bug reports.",
+  "lines": [
+    {
+      "id": "4f1c",
+      "text": "Branch from main",
+      "by": "user",
+      "agentId": "a1",
+      "at": 5
+    },
+    {
+      "id": "90ab",
+      "text": "The lab tablet runs API 28",
+      "by": "bot",
+      "agentId": "a2",
+      "at": 6
+    },
+    {
+      "id": "77de",
+      "text": "Edited by hand"
+    }
+  ]
+}

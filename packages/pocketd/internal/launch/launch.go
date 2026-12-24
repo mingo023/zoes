@@ -4,6 +4,7 @@ package launch
 
 import (
 	"bytes"
+	"cmp"
 	"context"
 	"fmt"
 	"log"
@@ -19,6 +20,7 @@ import (
 	"time"
 
 	"pocketd/internal/accounts"
+	"pocketd/internal/bots"
 	"pocketd/internal/config"
 	"pocketd/internal/daemon"
 	"pocketd/internal/events"
@@ -95,6 +97,8 @@ type Launcher struct {
 	Names *names.Names
 	// Locals are the Locals a create may start in; nil has none.
 	Locals *locals.Locals
+	// Bots are the bots whose main chats run here; nil has none.
+	Bots *bots.Bots
 	// MCPFlags gives the flags that hand a chat agent in a terminal Zoes's
 	// MCP server; nil gives none.
 	MCPFlags func(terminalID, provider string) []string
@@ -186,7 +190,7 @@ func (l *Launcher) create(w Who, s proto.LaunchSpec, progress func(step, note st
 	}
 	s.Access, s.Chat = Access(s), Chats(s)
 	f := l.reg.Load()
-	if !slices.Contains(f.Projects, s.Project) {
+	if s.Bot == "" && !slices.Contains(f.Projects, s.Project) {
 		return Result{Err: fail("unknown_project", "This project isn't on your "+machine.Word+" anymore")}
 	}
 	env := l.d.LoginEnv()
@@ -204,7 +208,15 @@ func (l *Launcher) create(w Who, s proto.LaunchSpec, progress func(step, note st
 	if s.Checkout.New != nil {
 		name = s.Checkout.New.Name
 	}
-	argv, fl := Argv(s, name, l.set.AgentArgs(s.Provider))
+	called := name
+	if s.Bot != "" {
+		b, ok := l.Bots.Get(s.Bot)
+		if !ok {
+			return Result{Err: fail("bot_unavailable", bots.ErrUnknown.Error())}
+		}
+		called = b.Name
+	}
+	argv, fl := Argv(s, called, l.set.AgentArgs(s.Provider))
 	if fl != nil {
 		return Result{Err: fl}
 	}
@@ -215,6 +227,14 @@ func (l *Launcher) create(w Who, s proto.LaunchSpec, progress func(step, note st
 		argv[0] = serverExe(s.Provider, exe)
 		if l.MCPFlags != nil {
 			argv = append(argv, l.MCPFlags(id, s.Provider)...)
+		}
+		if bot := cmp.Or(s.Bot, s.BotThread); bot != "" {
+			flags, err := l.Bots.Flags(bot, s.Provider, s.Bot == "")
+			if err != nil {
+				return Result{Err: fail("bot_unavailable", err.Error())}
+			}
+			argv = append(argv, flags...)
+			l.Bots.Starting(id, bot, s.Bot == "")
 		}
 		argv = Piped(l.d.Exe, argv)
 	}
@@ -271,7 +291,9 @@ func (l *Launcher) create(w Who, s proto.LaunchSpec, progress func(step, note st
 			j.tree = cwd
 		}
 		if a, err := l.d.Agents.Get(r.AgentID); err == nil {
-			if claim, ok := a.ClaimNaming(); ok {
+			if claim, ok := a.ClaimNaming(); ok && s.Title != "" {
+				l.title(a, claim, j, s.Title)
+			} else if ok {
 				go l.name(a, claim, j)
 			}
 		}
@@ -283,6 +305,9 @@ func (l *Launcher) create(w Who, s proto.LaunchSpec, progress func(step, note st
 // Worktree copies and runs setup unless the owner turned them off. A Local
 // runs in its project's own checkout.
 func (l *Launcher) checkout(w Who, f registry.File, s proto.LaunchSpec, env []string, progress func(step, note string)) (string, string, *Failure) {
+	if s.Bot != "" {
+		return l.Bots.Dir(s.Bot), "", nil
+	}
 	if id := s.Checkout.Local; id != "" {
 		lc, ok := proto.Local{}, false
 		if l.Locals != nil {
@@ -591,11 +616,33 @@ func (l *Launcher) ResumeCmd(saved state.Terminal) (string, []string, string) {
 			return "", nil, fl.Code
 		}
 	}
-	var mcp []string
+	var flags []string
 	if saved.Chat && l.MCPFlags != nil {
-		mcp = l.MCPFlags(saved.TerminalID, saved.Provider)
+		flags = l.MCPFlags(saved.TerminalID, saved.Provider)
 	}
-	return resumeCmd(saved, l.set.AgentArgs(saved.Provider), shellenv.LoginShell(), l.d.Exe, account, mcp, func(p string) (string, bool) { return l.find(p, env) })
+	flags = append(flags, l.botFlags(saved)...)
+	return resumeCmd(saved, l.set.AgentArgs(saved.Provider), shellenv.LoginShell(), l.d.Exe, account, flags, func(p string) (string, bool) { return l.find(p, env) })
+}
+
+// botFlags bring a bot's session back knowing its soul and memory. One that can't have them still comes back, so its
+// conversation isn't lost.
+func (l *Launcher) botFlags(saved state.Terminal) []string {
+	if l.Bots == nil {
+		return nil
+	}
+	b, ok := l.Bots.Of(saved.AgentID)
+	if !ok {
+		return nil
+	}
+	if saved.Fresh || saved.SwitchingProvider {
+		// Its conversation never heard the notes before this.
+		l.Bots.Told(saved.AgentID)
+	}
+	flags, err := l.Bots.Flags(b.ID, saved.Provider, b.AgentID != saved.AgentID)
+	if err != nil {
+		log.Printf("bot %s came back without its instructions: %v", b.ID, err)
+	}
+	return flags
 }
 
 // AgentTab is Daemon.AgentTab: argv wrapped as a launch wraps its agent,

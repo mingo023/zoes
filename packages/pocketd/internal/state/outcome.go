@@ -15,7 +15,7 @@ func Outcome(saved Terminal, status string, failed bool) string {
 		return proto.RestoreFailed
 	case running(saved.Status) && !running(status):
 		return proto.RestoreInterrupted
-	case saved.Launch != nil && saved.Launch.Access == "full" && !providers.NeverAsks(saved.Provider):
+	case saved.Launch != nil && saved.Launch.Access == "full" && !saved.KeepAccess && !providers.NeverAsks(saved.Provider):
 		return proto.RestoreAccessLowered
 	}
 	return proto.RestoreResumed

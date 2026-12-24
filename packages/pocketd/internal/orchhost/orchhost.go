@@ -18,6 +18,7 @@ import (
 
 	"pocketd/internal/acp"
 	"pocketd/internal/agent"
+	"pocketd/internal/bots"
 	"pocketd/internal/broker"
 	"pocketd/internal/catalog"
 	"pocketd/internal/gitcmd"
@@ -67,6 +68,8 @@ type Host struct {
 	PRs func(ctx context.Context, tree string) *proto.PR
 	// CloseTerminal ends a terminal here and its processes; nil leaves terminals be.
 	CloseTerminal func(id string)
+	// Bots are the bots whose sessions run here; nil has none.
+	Bots *bots.Bots
 	// Checkpoints captures the work tree around each chat turn; nil captures nothing.
 	Checkpoints *rewind.Tracker
 
@@ -152,6 +155,11 @@ func (h *Host) Run(ctx context.Context, e orch.Effect) (map[string]any, error) {
 	case orch.EffTurnStart:
 		var p orch.TurnPayload
 		json.Unmarshal(e.Payload, &p)
+		if p.Handoff == nil {
+			if p.Handoff, err = h.botHandoff(a, p); err != nil {
+				return nil, err
+			}
+		}
 		if p.Handoff != nil {
 			if err := launch.ValidSwitch(p.Handoff.Provider, p.Handoff.Model, ""); err != nil {
 				return nil, err
@@ -168,6 +176,7 @@ func (h *Host) Run(ctx context.Context, e orch.Effect) (map[string]any, error) {
 				h.Checkpoints.Forget(a.ID())
 				return nil, err
 			}
+			h.handedOff(a, *p.Handoff)
 			began(ctx, a, starts)
 			return map[string]any{"started": true}, nil
 		}
@@ -222,6 +231,7 @@ func (h *Host) Run(ctx context.Context, e orch.Effect) (map[string]any, error) {
 			if err := a.Driver().Settings(p.Model, p.Effort); err != nil {
 				return nil, err
 			}
+			h.switched(a, p.Model, p.Effort, "")
 		}
 		if len(p.Options) > 0 {
 			o, ok := a.Driver().(agent.Optioner)
@@ -234,7 +244,11 @@ func (h *Host) Run(ctx context.Context, e orch.Effect) (map[string]any, error) {
 	case orch.EffSettings:
 		var p orch.SettingsPayload
 		json.Unmarshal(e.Payload, &p)
-		return nil, launch.Switch(a, p.Model, p.Effort, p.Options, p.Access)
+		err := launch.Switch(a, p.Model, p.Effort, p.Options, p.Access)
+		if err == nil {
+			h.switched(a, p.Model, p.Effort, p.Access)
+		}
+		return nil, err
 	case orch.EffPin:
 		var p struct {
 			Pinned bool `json:"pinned"`
@@ -385,6 +399,14 @@ func (h *Host) launch(e orch.Effect, p orch.LaunchPayload) (map[string]any, erro
 		}
 		spec.Fork = src.Summary().ProviderSessionID
 	}
+	base := func() string { return h.head(cmp.Or(p.Cwd, project)) }
+	if h.Bots != nil && p.TaskID != "" {
+		if b, ok := h.Bots.OfSession(p.Parent); ok {
+			spec.BotThread, spec.Title = b.ID, p.Title
+			// The project's default branch, whatever the user has checked out.
+			base = func() string { return "" }
+		}
+	}
 	switch p.Checkout {
 	case "worktree":
 		name := launch.Slug(cmp.Or(p.Title, p.Prompt))
@@ -392,7 +414,7 @@ func (h *Host) launch(e orch.Effect, p orch.LaunchPayload) (map[string]any, erro
 			name = "task"
 		}
 		// A task that names its project has no cwd: its worktree starts from that project's HEAD.
-		spec.Checkout = proto.Checkout{New: &proto.NewWorktree{Name: name, Base: h.head(cmp.Or(p.Cwd, project)), AutoName: true, ForAgent: true}}
+		spec.Checkout = proto.Checkout{New: &proto.NewWorktree{Name: name, Base: base(), AutoName: true, ForAgent: true}}
 	case "existing_worktree":
 		spec.Checkout = proto.Checkout{Worktree: p.Worktree}
 	case "root":

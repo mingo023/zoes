@@ -2,6 +2,7 @@ package main
 
 import (
 	"bufio"
+	"cmp"
 	"encoding/json"
 	"fmt"
 	"os"
@@ -32,6 +33,8 @@ import (
 //	mcp <tool> <json>  call a Zoes tool through --mcp-config, then reply its result
 //	mcp-hang <tool> <json>  call a Zoes tool, then stay in the turn until interrupted
 //	put-file <path> <text>  write text to path under its cwd, as an Edit would, then reply "wrote <path>"
+//	soul         reply what --append-system-prompt-file holds
+//	note         reply what Zoes put ahead of this prompt, which every command goes without
 //	history      reply the prompts the conversation holds before this one, as "echo: a | b"
 //
 // Like claude, a bogus model fails each turn rather than the start.
@@ -170,6 +173,7 @@ func (c *chatter) turn(text string) {
 		c.s.write(user("<local-command-stdout>Set model to `" + m + "`</local-command-stdout>"))
 	}
 	c.s.write(user(text))
+	told, text := cutNote(text)
 	history := c.s.history
 	c.s.history = append(c.s.history, text)
 	c.next++
@@ -229,6 +233,11 @@ func (c *chatter) turn(text string) {
 		os.MkdirAll(filepath.Dir(filepath.Join(c.s.cwd, path)), 0o755)
 		os.WriteFile(filepath.Join(c.s.cwd, path), []byte(body+"\n"), 0o644)
 		c.reply(model, "wrote "+path)
+	case text == "soul":
+		soul, _ := os.ReadFile(argAfter("--append-system-prompt-file"))
+		c.reply(model, string(soul))
+	case text == "note":
+		c.reply(model, cmp.Or(told, "no note"))
 	case text == "history":
 		c.reply(model, strings.Join(history, " | "))
 	case strings.HasPrefix(text, "mcp "):
@@ -439,4 +448,14 @@ func (c *chatter) ask(request map[string]any) map[string]any {
 	r := <-w
 	d, _ := r["response"].(map[string]any)
 	return d
+}
+
+// cutNote parts what Zoes put ahead of a prompt from it.
+func cutNote(text string) (note, prompt string) {
+	if rest, ok := strings.CutPrefix(text, "<zoes-note>\n"); ok {
+		if note, prompt, ok := strings.Cut(rest, "\n</zoes-note>\n\n"); ok {
+			return note, prompt
+		}
+	}
+	return "", text
 }

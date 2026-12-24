@@ -41,8 +41,8 @@ type Tracker struct {
 	Git      checkpoint.Git
 	Store    *orch.Store
 	Registry *agent.Registry
-	// Publish sends a message to every client; nil sends nothing.
-	Publish func(msg any)
+	// Publish sends a message about a session to every client that gets it; nil sends nothing.
+	Publish func(session string, msg any)
 	Now     func() time.Time
 	// Stop ends session's turn under way; nil interrupts its driver.
 	Stop func(session string) error
@@ -275,7 +275,7 @@ func (t *Tracker) record(session string, p started, end checkpoint.Snapshot, cap
 	}
 	t.deleteRefs(ctx, dropped)
 	if t.Publish != nil {
-		t.Publish(proto.NewCheckpointUpdate(session, wire(c)))
+		t.Publish(session, proto.NewCheckpointUpdate(session, wire(c)))
 	}
 }
 
@@ -604,7 +604,7 @@ func (t *Tracker) Rewind(ctx context.Context, session string, seq int64, files b
 	t.deleteRefs(ctx, dropped)
 	// Every client drops the turns gone, not only the one that asked.
 	if turns, err := t.List(session); err == nil && t.Publish != nil {
-		t.Publish(proto.NewCheckpointList("", session, turns))
+		t.Publish(session, proto.NewCheckpointList("", session, turns))
 	}
 	done.Prompt = prompt.Text
 	return done, nil

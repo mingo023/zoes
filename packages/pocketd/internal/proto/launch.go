@@ -45,6 +45,12 @@ type LaunchSpec struct {
 	Account string `json:"account,omitempty"`
 	// Chat runs the agent for the chat where its provider can; without it, in its TUI.
 	Chat bool `json:"chat,omitempty"`
+	// Bot is the bot whose main chat this starts, in the bot's folder; Checkout is empty then. No client can set it.
+	Bot string `json:"-"`
+	// BotThread is the bot this starts a thread for. No client can set it.
+	BotThread string `json:"-"`
+	// Title is the name the thread was given; no agent is asked for one then.
+	Title string `json:"-"`
 }
 
 // Checkout is exactly one of Worktree, New and Local.

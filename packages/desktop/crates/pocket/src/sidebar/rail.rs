@@ -28,6 +28,11 @@ fn button(id: impl Into<ElementId>, name: &str, active: bool, side: f32) -> Stat
     slot(id, active, side).child(icon(name, if side > 32. { 18. } else { 17. }, if active { TEXT } else { TEXT_2 }))
 }
 
+/// On the Bots button while a bot waits for the user.
+fn waiting_dot() -> Div {
+    ui::dot(7., WAITING_DOT).absolute().right(px(4.)).bottom(px(4.))
+}
+
 pub(crate) fn tipped(button: Stateful<Div>, tip: impl Into<SharedString>) -> Stateful<Div> {
     let tip: SharedString = tip.into();
     let tip = SharedString::from(i18n::t(&tip).to_string());
@@ -63,6 +68,8 @@ pub(crate) struct RailFrame {
     update_ready: Option<String>,
     /// Each page's name, icon and screen.
     pub(crate) pages: Vec<(&'static str, &'static str, Screen)>,
+    /// A bot waits for the user.
+    bots_wait: bool,
     /// Drawn as a bar under the sidebar's list, rather than as a column.
     pub(crate) bottom: bool,
     /// The sidebar toggle in the title bar's stretch above the rail, where no traffic lights hold it.
@@ -79,7 +86,11 @@ pub(crate) fn bottom_bar(rail: &Entity<Rail>) -> AnyElement {
 
 /// A button's side in the bottom bar, so that `count` of them fit the narrowest sidebar.
 fn bar_slot(count: usize) -> f32 {
-    if count > 5 { 30. } else { NAV_SLOT }
+    match count {
+        ..=5 => NAV_SLOT,
+        6 => 30.,
+        _ => 27.,
+    }
 }
 
 /// The global rail at the window's left in every layout but Focus and on every screen but Settings: global pages,
@@ -165,6 +176,7 @@ impl Rail {
             .iter()
             .map(|&(name, icon, screen)| {
                 tipped(button(SharedString::from(format!("nav-{}", name.to_lowercase())), icon, f.screen == screen, side), name)
+                    .when(screen == Screen::Bots && f.bots_wait, |d| d.child(waiting_dot()))
                     .on_click(cx.listener(move |_, _: &ClickEvent, _, cx| cx.emit(RailEvent::Page(screen))))
             })
             .collect();
@@ -259,6 +271,7 @@ impl Desktop {
             },
             bottom: !self.has_rail(),
             pages: pages::offered(&self.agents).map(|p| (p.name, p.icon, p.screen)).collect(),
+            bots_wait: self.bots_wait(),
             toggle: rail_toggle(HAS_LIGHTS, self.layout),
         };
         self.sidebar.read(cx).rail.clone().update(cx, |r, cx| r.set(frame, cx));
@@ -288,6 +301,6 @@ mod tests {
     #[test]
     fn every_button_the_bottom_bar_can_hold_fits_the_narrowest_sidebar() {
         // 240pt less the sidebar's padding and the bar's.
-        assert!((1..=6).all(|n| bar_slot(n) * n as f32 + 5. * (n - 1) as f32 <= 220.));
+        assert!((1..=7).all(|n| bar_slot(n) * n as f32 + 5. * (n - 1) as f32 <= 220.));
     }
 }

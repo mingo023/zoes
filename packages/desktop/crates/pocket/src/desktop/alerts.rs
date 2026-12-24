@@ -5,6 +5,7 @@ use crate::desktop::dock::Badge;
 use crate::renames::Feed;
 use crate::status::{self, Alert, Status};
 use crate::terminals::link;
+use agents::bots::{Bot, BotEvent};
 use agents::{Agents, Decision, Event, Host, Permission, Summary};
 use gpui_kit::*;
 use std::collections::HashMap;
@@ -39,6 +40,14 @@ pub fn wants_banner(n: Notifications, status: Status) -> bool {
             Status::Done => n.done,
             Status::Working | Status::Idle => false,
         }
+}
+
+/// Whether what `bot`'s settings say to tell lets a banner show for its session `a` entering `status`.
+fn bot_wants(bot: Option<&Bot>, a: &Summary, status: Status) -> bool {
+    bot.is_none_or(|b| match status {
+        Status::Done => a.id == b.agent_id || b.notify_done,
+        _ => b.notify_needs,
+    })
 }
 
 pub struct Alerts {
@@ -81,7 +90,7 @@ impl Alerts {
     /// Takes the agents' new statuses and asks; returns the notifications to show, for the statuses `wanted` lets through.
     /// Sessions on screen get none unless `on_screen`.
     /// Shown ones stay until the user clears them or the agent's next one replaces them, as in Superset.
-    pub fn sync(&mut self, agents: &Agents, place: impl Fn(&Summary) -> String, wanted: impl Fn(Status) -> bool, on_screen: bool) -> Vec<Notice> {
+    pub fn sync(&mut self, agents: &Agents, place: impl Fn(&Summary) -> String, wanted: impl Fn(&Summary, Status) -> bool, on_screen: bool) -> Vec<Notice> {
         let ask = |id: &str| agents.pending.iter().find(|p| p.agent_id == id).map(|p| p.request_id.clone());
         let quiet = quiet_done(agents);
         let now: HashMap<String, Alert> =
@@ -90,8 +99,8 @@ impl Alerts {
         let show = status::alerts(&self.statuses, &now, viewing);
         let mut notices = Vec::new();
         let fresh: Vec<String> = show.into_iter().filter(|id| now[id].ask.is_none() || self.asks.get(id) != now[id].ask.as_ref()).collect();
-        for id in fresh.into_iter().filter(|id| wanted(now[id].status)) {
-            let Some(a) = agents.get(&id) else { continue };
+        for id in fresh {
+            let Some(a) = agents.get(&id).filter(|a| wanted(a, now[&id].status)) else { continue };
             let Alert { status, ask } = now[&id].clone();
             let title = session_ticket(a, agents).map_or_else(|| who(a), ticket_line);
             match &ask {
@@ -287,6 +296,7 @@ impl Desktop {
         }
         if connected && host.is_none() {
             self.leave_unoffered_automations();
+            self.leave_unoffered_bots();
             self.leave_unoffered_board();
             self.reconnect_board_activity(window, cx);
         }
@@ -316,6 +326,7 @@ impl Desktop {
         match ev {
             ev @ (Event::PairCode { .. } | Event::Paired(_) | Event::PairFailed(_)) => self.on_pair(ev, cx),
             Event::Cloud(reply) => self.on_cloud(reply, cx),
+            Event::Bot(ev) if !matches!(ev, BotEvent::List { .. }) => self.on_bot(ev, window, cx),
             Event::Boat(reply) => self.on_boat(reply, window, cx),
             ev @ (Event::Hosts(_) | Event::HostUpdate { .. } | Event::HostProgress { .. } | Event::HostError { .. } | Event::HostDone(_)) => {
                 self.on_hosts(ev, window, cx)
@@ -461,7 +472,12 @@ impl Desktop {
     fn sync_alerts(&mut self, cx: &mut App) {
         let mut alerts = std::mem::replace(&mut self.alerts, Alerts::new());
         let n = self.store.notifications;
-        let show = alerts.sync(&self.agents, |a| self.alert_place(a, cx), |s| !self.capturing && wants_banner(n, s), n.on_screen);
+        let show = alerts.sync(
+            &self.agents,
+            |a| self.alert_place(a, cx),
+            |a, s| !self.capturing && wants_banner(n, s) && bot_wants(self.agents.bots.get(&a.bot_id), a, s),
+            n.on_screen,
+        );
         self.alerts = alerts;
         self.sync_island(&show, cx);
         for n in show {
@@ -498,6 +514,9 @@ impl Desktop {
 
     /// The terminals on screen: those of the tabs the drawn panes show.
     fn visible_panes(&mut self, cx: &mut App) -> Vec<String> {
+        if self.screen == Screen::Bots {
+            return self.bots_terms();
+        }
         let Some(tree) = self.place(cx).filter(|_| self.screen == Screen::Sessions) else { return Vec::new() };
         let shown: Vec<String> =
             self.workspace(&tree, cx, |w| w.shown().into_iter().filter_map(|(_, t)| if let Tab::Term(id) = t { Some(id.clone()) } else { None }).collect());
@@ -548,13 +567,23 @@ pub(crate) fn upgrade_toast(prev: Option<&Host>, next: &Host) -> Option<String> 
 
 #[cfg(test)]
 mod tests {
-    use super::{ALLOW, Alerts, DENY, Notice, body, exited_terminal, gone, stop_failed, turn_changed, upgrade_toast, wants_banner};
+    use super::{ALLOW, Alerts, DENY, Notice, body, bot_wants, exited_terminal, gone, stop_failed, turn_changed, upgrade_toast, wants_banner};
     use crate::status::Status;
     use agents::{Agents, Event, Host, Permission, Summary};
     use store::Notifications;
 
     fn agent(id: &str, status: &str) -> Summary {
         Summary { id: id.into(), terminal_id: format!("t-{id}"), title: id.to_uppercase(), status: status.into(), attached: true, ..Default::default() }
+    }
+
+    #[test]
+    fn a_bots_settings_silence_its_threads_and_leave_other_sessions_alone() {
+        let bot = agents::bots::Bot { agent_id: "main".into(), notify_needs: true, notify_done: false, ..Default::default() };
+        let says = |id: &str, s| bot_wants(Some(&bot), &agent(id, ""), s);
+        assert_eq!([says("t", Status::NeedsYou), says("t", Status::Done), says("main", Status::Done)], [true, false, true]);
+        let mute = agents::bots::Bot { notify_needs: false, ..bot.clone() };
+        assert!(!bot_wants(Some(&mute), &agent("t", ""), Status::NeedsYou));
+        assert!(bot_wants(None, &agent("x", ""), Status::Done));
     }
 
     #[test]
@@ -601,7 +630,7 @@ mod tests {
             .iter()
             .map(|(agent, q)| Permission { request_id: q.to_string(), agent_id: agent.to_string(), tool_name: "Bash".into(), ..Default::default() })
             .collect();
-        alerts.sync(&Agents { list: list.to_vec(), pending, ..Default::default() }, |a| format!("app · {}", a.id), |_| !quiet, false)
+        alerts.sync(&Agents { list: list.to_vec(), pending, ..Default::default() }, |a| format!("app · {}", a.id), |_, _| !quiet, false)
     }
 
     fn notice(id: &str, line: &str, ask: Option<&str>) -> Notice {
@@ -641,8 +670,8 @@ mod tests {
         let mut alerts = Alerts::new();
         let list = [agent("a", "working")];
         alerts.view(&["t-a".into()], &list);
-        alerts.sync(&Agents { list: list.to_vec(), ..Default::default() }, |a| format!("app · {}", a.id), |_| true, true);
-        let show = alerts.sync(&Agents { list: vec![agent("a", "done")], ..Default::default() }, |a| format!("app · {}", a.id), |_| true, true);
+        alerts.sync(&Agents { list: list.to_vec(), ..Default::default() }, |a| format!("app · {}", a.id), |_, _| true, true);
+        let show = alerts.sync(&Agents { list: vec![agent("a", "done")], ..Default::default() }, |a| format!("app · {}", a.id), |_, _| true, true);
         assert_eq!(show, vec![notice("a", "Done", None)]);
     }
 

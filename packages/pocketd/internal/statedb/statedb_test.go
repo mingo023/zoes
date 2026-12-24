@@ -811,3 +811,31 @@ func TestUpgradingPausesTheAutomationsBotsRanAndSkipsTheirHeldRuns(t *testing.T)
 		t.Fatalf("bot's enabled %v, own enabled %v, held run %q", bots, own, held)
 	}
 }
+
+func TestUpgradingKeepsEveryAutomationAndItsRunsAndLetsOneBelongToABot(t *testing.T) {
+	db := upgraded(t, 54,
+		`INSERT INTO projects (id, path, position) VALUES ('p1', '/p', 0)`,
+		`INSERT INTO automations (id, project_id, tree, name, prompt, provider, schedule, enabled, next_run_at, webhook, webhook_token, enabled_at, time_zone, position) VALUES
+			('a1', 'p1', '/p/tree', 'One', 'x', 'claude', '{}', 1, 7, 1, 'token', 5, 'UTC', 3)`,
+		`INSERT INTO runs (id, automation_id, status, trigger, summary, turn_after, position) VALUES ('r1', 'a1', 'succeeded', 'schedule', 'ok', 9, 4)`)
+	var got string
+	if err := db.QueryRow(`SELECT concat_ws(' ', a.project_id, a.tree, a.name, a.enabled, a.next_run_at, a.webhook_token, a.enabled_at, a.time_zone, a.position, r.status, r.summary, r.turn_after, r.position)
+		FROM automations a JOIN runs r ON r.automation_id = a.id`).Scan(&got); err != nil || got != "p1 /p/tree One 1 7 token 5 UTC 3 succeeded ok 9 4" {
+		t.Fatalf("%q, %v", got, err)
+	}
+	for _, q := range []string{
+		`INSERT INTO zoes_bots (id, name, provider, model, effort, access, created_at) VALUES ('b1', 'Scout', 'claude', '', '', 'auto', 1)`,
+		`INSERT INTO automations (id, zoes_bot_id, name, prompt, provider, schedule, position) VALUES ('a2', 'b1', 'Two', 'x', 'claude', '{}', 4)`,
+		`INSERT INTO runs (id, automation_id, status, trigger, position) VALUES ('r2', 'a2', 'succeeded', 'schedule', 5)`,
+		`DELETE FROM zoes_bots`,
+		`DELETE FROM projects`,
+	} {
+		if _, err := db.Exec(q); err != nil {
+			t.Fatalf("%s: %v", q, err)
+		}
+	}
+	var left int
+	if err := db.QueryRow(`SELECT (SELECT COUNT(*) FROM automations) + (SELECT COUNT(*) FROM runs)`).Scan(&left); err != nil || left != 0 {
+		t.Fatalf("%d rows outlive their bot and project, %v", left, err)
+	}
+}

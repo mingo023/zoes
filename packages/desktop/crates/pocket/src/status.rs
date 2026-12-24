@@ -96,14 +96,15 @@ pub fn is_child(a: &Summary) -> bool {
     a.relationship == "subagent" && !a.parent.is_empty()
 }
 
-/// The ids of the delegated sessions shown only inside the chat that delegated them. A child whose parent isn't listed stays out of it, so it can always be reached.
+/// The ids of the sessions listed elsewhere: a delegated one shows inside the chat that delegated it, and a bot's on the Bots page. A child whose parent isn't listed stays out of it, so it can always be reached.
 pub fn hidden_children(list: &[Summary]) -> HashSet<&str> {
-    let children: Vec<&Summary> = list.iter().filter(|a| is_child(a)).collect();
+    let bots = list.iter().filter(|a| !a.bot_id.is_empty()).map(|a| a.id.as_str());
+    let children: Vec<&Summary> = list.iter().filter(|a| is_child(a) && a.bot_id.is_empty()).collect();
     if children.is_empty() {
-        return HashSet::new();
+        return bots.collect();
     }
     let listed: HashSet<&str> = list.iter().map(|a| a.id.as_str()).collect();
-    children.into_iter().filter(|a| listed.contains(a.parent.as_str())).map(|a| a.id.as_str()).collect()
+    children.into_iter().filter(|a| listed.contains(a.parent.as_str())).map(|a| a.id.as_str()).chain(bots).collect()
 }
 
 /// The terminals of the hidden children.

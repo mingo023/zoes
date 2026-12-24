@@ -132,10 +132,10 @@ func (s *Store) mintTokens() error {
 
 func load(db *sql.DB) (f File, nextAuto, nextRun int64, err error) {
 	f.Version = Version
-	rows, err := db.Query(`SELECT a.id, COALESCE(a.tree, p.path), a.name, a.prompt, a.provider, a.schedule, a.enabled, a.next_run_at, a.access, a.new_worktree,
+	rows, err := db.Query(`SELECT a.id, COALESCE(a.tree, p.path, ''), COALESCE(a.zoes_bot_id, ''), a.name, a.prompt, a.provider, a.schedule, a.enabled, a.next_run_at, a.access, a.new_worktree,
 		a.base, a.model, a.effort, a.created_by, a.bound, a.webhook, a.webhook_secret, a.webhook_token,
 		a.enabled_at, a.time_zone, a.position
-		FROM automations a JOIN projects p ON p.id = a.project_id ORDER BY a.position`)
+		FROM automations a LEFT JOIN projects p ON p.id = a.project_id ORDER BY a.position`)
 	if err != nil {
 		return f, 0, 0, err
 	}
@@ -144,7 +144,7 @@ func load(db *sql.DB) (f File, nextAuto, nextRun int64, err error) {
 		var a proto.Automation
 		var schedule string
 		var pos int64
-		if err := rows.Scan(&a.ID, &a.Folder, &a.Name, &a.Prompt, &a.Provider, &schedule, &a.Enabled, &a.NextRunAt, &a.Access, &a.NewWorktree,
+		if err := rows.Scan(&a.ID, &a.Folder, &a.BotID, &a.Name, &a.Prompt, &a.Provider, &schedule, &a.Enabled, &a.NextRunAt, &a.Access, &a.NewWorktree,
 			&a.Base, &a.Model, &a.Effort, &a.CreatedBy, &a.Bound, &a.Webhook, &a.WebhookSecret, &a.WebhookToken,
 			&a.EnabledAt, &a.TimeZone, &pos); err != nil {
 			return f, 0, 0, err
@@ -292,7 +292,7 @@ func (s *Store) write(next File) (nextAuto, nextRun int64, err error) {
 			err = insert(tx, files, a, nextAuto)
 			nextAuto++
 		case !reflect.DeepEqual(a, old):
-			err = update(tx, files, a, old.Folder)
+			err = update(tx, files, a, old)
 		}
 		if err != nil {
 			return 0, 0, err
@@ -350,27 +350,36 @@ func Place(files registry.File, folder string) (string, *string, error) {
 	return id, tree, nil
 }
 
+// home is where a lives: in a project and maybe a tree of it, or with a bot.
+func home(files registry.File, a proto.Automation) (project, tree, bot any, err error) {
+	if a.BotID != "" {
+		return nil, nil, a.BotID, nil
+	}
+	project, tree, err = Place(files, a.Folder)
+	return project, tree, nil, err
+}
+
 func insert(tx *sql.Tx, files registry.File, a proto.Automation, pos int64) error {
-	id, tree, err := Place(files, a.Folder)
+	project, tree, bot, err := home(files, a)
 	if err != nil {
 		return err
 	}
-	_, err = tx.Exec(`INSERT INTO automations (id, project_id, tree, name, prompt, provider, schedule, enabled, next_run_at, access, new_worktree,
+	_, err = tx.Exec(`INSERT INTO automations (id, project_id, tree, zoes_bot_id, name, prompt, provider, schedule, enabled, next_run_at, access, new_worktree,
 		base, model, effort, created_by, bound, webhook, webhook_secret, webhook_token, enabled_at, time_zone, position)
-		VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
-		a.ID, id, tree, a.Name, a.Prompt, a.Provider, scheduleJSON(a.Schedule), a.Enabled, a.NextRunAt, a.Access, a.NewWorktree,
+		VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+		a.ID, project, tree, bot, a.Name, a.Prompt, a.Provider, scheduleJSON(a.Schedule), a.Enabled, a.NextRunAt, a.Access, a.NewWorktree,
 		a.Base, a.Model, a.Effort, a.CreatedBy, a.Bound, a.Webhook, a.WebhookSecret, a.WebhookToken, a.EnabledAt, a.TimeZone, pos)
 	return err
 }
 
-// update writes a's columns, and its project and tree when its folder moved from was.
-func update(tx *sql.Tx, files registry.File, a proto.Automation, was string) error {
-	if a.Folder != was {
-		id, tree, err := Place(files, a.Folder)
+// update writes a's columns, and where it lives when that isn't where was did.
+func update(tx *sql.Tx, files registry.File, a, was proto.Automation) error {
+	if a.Folder != was.Folder || a.BotID != was.BotID {
+		project, tree, bot, err := home(files, a)
 		if err != nil {
 			return err
 		}
-		if _, err := tx.Exec(`UPDATE automations SET project_id = ?, tree = ? WHERE id = ?`, id, tree, a.ID); err != nil {
+		if _, err := tx.Exec(`UPDATE automations SET project_id = ?, tree = ?, zoes_bot_id = ? WHERE id = ?`, project, tree, bot, a.ID); err != nil {
 			return err
 		}
 	}

@@ -68,7 +68,7 @@ func (b *Broker) Ask(ctx context.Context, req proto.PermissionRequest, key strin
 	b.open[p.req.RequestID] = p
 	// Publishing under the lock keeps a phone from seeing or resolving the
 	// request before every other phone has been told about it.
-	b.hub.Publish(proto.NewPermissionRequest(p.req))
+	b.hub.PublishFor(p.req.AgentID, proto.NewPermissionRequest(p.req))
 	b.mu.Unlock()
 	if b.OnAsk != nil {
 		b.OnAsk(p.req)
@@ -101,7 +101,7 @@ func (b *Broker) finish(requestID, decision string) (*pending, bool) {
 	delete(b.open, requestID)
 	b.mu.Unlock()
 	if ok {
-		b.hub.Publish(proto.NewPermissionResolved(requestID, decision))
+		b.hub.PublishFor(p.req.AgentID, proto.NewPermissionResolved(requestID, decision))
 		if b.OnClose != nil {
 			b.OnClose(p.req)
 		}

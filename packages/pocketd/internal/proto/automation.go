@@ -100,6 +100,8 @@ type Automation struct {
 	CreatedBy string `json:"createdBy,omitempty"`
 	// Bound is the session a run posts into; one that closed gets a new session.
 	Bound string `json:"bound,omitempty"`
+	// BotID is the bot whose main chat a run posts into, on the bot's agent and access; Folder is empty then.
+	BotID string `json:"botId,omitempty"`
 	// Webhook runs it on a POST to /hooks/<id>/<WebhookToken> on the loopback MCP port, signed with
 	// WebhookSecret (HMAC-SHA256 of the body, hex, in X-Anywhere-Signature) when one is set.
 	// A webhook-only automation has the schedule {"kind": "webhook"} and no next run.
@@ -117,7 +119,7 @@ type Automation struct {
 func (a Automation) Valid() bool {
 	name := utf8.RuneCountInString(strings.TrimSpace(a.Name))
 	return name >= 1 && name <= MaxName && a.Prompt != "" && len(a.Prompt) <= MaxPrompt &&
-		providers.Get(a.Provider) != nil && a.Folder != "" && a.Schedule.ValidFor(a.Webhook) && a.validZone() &&
+		providers.Get(a.Provider) != nil && (a.Folder != "") != (a.BotID != "") && a.Schedule.ValidFor(a.Webhook) && a.validZone() &&
 		(a.Access == "" || slices.Contains(Accesses, a.Access)) && !strings.HasPrefix(a.Base, "-")
 }
 
@@ -180,7 +182,7 @@ func NewAutomations(autos []Automation, runs []Run) Automations {
 }
 
 func decodeAutomation(raw json.RawMessage, dst **Automation) bool {
-	f, ok := strictObject(raw, "id", "name", "prompt", "provider", "folder", "schedule", "enabled", "access", "newWorktree", "base", "model", "effort", "timeZone")
+	f, ok := strictObject(raw, "id", "name", "prompt", "provider", "folder", "schedule", "enabled", "access", "newWorktree", "base", "model", "effort", "timeZone", "botId")
 	if !ok {
 		return false
 	}

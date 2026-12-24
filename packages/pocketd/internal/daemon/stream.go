@@ -415,7 +415,7 @@ type streamDriver struct {
 
 func (c streamDriver) Prompt(text string) error {
 	if !c.inForeground() {
-		return errNotForeground
+		return c.d.left(c.a)
 	}
 	// Claude runs a command sent mid-turn once the turn ends, and a goal can keep it going for long.
 	if name, arg, ok := slashCommand(text); ok && name == "goal" && arg == "clear" && midTurn(c.a.Turn()) {
@@ -423,8 +423,10 @@ func (c streamDriver) Prompt(text string) error {
 			return err
 		}
 	}
+	text, told := c.d.noted(c.pr, text)
 	c.a.Prompted()
 	c.pr.stream.send(promptLine(text))
+	told()
 	return nil
 }
 

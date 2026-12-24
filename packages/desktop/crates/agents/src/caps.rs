@@ -24,11 +24,12 @@ pub(super) const REMOTE_CONTROL_STATE_CAP: &str = "remote-control-state.v1";
 pub(super) const CLOUD_CAP: &str = "cloud.v1";
 pub(super) const PORTS_CAP: &str = "ports.v1";
 pub(super) const SIM_CAP: &str = "sim.v1";
+pub(super) const BOTS_CAP: &str = "bots.v3";
 pub(super) const BOAT_CAP: &str = "boat.v1";
 pub(super) const SUGGEST_CAP: &str = "suggest.v1";
 
 /// What this client understands beyond protocol 3.
-pub(super) const CAPS: [&str; 44] = [
+pub(super) const CAPS: [&str; 45] = [
     PAIR_CAP,
     "session-move.v1",
     "scopes.v1",
@@ -73,6 +74,7 @@ pub(super) const CAPS: [&str; 44] = [
     crate::setup::SETUP_FILES_CAP,
     crate::setup::IGNORED_CAP,
     crate::moves::MOVE_OPTIONS_CAP,
+    BOTS_CAP,
 ];
 
 #[test]
@@ -124,6 +126,7 @@ fn shared_desktop_capabilities_match_the_wire_contract() {
             "project-setup-files.v1",
             "project-ignored.v1",
             "session-move-options.v1",
+            "bots.v3",
         ]
     );
 }

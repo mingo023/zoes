@@ -179,6 +179,8 @@ export const AgentSummary = Schema.Struct({
   createdBy: Schema.optional(Schema.String),
   delegation: Schema.optional(DelegationRef),
   recap: Schema.optional(Recap),
+  /** The bot whose main chat or thread this is. */
+  botId: Schema.optional(Schema.String),
 });
 export type AgentSummary = typeof AgentSummary.Type;
 export const RESTORE = ["resumed", "interrupted", "access_lowered", "failed"] as const;

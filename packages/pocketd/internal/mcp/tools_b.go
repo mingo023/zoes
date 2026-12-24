@@ -67,7 +67,7 @@ func groupB() []Tool {
 			Schema:      `{"type":"object","properties":{"threadId":{"type":"string"},"title":{"type":"string"},"regenerateTitle":{"type":"boolean"},"clientRequestId":{"type":"string"}}}`,
 			Run:         threadUpdate},
 		{Name: "schedule_task", Group: "B",
-			Description: "Create or update a schedule: an Automation that runs a prompt on a schedule or a local webhook. Bound to a session, it posts there. enabled false pauses it.",
+			Description: "Create or update a schedule: an Automation that runs a prompt on a schedule or a local webhook. Bound to a session, it posts there; a bot's posts in the bot's main chat. enabled false pauses it.",
 			Schema: `{"type":"object","required":["prompt"],"properties":{"id":{"type":"string"},"name":{"type":"string"},"prompt":{"type":"string"},"agent":{"type":"string"},"schedule":{"type":"object","required":["kind"],"properties":{"kind":{"type":"string","enum":["days","interval"]},"days":{"type":"array","items":{"type":"integer","minimum":0,"maximum":6},"description":"days only: 0 is Sunday, 6 is Saturday."},"time":{"type":"string","description":"days only: HH:MM, 24-hour, in timeZone, else this Mac's local time."},"everyMin":{"type":"integer","minimum":5,"maximum":10080,"description":"interval only: minutes between runs."}},"description":"days: on the listed days of the week at time. interval: every everyMin minutes. Leave it out only with webhook true."},` +
 				`"timeZone":{"type":"string","description":"days only: the IANA zone time is in, such as Asia/Ho_Chi_Minh; omitted keeps the one it has, else this Mac's."},"bindToThisSession":{"type":"boolean"},"webhook":{"type":"boolean"},"webhookSecret":{"type":"string"},"enabled":{"type":"boolean"}}}`,
 			Run: scheduleTask},
@@ -331,10 +331,10 @@ func schedules(c *Call) (Schedules, error) {
 // running with no broader access than the caller's own.
 func schedule(c *Call, s Schedules, id string) (proto.Automation, error) {
 	a, ok := s.Get(id)
-	if !ok {
+	if !ok || a.BotID != c.Caller.BotID && a.BotID != "" {
 		return a, fail(orch.CodeNotFound, "Unknown schedule "+id)
 	}
-	if orch.Broader(a.Access, c.Caller.Access) {
+	if orch.Broader(c.runsWith(a), c.Caller.Access) {
 		return a, fail(orch.CodeForbidden, "That schedule runs with broader access than this session")
 	}
 	return a, nil
@@ -372,6 +372,10 @@ func scheduleTask(ctx context.Context, c *Call) (any, error) {
 	a.Prompt = cmp.Or(p.Prompt, a.Prompt)
 	a.Provider = cmp.Or(p.Agent, cmp.Or(a.Provider, c.Caller.Provider))
 	a.Folder = cmp.Or(a.Folder, cmp.Or(c.Caller.Tree, c.Caller.Cwd))
+	ofBot := c.botSchedule(&a)
+	if ofBot && orch.Broader(a.Access, c.Caller.Access) {
+		return nil, fail(orch.CodeForbidden, "The bot's main chat runs with broader access than this session")
+	}
 	kinds := c.Host.Agents()
 	i := slices.IndexFunc(kinds, func(k AgentKind) bool { return k.ID == a.Provider })
 	if i < 0 {
@@ -391,7 +395,7 @@ func scheduleTask(ctx context.Context, c *Call) (any, error) {
 	if p.TimeZone != "" {
 		a.TimeZone = p.TimeZone
 	}
-	if p.Bind {
+	if p.Bind && !ofBot {
 		a.Bound = c.Caller.ID
 	}
 	if p.Webhook {
@@ -451,7 +455,7 @@ func listSchedules(ctx context.Context, c *Call) (any, error) {
 	}
 	out := []proto.Automation{}
 	for _, a := range s.List() {
-		if p.Mine && a.CreatedBy != c.Caller.ID {
+		if p.Mine && a.CreatedBy != c.Caller.ID || a.BotID != "" && a.BotID != c.Caller.BotID {
 			continue
 		}
 		out = append(out, a)

@@ -79,7 +79,11 @@ func (s *Server) agents() []proto.AgentSummary {
 		log.Printf("agent.list: %v", err)
 		return live
 	}
-	return listed(stored, live)
+	list := listed(stored, live)
+	for i := range list {
+		list[i].BotID = s.botOf(list[i].ID)
+	}
+	return list
 }
 
 func listed(stored []orch.Session, live []proto.AgentSummary) []proto.AgentSummary {
@@ -148,7 +152,7 @@ func (s *Server) outcome(r orch.Receipt) launch.Result {
 
 func failureReply(err error) error {
 	var f *orch.Failure
-	if errors.As(err, &f) {
+	if errors.As(err, &f) && !proto.AboutBots(f.Code) {
 		return errors.New(f.Message)
 	}
 	return err
@@ -157,7 +161,7 @@ func failureReply(err error) error {
 func (c *conn) resolve(e *orch.Engine, m proto.ClientMessage) error {
 	agentID := c.asker(m.RequestID)
 	gone := errors.New("Permission request is no longer open")
-	if agentID == "" {
+	if agentID == "" || c.hidden(agentID) {
 		return gone
 	}
 	p := orch.RequestPayload{RequestID: m.RequestID, Decision: m.Decision, Option: m.Option, Message: m.Message, Answers: m.Answers, User: true}

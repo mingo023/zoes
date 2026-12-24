@@ -1,0 +1,27 @@
+{
+  "type": "bots.list",
+  "bots": [
+    {
+      "id": "b1",
+      "name": "Scout",
+      "project": "/Users/me/dev/pocket",
+      "provider": "claude",
+      "model": "opus",
+      "effort": "medium",
+      "access": "auto",
+      "agentId": "a1",
+      "notifyNeeds": true,
+      "notifyDone": true
+    },
+    {
+      "id": "b2",
+      "name": "Tally",
+      "provider": "codex",
+      "access": "ask",
+      "paused": true
+    }
+  ],
+  "done": [
+    "a4"
+  ]
+}

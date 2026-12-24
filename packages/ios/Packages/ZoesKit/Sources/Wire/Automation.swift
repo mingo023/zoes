@@ -56,6 +56,8 @@ public struct Automation: Codable, Hashable, Sendable, Identifiable {
     public var webhookUrl: String?
     /// The IANA zone a days schedule's clock time is in; nil is the host's.
     public var timeZone: String?
+    /// The bot whose main chat a run posts into; `folder` is empty then.
+    public var botId: String?
 
     public init(
         id: String, name: String, prompt: String, provider: ProviderId, folder: String, schedule: Schedule, enabled: Bool,
@@ -92,6 +94,8 @@ public struct AutomationDraft: Codable, Hashable, Sendable {
     public var access: Access?
     public var newWorktree: Bool?
     public var timeZone: String?
+    /// The bot whose main chat a run posts into; `folder` is empty then.
+    public var botId: String?
 
     public init(
         id: String? = nil, name: String, prompt: String, provider: ProviderId, folder: String, schedule: Schedule, enabled: Bool,

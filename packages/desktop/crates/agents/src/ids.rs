@@ -30,6 +30,8 @@ pub(super) const MOVE: &str = "move:";
 pub(super) const INSPECT: &str = "wtinspect-";
 pub(super) const DELETE: &str = "wtdelete-";
 pub(super) const PORT_STOP: &str = "portstop-";
+pub(super) const BOT: &str = "bot-";
+pub(super) const BOT_CREATE: &str = "botcreate-";
 
 pub(super) static NEXT: AtomicU64 = AtomicU64::new(0);
 

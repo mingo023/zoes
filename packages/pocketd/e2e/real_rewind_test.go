@@ -3,6 +3,7 @@
 package e2e
 
 import (
+	"cmp"
 	"fmt"
 	"os"
 	"os/exec"
@@ -25,7 +26,7 @@ func realAgents(h *Harness) {
 		// The agents find their sign-ins under the user's own home; pocketd keeps its state in the harness's.
 		"HOME":              real,
 		"PATH":              strings.Join(path, string(os.PathListSeparator)),
-		"CLAUDE_CONFIG_DIR": filepath.Join(real, ".claude"),
+		"CLAUDE_CONFIG_DIR": cmp.Or(os.Getenv("CLAUDE_CONFIG_DIR"), filepath.Join(real, ".claude")),
 		"CODEX_HOME":        filepath.Join(real, ".codex"),
 	}
 	h.Env = slices.DeleteFunc(h.Env, func(kv string) bool {
@@ -33,15 +34,19 @@ func realAgents(h *Harness) {
 		_, set := env[name]
 		return set && name != "HOME" || name == "CLAUDE_CODE_SANDBOXED"
 	})
-	var sh strings.Builder
+	var sh, fish strings.Builder
 	for name, value := range env {
 		if name != "HOME" {
 			h.Env = append(h.Env, name+"="+value)
 		}
 		fmt.Fprintf(&sh, "export %s='%s'\n", name, value)
+		if name == "PATH" {
+			value = strings.Join(path, "' '")
+		}
+		fmt.Fprintf(&fish, "set -gx %s '%s'\n", name, value)
 	}
-	for _, name := range []string{".zshenv", ".bash_profile", ".profile"} {
-		if err := os.WriteFile(filepath.Join(h.Home, name), []byte(sh.String()), 0o644); err != nil {
+	for name, body := range map[string]string{".zshenv": sh.String(), ".bash_profile": sh.String(), ".profile": sh.String(), ".config/fish/config.fish": fish.String()} {
+		if err := os.WriteFile(filepath.Join(h.Home, name), []byte(body), 0o644); err != nil {
 			h.t.Fatal(err)
 		}
 	}

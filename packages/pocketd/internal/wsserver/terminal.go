@@ -146,6 +146,9 @@ func (c *conn) terminals() []proto.Terminal {
 	}
 	var out []proto.Terminal
 	for _, i := range c.s.Terminals.List() {
+		if c.hidden(agents[i.ID].ID) || !c.servesBots() && c.s.Bots != nil && c.s.Bots.HasTerminal(i.ID, i.Cwd) {
+			continue
+		}
 		out = append(out, proto.Terminal{ID: i.ID, Cwd: i.Cwd, Cols: i.Cols, Rows: i.Rows, Title: i.Foreground, LocalID: i.Local, AgentID: agents[i.ID].ID})
 	}
 	slices.SortFunc(out, func(a, b proto.Terminal) int { return cmp.Or(cmp.Compare(a.Cwd, b.Cwd), cmp.Compare(a.ID, b.ID)) })

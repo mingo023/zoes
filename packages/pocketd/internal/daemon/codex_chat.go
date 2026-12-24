@@ -221,7 +221,19 @@ func (d *Daemon) chatCodex(x *codexChat, saved string, handedDown bool) {
 			params["config"] = config
 		}
 	}
+	if d.Instructions != nil {
+		if text := d.Instructions(pr.a.ID()); text != "" {
+			params["developerInstructions"] = text
+		}
+	}
 	res, err := c.Call(ctx, method, params)
+	if err != nil && strings.HasPrefix(err.Error(), noRollout) && d.lasts(pr.a.ID()) {
+		// It ended before its first turn, so there is nothing to resume.
+		delete(params, "threadId")
+		params["cwd"] = pr.t.Info().Cwd
+		res, err = c.Call(ctx, "thread/start", params)
+		x.s.Shown, saved = false, ""
+	}
 	if err != nil {
 		c.Close()
 		x.fail(err)
@@ -275,6 +287,9 @@ func (d *Daemon) chatCodex(x *codexChat, saved string, handedDown bool) {
 	}
 }
 
+// noRollout begins codex's refusal to resume a thread it kept nothing of.
+const noRollout = "thread/resume: no rollout found"
+
 func (x *codexChat) fail(err error) {
 	log.Printf("codex chat %s: %v", x.pr.a.ID(), err)
 	x.mu.Lock()
@@ -282,7 +297,7 @@ func (x *codexChat) fail(err error) {
 	x.mu.Unlock()
 	x.pr.a.SetAttached(false)
 	if h := x.d.hintOf(x.pr); h != nil && h.saved.SwitchingProvider {
-		if strings.HasPrefix(err.Error(), "thread/resume: no rollout found") {
+		if strings.HasPrefix(err.Error(), noRollout) {
 			x.d.finish(h, "wrong_session")
 		} else {
 			x.d.finish(h, "agent_exited")
@@ -313,7 +328,8 @@ func (x *codexChat) call(method string, params map[string]any) (json.RawMessage,
 // prompt sent mid-turn to it. The app-server has no slash commands, so
 // /goal and a skill's name become its calls.
 func (x *codexChat) prompt(text string) error {
-	input := []map[string]any{{"type": "text", "text": text}}
+	sent, told := x.d.noted(x.pr, text)
+	input := []map[string]any{{"type": "text", "text": sent}}
 	if name, arg, ok := slashCommand(text); ok {
 		if name == "goal" {
 			if err := x.goal(arg); err != nil {
@@ -334,7 +350,9 @@ func (x *codexChat) prompt(text string) error {
 		x.pr.a.Working()
 	}
 	_, err := x.call("turn/start", map[string]any{"input": input})
-	if err != nil && idle {
+	if err == nil {
+		told()
+	} else if idle {
 		// The turn it began never ran: it ends failed, as a codex systemError ends one.
 		x.pr.a.TurnEnded(true)
 	}
@@ -478,7 +496,7 @@ type codexChatDriver struct {
 
 func (c codexChatDriver) Prompt(text string) error {
 	if !c.inForeground() {
-		return errNotForeground
+		return c.d.left(c.a)
 	}
 	x := c.x
 	x.mu.Lock()

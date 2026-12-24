@@ -1,0 +1,1 @@
+{"type":"automation.save","id":"p9","automation":{"name":"Morning digest","prompt":"read the new reports","provider":"claude","folder":"","botId":"b1","schedule":{"kind":"days","days":[1],"time":"09:00"},"enabled":true}}

@@ -125,6 +125,7 @@ type Agent struct {
 	phase           string // idle, working or needsYou
 	unseenEnd       bool
 	recap           proto.Recap
+	recapLate       bool // the turn ended, and its last items may still come from the transcript
 	failed          bool
 	lastError       string // first line of this turn's result error
 	compacting      bool
@@ -163,6 +164,7 @@ type Agent struct {
 	delegation      *proto.DelegationRef
 	held            map[string]bool // background tasks the agent declared it waits on
 	heldTimer       *time.Timer
+	bot             string
 	stored          bool // a restore gave it its whole conversation from the store
 }
 
@@ -192,6 +194,11 @@ type Registry struct {
 	// History gives a restored agent the timeline the store kept, and whether
 	// that is its whole conversation, so nothing replays it. Set it before restoring.
 	History func(id string) (items []proto.Item, whole bool)
+	// Bot is the bot an agent works for, "" for none; nil knows none. Set it before adding agents.
+	Bot func(id string) string
+	// OnForgot hears each agent whose conversation lost messages it had, to a compaction or a rewind. It runs outside
+	// the agent's lock.
+	OnForgot func(id string)
 }
 
 // Lineage is where a session came from: the chat that delegated or forked it.
@@ -208,8 +215,21 @@ type Sink interface {
 	Released(agentID string, tasks []string)
 }
 
+func (r *Registry) botOf(id string) string {
+	if r.Bot == nil {
+		return ""
+	}
+	return r.Bot(id)
+}
+
+func (r *Registry) forgot(id string) {
+	if r.OnForgot != nil {
+		r.OnForgot(id)
+	}
+}
+
 func (r *Registry) summarize(s proto.AgentSummary) {
-	r.hub.Publish(proto.NewAgentUpdate(s))
+	r.hub.PublishFor(s.ID, proto.NewAgentUpdate(s))
 	if r.Sink != nil {
 		r.Sink.Summary(s)
 	}
@@ -233,7 +253,7 @@ func (r *Registry) Add(id, cwd, provider string, d Driver) *Agent {
 // AddFunc is Add for a driver that needs its agent before any phone can reach it.
 func (r *Registry) AddFunc(id, cwd, provider string, newDriver func(*Agent) Driver) *Agent {
 	t := now()
-	a := &Agent{id: id, cwd: cwd, provider: provider, hub: r.hub, reg: r, Timeline: timeline.New(), phase: "idle", attached: true, origin: "desktop", createdAt: t, updatedAt: t}
+	a := &Agent{id: id, cwd: cwd, provider: provider, hub: r.hub, reg: r, Timeline: timeline.New(), phase: "idle", attached: true, origin: "desktop", createdAt: t, updatedAt: t, bot: r.botOf(id)}
 	a.driver = &driverSlot{newDriver(a)}
 	r.mu.Lock()
 	r.agents[id] = a
@@ -274,7 +294,7 @@ type Restored struct {
 func (r *Registry) Restore(x Restored, d Driver) *Agent {
 	a := &Agent{id: x.ID, cwd: x.Cwd, provider: x.Provider, hub: r.hub, reg: r, Timeline: timeline.New(), driver: &driverSlot{d}, terminal: x.Terminal,
 		conversation: x.Conversation, named: x.Named, fallback: x.Fallback, phase: cmp.Or(x.Phase, "idle"), unseenEnd: x.Done, failed: x.Failed, pinned: x.Pinned, account: x.Account, chatOnly: x.ChatOnly, attached: true,
-		origin: cmp.Or(x.Origin, "desktop"), createdAt: x.CreatedAt, updatedAt: now(), remoteURL: x.RemoteURL}
+		origin: cmp.Or(x.Origin, "desktop"), createdAt: x.CreatedAt, updatedAt: now(), remoteURL: x.RemoteURL, bot: r.botOf(x.ID)}
 	if x.Seq > 0 {
 		a.Timeline.Continue(x.Epoch, x.Seq)
 	}
@@ -457,7 +477,7 @@ func (a *Agent) summary() proto.AgentSummary {
 		Epoch:     epoch, MaxSeq: maxSeq, Resets: a.Timeline.Resets(), Cut: a.Timeline.WasCut(), ProviderSessionID: a.conversation, CreatedAt: a.createdAt, UpdatedAt: a.updatedAt,
 		Project: a.project, ProjectID: a.projectID, Tree: a.tree, Worktree: a.worktree, MainWorktree: a.mainWorktree, Branch: a.branch,
 		TokensUsed: a.tokensUsed, ContextWindow: a.contextWindow, Origin: a.origin, Activity: a.activity, ChatOnly: a.chatOnly, Goal: a.goal,
-		Options: maps.Clone(a.options), Parent: a.parent, Relationship: a.relationship, CreatedBy: a.createdBy, Delegation: a.delegation, Recap: a.recap,
+		Options: maps.Clone(a.options), Parent: a.parent, Relationship: a.relationship, CreatedBy: a.createdBy, Delegation: a.delegation, Recap: a.recap, BotID: a.bot,
 	}
 }
 
@@ -522,7 +542,7 @@ func (a *Agent) Working() {
 		}
 		a.enter("working")
 		a.unseenEnd, a.failed, a.lastError, a.restore = false, false, "", ""
-		a.stopped, a.prompted = false, false
+		a.stopped, a.prompted, a.recapLate = false, false, false
 		a.unhold()
 	})
 }
@@ -584,7 +604,7 @@ func (a *Agent) turnEnded(failed bool) {
 	if a.phase != "idle" {
 		a.enter("idle")
 		a.unseenEnd, a.failed = !a.seen, failed
-		a.recap = a.Timeline.Recap()
+		a.recap, a.recapLate = a.Timeline.Recap(), true
 		a.endCompactFromIdle()
 	}
 }
@@ -597,7 +617,7 @@ func (a *Agent) Clear() {
 		if a.phase != "idle" {
 			a.enter("idle")
 			a.unseenEnd = false
-			a.recap = a.Timeline.Recap()
+			a.recap, a.recapLate = a.Timeline.Recap(), true
 			a.endCompactFromIdle()
 		}
 	})
@@ -723,6 +743,7 @@ func (a *Agent) Compacted() {
 			a.turnEnded(false)
 		}
 	})
+	a.reg.forgot(a.id)
 }
 
 func (a *Agent) setSeen(seen bool) {
@@ -763,7 +784,7 @@ func (a *Agent) SetConversation(id string) {
 	a.update(false, func() {
 		if a.conversation != "" && a.conversation != id && !a.keepTimeline {
 			a.Timeline.Clear()
-			a.recap = proto.Recap{}
+			a.recap, a.recapLate = proto.Recap{}, false
 			a.title, a.titled, a.kept = "", false, false
 			a.named = ""
 			a.naming, a.gaveUp = false, false
@@ -792,6 +813,7 @@ func (a *Agent) CutTimeline(seq int64) {
 		a.Timeline.Cut(seq)
 		a.recap = proto.Recap{}
 	})
+	a.reg.forgot(a.id)
 }
 
 // KeepTimeline has the next conversation id the provider reports go on with the timeline rather than start it
@@ -1004,15 +1026,18 @@ func (a *Agent) record(e timeline.Event) {
 	a.flushDrafts()
 	epoch, _ := a.Timeline.State()
 	if sub {
-		a.hub.PublishSubagent(proto.NewAgentStream(a.id, epoch, item))
+		a.hub.PublishSubagent(a.id, proto.NewAgentStream(a.id, epoch, item))
 	} else {
-		a.hub.Publish(proto.NewAgentStream(a.id, epoch, item))
+		a.hub.PublishFor(a.id, proto.NewAgentStream(a.id, epoch, item))
 	}
 	if a.reg.Sink != nil {
 		a.reg.Sink.Item(a.id, epoch, item)
 	}
 	if !sub && item.Kind == "result" {
 		a.ended(item.Error)
+	}
+	if !sub && item.Kind == "assistant" && a.recapLate {
+		a.resummarize(func() { a.recap = a.Timeline.Recap() })
 	}
 	// Claude notes no end for the agents a workflow left running when it stopped. Its journal, read apart from the
 	// transcript, can start one after a replay already ended the workflow.
@@ -1040,8 +1065,12 @@ func (a *Agent) record(e timeline.Event) {
 // ended keeps the first line of the turn's error, which a failed turn shows
 // whether its result comes before or after the turn ends.
 func (a *Agent) ended(err string) {
+	a.resummarize(func() { a.lastError = firstLine(err) })
+}
+
+func (a *Agent) resummarize(f func()) {
 	before := a.summary()
-	a.lastError = firstLine(err)
+	f()
 	if after := a.summary(); !reflect.DeepEqual(after, before) {
 		a.reg.summarize(after)
 	}
@@ -1077,7 +1106,7 @@ func (a *Agent) flushDrafts() {
 	clear(a.drafts)
 	epoch, _ := a.Timeline.State()
 	for _, it := range items {
-		a.hub.Publish(proto.NewAgentStream(a.id, epoch, it))
+		a.hub.PublishFor(a.id, proto.NewAgentStream(a.id, epoch, it))
 	}
 }
 

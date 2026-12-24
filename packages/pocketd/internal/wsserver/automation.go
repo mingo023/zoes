@@ -7,6 +7,7 @@ import (
 	"slices"
 
 	"pocketd/internal/automation"
+	"pocketd/internal/bots"
 	"pocketd/internal/mcp"
 	"pocketd/internal/peer"
 	"pocketd/internal/proto"
@@ -45,6 +46,11 @@ func (c *conn) pushAutomations() {
 	c.automationMu.Lock()
 	defer c.automationMu.Unlock()
 	autos, runs := c.s.Automations.Snapshot()
+	if !c.servesBots() {
+		hidden := map[string]bool{}
+		autos = slices.DeleteFunc(autos, func(a proto.Automation) bool { hidden[a.ID] = a.BotID != ""; return a.BotID != "" })
+		runs = slices.DeleteFunc(runs, func(r proto.Run) bool { return hidden[r.AutomationID] })
+	}
 	for i := range autos {
 		autos[i].WebhookURL = mcp.WebhookURL(autos[i])
 	}
@@ -67,9 +73,16 @@ func (c *conn) automation(m proto.ClientMessage) error {
 
 func (c *conn) automate(m proto.ClientMessage) error {
 	store, now := c.s.Automations, c.s.Scheduler.Now()
+	id := m.AutomationID
+	if m.Automation != nil {
+		id = m.Automation.ID
+	}
+	if old, _ := store.Automation(id); old.BotID != "" && !c.servesBots() {
+		return automation.ErrUnknown
+	}
 	switch m.Type {
 	case "automation.save":
-		if err := c.usableFolder(m.Automation.Folder); err != nil {
+		if err := c.usableHome(*m.Automation); err != nil {
 			return err
 		}
 		a := *m.Automation
@@ -99,6 +112,19 @@ var (
 	errFolderUnusable = errors.New("This folder can't be opened")
 )
 
+func (c *conn) usableHome(a proto.Automation) error {
+	if a.BotID == "" {
+		return c.usableFolder(a.Folder)
+	}
+	if !c.servesBots() {
+		return proto.ErrMalformed
+	}
+	if _, ok := c.s.Bots.Get(a.BotID); !ok {
+		return bots.ErrUnknown
+	}
+	return nil
+}
+
 func (c *conn) usableFolder(folder string) error {
 	if !slices.ContainsFunc(c.s.Projects(), func(p proto.Project) bool { return p.Path == folder }) {
 		return errUnknownProject
@@ -120,5 +146,5 @@ func automationError(id string, err error) proto.Error {
 	case errors.Is(err, automation.ErrBusy):
 		return proto.NewCodedError(id, proto.CodeAutomationBusy, err.Error(), "")
 	}
-	return proto.NewError(id, err.Error())
+	return errorReply(id, err)
 }

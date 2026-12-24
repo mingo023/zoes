@@ -16,6 +16,7 @@ use workspace::tree::Axis;
 #[derive(Clone, Copy, PartialEq, Debug)]
 pub enum Screen {
     Sessions,
+    Bots,
     Activity,
     Automations,
     Board,
@@ -85,6 +86,8 @@ pub enum Overlay {
     AddTo,
     /// The preview of an HTML page the agent left.
     Preview,
+    /// The Bots page's own dialogs.
+    Bot,
 }
 
 #[derive(Clone)]
@@ -411,8 +414,8 @@ fn bar_pad(has_lights: bool, layout: Layout, screen: Screen, lead: f32, pad: f32
     if !has_lights {
         return if layout == Layout::Focus { TOGGLE_AT } else { pad };
     }
-    // Only the lead column is left of the Sessions page; outside Focus, other screens put a column between.
-    let overhung = layout == Layout::Focus || screen == Screen::Sessions;
+    // Only the lead column is left of the Sessions and Bots pages; outside Focus, other screens put a column between.
+    let overhung = layout == Layout::Focus || matches!(screen, Screen::Sessions | Screen::Bots);
     if overhung && !lights_hidden(layout, screen) { past_lights(true, zoom, lead, pad) } else { pad }
 }
 
