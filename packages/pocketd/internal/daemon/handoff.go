@@ -204,7 +204,7 @@ func (d *Daemon) lostEntry(t *terminal.Terminal) (state.Terminal, bool) {
 		e.Account = d.Accounts.Of(provider, env)
 	}
 	if provider == providers.Claude.ID {
-		e.TranscriptPath = claude.Transcript(e.LaunchDir, e.ConversationID, env)
+		e.TranscriptPath = claude.FindTranscript(e.ConversationID, env)
 	}
 	return e, true
 }

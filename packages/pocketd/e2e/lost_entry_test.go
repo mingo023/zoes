@@ -162,6 +162,32 @@ func TestAnAgentLeftWithAnEmptySessionGetsItsOwnBack(t *testing.T) {
 	h.goesOn(chat)
 }
 
+// Claude names its transcript's folder after the one it started in, and a SessionStart after a cd reports another.
+func TestAnAgentWhoseSavedEntryIsGoneIsFollowedAfterItChangedFolder(t *testing.T) {
+	h, phone, _, chat := chatClaude(t, func(h *Harness) { h.resume = true })
+	phone.Prompt(chat, "before")
+	h.eventually("the reply", func() bool { return hasReply(phone, chat, "before") })
+	h.Stop(syscall.SIGKILL)
+	h.loseEntries()
+	store, err := orch.Open(h.Home)
+	if err != nil {
+		t.Fatal(err)
+	}
+	err = store.Tx(func(tx *orch.Tx) error {
+		_, err := tx.Exec(`UPDATE sessions SET cwd = cwd || '/sub' WHERE id = ?`, chat)
+		return err
+	})
+	store.Close()
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	h.up()
+
+	h.onlyListed(chat)
+	h.goesOn(chat)
+}
+
 func TestAnAgentDoesntGetTheSessionOfOneThatEndedBeforeItInItsTerminal(t *testing.T) {
 	h := Start(t)
 	phone := h.Owner()
