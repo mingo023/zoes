@@ -194,12 +194,10 @@ struct ComposerView: View {
 
     private var box: some View {
         ComposerBox(
-            plusLabel: "Attachments and settings", plusOpen: plusOpen, plusEnabled: !store.armed,
-            plus: {
-                Haptics.tap()
-                overlay = plusOpen ? nil : .attach
-            }
+            plusLabel: "Attachments and settings", plusEnabled: !store.armed
         ) {
+            plusMenu
+        } attached: {
             chips
             if !store.draft.references.isEmpty { references }
             if !store.draft.images.isEmpty {
@@ -276,7 +274,6 @@ struct ComposerView: View {
             }
         }
         .overlay(alignment: .topLeading) { leadingMenu.environment(\.popoverRoom, room).fixedSize(horizontal: false, vertical: true).above() }
-        .overlay(alignment: .topTrailing) { trailingMenu.above() }
     }
 
     private var references: some View {
@@ -363,39 +360,14 @@ struct ComposerView: View {
     @ViewBuilder
     private var leadingMenu: some View {
         switch overlay {
-        case .attach?:
-            plusMenu.menuTransition(.bottomLeading, reduce: reduceMotion)
         case .goal?:
             if let goal = store.summary?.goal { goalMenu(goal).menuTransition(.bottomLeading, reduce: reduceMotion) }
         case .model?:
             if let agent = store.summary { modelPicker(agent).menuTransition(.bottomLeading, reduce: reduceMotion) }
         case .effort?:
             if let agent = store.summary { effortPicker(agent).menuTransition(.bottomLeading, reduce: reduceMotion) }
-        case .access?:
-            if let access = store.summary?.access {
-                AccessMenu(choices: AccessPill.choices(launching: false), picked: access) { pickAccess($0, from: access) }
-                    .frame(width: 290)
-                    .menuTransition(.bottomLeading, reduce: reduceMotion)
-            }
         default:
             EmptyView()
-        }
-    }
-
-    @ViewBuilder
-    private var trailingMenu: some View {
-        if overlay == .send {
-            ChatMenu(items: [
-                ChatMenuItem(title: "Steer", hint: "Send into this turn", icon: .arrowUp) {
-                    overlay = nil
-                    store.press()
-                },
-                ChatMenuItem(title: "Queue", hint: "Queue for after this turn", icon: .queue) {
-                    overlay = nil
-                    store.send(queue: true)
-                },
-            ], width: 258)
-            .menuTransition(.bottomTrailing, reduce: reduceMotion)
         }
     }
 
@@ -406,7 +378,7 @@ struct ComposerView: View {
             items.append(ChatMenuItem(title: active ? "Pause" : "Resume", icon: active ? nil : .play) { sendGoal(active ? "pause" : "resume") })
         }
         items.append(ChatMenuItem(title: "Clear the goal", icon: .trash, destructive: true) { sendGoal("clear") })
-        return ChatMenu(items: items, width: 298) {
+        return ChatMenu(items: items) {
             VStack(alignment: .leading, spacing: 4) {
                 Text("Goal").font(.system(size: 13, weight: .medium)).foregroundStyle(Palette.text2.color)
                 Text(goal.objective).font(.system(size: 14)).foregroundStyle(Palette.text.color).fixedSize(horizontal: false, vertical: true)
@@ -435,46 +407,74 @@ struct ComposerView: View {
         store.goal(action)
     }
 
+    @ViewBuilder
     private var plusMenu: some View {
-        var items = AttachSource.available.map { s in
-            ChatMenuItem(title: s.title, icon: s.icon) {
-                overlay = nil
-                attachSource = s
-            }
-        }
+        AttachButtons { attachSource = $0 }
         if let agent = store.summary {
             let editable = store.hasCap(Caps.settings)
-            let (model, effort) = ModelPill.label(agent)
-            items.append(ChatMenuItem(title: "Model", value: model, enabled: editable && !ModelPill.aliases(agent.provider).isEmpty) { overlay = .model })
-            if effort != nil || !efforts.isEmpty {
-                items.append(ChatMenuItem(title: AgentName.effort(agent.provider), value: effort ?? "Default", enabled: editable && !efforts.isEmpty) { overlay = .effort })
-            }
-            if let access = agent.access, !access.isEmpty {
-                items.append(ChatMenuItem(title: "Access", value: AccessPill.label(access), enabled: store.setsAccess) { overlay = .access })
+            let (model, set) = ModelPill.label(agent)
+            let running = store.runningModel
+            let effort = set ?? running?.defaultEffort.map(ModelPill.effortLabel)
+            Section {
+                // Its name alone: a system menu wraps "Model · " before a longer one.
+                Menu {
+                    ModelChoices(models, picked: running?.value) { store.settings(model: $0) }
+                } label: {
+                    Text(running?.name ?? model)
+                    Image(systemName: "cpu")
+                }
+                .accessibilityLabel("Model, \(running?.name ?? model)")
+                .disabled(!editable || models.isEmpty)
+                if effort != nil || !store.efforts.isEmpty {
+                    Button { overlay = .effort } label: {
+                        Text("\(AgentName.effort(agent.provider)) · \(effort ?? "Default")")
+                        Image(systemName: "dial.medium")
+                    }
+                    .disabled(!editable || store.efforts.isEmpty)
+                }
+                if agent.chatOnly == true {
+                    ForEach(running?.settings ?? []) { setting in
+                        let picked = setting.picked(in: agent.options)
+                        Submenu(setting.name, value: picked?.name ?? "Default", icon: Image(systemName: "slider.horizontal.3")) {
+                            ForEach(setting.choices, id: \.value) { choice in
+                                MenuChoice(choice.name, picked: choice == picked) { store.settings(options: [setting.id: choice.value]) }
+                            }
+                        }
+                        .disabled(!editable)
+                    }
+                }
+                if let access = agent.access, !access.isEmpty {
+                    Submenu("Access", value: AccessPill.label(access), icon: AccessMenu.icon(access).image(size: 17)) {
+                        AccessMenu(choices: AccessPill.choices(launching: false), picked: access) { pickAccess($0, from: access) }
+                    }
+                    .disabled(!store.setsAccess)
+                }
+                if let (_, current) = account {
+                    Button { accountOpen = true } label: {
+                        Text("Account · \(Int(AccountPanel.peak(current)))% used")
+                        Icon.gauge.image(size: 17)
+                    }
+                }
             }
         }
-        if let (_, current) = account {
-            items.append(ChatMenuItem(title: "Account", hint: "\(current.name) · \(Int(AccountPanel.peak(current)))% used", icon: .gauge) {
-                overlay = nil
-                accountOpen = true
-            })
-        }
-        return ChatMenu(items: items, width: 270)
+    }
+
+    private var models: [ModelEffortPicker.Model] {
+        store.models.map { .init(id: $0.value, name: $0.name ?? modelName($0.value), group: ModelPill.group($0)) }
     }
 
     private func modelPicker(_ agent: AgentSummary) -> some View {
-        let aliases = ModelPill.aliases(agent.provider)
-        return PopoverCard(width: 300) {
+        PopoverCard(width: 300) {
             ModelEffortPicker(
                 provider: agent.provider, effortTitle: "", levels: [], level: 0, unsetFirst: false,
-                models: aliases.map { ModelEffortPicker.Model(id: $0, name: modelName($0)) }, model: aliases.first { ModelPill.runs(agent, $0) },
+                models: models, model: store.runningModel?.value,
                 pickLevel: { _ in }, pickModel: { store.settings(model: $0) })
         }
     }
 
     private func effortPicker(_ agent: AgentSummary) -> some View {
-        let efforts = efforts
-        let set = efforts.firstIndex { $0 == agent.effort }
+        let efforts = store.efforts
+        let set = efforts.firstIndex { $0 == agent.effort ?? store.runningModel?.defaultEffort }
         let unset = set == nil ? 1 : 0
         return PopoverCard(width: 300) {
             ModelEffortPicker(
@@ -486,19 +486,11 @@ struct ComposerView: View {
     }
 
     private func pickAccess(_ value: String, from access: String) {
-        overlay = nil
         if AccessPill.confirms(value, from: access) {
             Haptics.warning()
             confirmingFull = true
         } else {
             store.settings(access: value)
-        }
-    }
-
-    private var plusOpen: Bool {
-        switch overlay {
-        case .attach?, .model?, .effort?, .access?: true
-        default: false
         }
     }
 
@@ -594,7 +586,7 @@ struct ComposerView: View {
             if Composer.stopBesideSteer(store.action, interrupt: caps.interrupt) { GhostStop(enabled: store.online) { store.stop() } }
             SendButton(
                 action: store.action, empty: store.draft.isEmpty, allowed: caps.allows(store.action), enabled: store.online, armed: store.armed,
-                choosing: overlay == .send, choose: store.action == .steer && !store.draft.isEmpty ? { toggle(.send) } : nil
+                queue: store.action == .steer && !store.draft.isEmpty ? { store.send(queue: true) } : nil
             ) {
                 if store.action == .stop { Haptics.warning() }
                 store.press()
@@ -650,8 +642,6 @@ struct ComposerView: View {
         guard all.count > 1, let current = all.first(where: { $0.id == agent.account }) ?? all.first(where: { $0.isDefault == true }) ?? all.first else { return nil }
         return (agent, current)
     }
-
-    private var efforts: [String] { store.info?.efforts ?? [] }
 }
 
 /// The request whose sheet is open.

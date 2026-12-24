@@ -25,6 +25,8 @@ public final class HostModel: Identifiable {
     public private(set) var hello: HelloOk?
     /// Tailscale and keep-awake on the Mac, from hello.ok and each `host.changed`.
     public private(set) var hostState: HostState?
+    /// The machines the Mac is connected to, as of the last `loadMachines`.
+    public internal(set) var machines: [Machine] = []
     /// When the link last left online, or when it first dialed; nil while online.
     public private(set) var offlineSince: Date?
     /// A dial the user asked for is in flight.
@@ -105,11 +107,6 @@ public final class HostModel: Identifiable {
 
     /// In the background the phone stops being Seen at once, so pocketd pushes what ends meanwhile; in front it redials
     /// now, or checks a link that looks up is still there; after a long background it dials afresh.
-    /// Whether a turn of `provider`'s agent can be stopped, as its chat's Stop button decides.
-    public func canInterrupt(_ provider: String) -> Bool {
-        Adapter.for(provider, workspace.providers?.info(provider)?.chat).capabilities.interrupt
-    }
-
     public func scene(active: Bool) {
         self.active = active
         let connection = connection
@@ -287,6 +284,14 @@ extension ServerMessage {
 extension HostModel {
     /// This phone may answer a session's asks.
     public var canApprove: Bool { Composer.canApprove(hello?.scopes ?? []) }
+
+    /// Leaves the last list when the Mac can't say, or this phone may not start sessions there.
+    public func loadMachines() async {
+        guard let hello, hello.has(Caps.machines), hello.scopes?.contains(.spawn) == true,
+            case .machineList(let list)? = try? await connection.request(.machineList)
+        else { return }
+        machines = list.machines
+    }
 
     /// The Mac's iOS Simulator page; nil when the phone reaches the Mac off the tailnet, where the page can't load.
     public func simulatorPage(dark: Bool) async throws -> URL? {

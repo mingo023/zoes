@@ -17,9 +17,10 @@ struct CompareList: View {
     let host: HostModel
     let tree: String
     let against: String
+    @Binding var collapsed: Bool
     /// `against` names nothing; the screen falls back to the base.
     var missing: () -> Void = {}
-    @ScaledMetric(relativeTo: .body) private var rowHeight: CGFloat = GitMetrics.fileRow
+    @ScaledMetric(relativeTo: .body) private var rowHeight: CGFloat = GitMetrics.flatRow
 
     var body: some View {
         let store = host.git
@@ -27,24 +28,20 @@ struct CompareList: View {
         let rev = store.changes(tree).head?.rev
         ScrollView {
             if let totals = compare.totals, !compare.files.isEmpty {
-                Text("\(totals.files) files · +\(totals.added) −\(totals.removed)")
-                    .font(Typography.digits)
-                    .foregroundStyle(Palette.text2.color)
-                    .frame(maxWidth: .infinity, alignment: .leading)
-                    .padding(.horizontal, Space.l + Space.xs)
-                    .padding(.vertical, Space.s)
                 LazyVStack(spacing: 0) {
+                    ChangesTitle(title: "vs \(against)", files: totals.files, added: totals.added, removed: totals.removed).padding(.bottom, Space.m)
                     ForEach(compare.files, id: \.path) { f in
                         NavigationLink(value: CompareFileRoute(tree: tree, against: against, path: f.path)) {
-                            FileRow(
-                                path: f.path, oldPath: f.oldPath, status: f.status,
+                            FlatFileRow(
+                                path: f.path, status: f.status,
                                 added: f.added, removed: f.removed, binary: f.added == nil && f.status != .deleted)
+                                .padding(.trailing, FlatRow.margin)
                                 .frame(maxHeight: .infinity)
                                 .contentShape(Rectangle())
                         }
-                        .buttonStyle(.plain)
+                        .buttonStyle(RowPress())
                         .frame(height: rowHeight)
-                        .cell(first: f.path == compare.files.first?.path, last: f.path == compare.files.last?.path && compare.nextCursor == nil)
+                        .overlay(alignment: .top) { if f.path != compare.files.first?.path { RowSeparator(inset: FlatRow.textInset) } }
                     }
                     if compare.nextCursor != nil {
                         ProgressView().frame(maxWidth: .infinity).padding(.vertical, Space.l)
@@ -70,6 +67,7 @@ struct CompareList: View {
                 EmptyPane("No differences with \(against)", systemImage: "checkmark.circle")
             }
         }
+        .collapsesTitle($collapsed)
         .refreshable { await store.loadCompare(tree, against: against) }
         .task(id: CompareLoad(against: against, rev: rev)) {
             await store.loadCompare(tree, against: against)

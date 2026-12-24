@@ -192,7 +192,7 @@ public struct TurnChanges: View {
 
     private func options(_ compare: TreeCompare, _ proxy: ScrollViewProxy) -> some View {
         Menu {
-            Toggle("Wrap Lines", systemImage: "text.alignleft", isOn: $wrap)
+            MenuChoice("Wrap Lines", icon: Image(systemName: "text.alignleft"), picked: wrap) { wrap.toggle() }
             let all = Set(compare.files.map(\.path))
             let shut = all.isSubset(of: folded)
             Button(shut ? "Expand All" : "Collapse All", systemImage: shut ? "rectangle.expand.vertical" : "rectangle.compress.vertical") {
@@ -211,17 +211,18 @@ public struct TurnChanges: View {
     private func dock(_ compare: TreeCompare, _ proxy: ScrollViewProxy) -> some View {
         let paths = compare.files.map(\.path)
         let at = current.flatMap(paths.firstIndex) ?? 0
-        return HStack(spacing: Space.s) {
-            if paths.count > 1 {
-                HStack(spacing: 0) {
-                    step("Previous file", "chevron.up", at > 0 ? paths[at - 1] : nil, proxy)
-                    Text("\(at + 1) of \(compare.totals?.files ?? paths.count)").font(Typography.groupHeader).monospacedDigit()
-                        .foregroundStyle(Palette.text.color).frame(maxWidth: .infinity)
-                    step("Next file", "chevron.down", at + 1 < paths.count ? paths[at + 1] : nil, proxy)
-                }
-                .frame(height: 50)
-                .glass(in: Capsule(), interactive: true)
-                .overlay(Capsule().strokeBorder(Palette.line.color, lineWidth: Border.width))
+        func jumping(_ i: Int) -> (() -> Void)? {
+            guard paths.indices.contains(i) else { return nil }
+            return {
+                Haptics.tap()
+                jump(to: paths[i], proxy)
+            }
+        }
+        return FloatingCorner {
+            if paths.count > 1, pick == nil {
+                FileStepper(
+                    path: paths[at], paths: paths, count: compare.totals?.files ?? paths.count, previous: jumping(at - 1), next: jumping(at + 1),
+                    open: { jump(to: $0, proxy) })
             }
             Button {
                 guard let path = pick?.path ?? current ?? paths.first else { return }
@@ -229,33 +230,10 @@ public struct TurnChanges: View {
                 refer(pick?.quote.payload(path: path, change: "changed in \(title.lowercased())") ?? "@" + path)
             } label: {
                 Label(pick.map { "Ask about \($0.quote.title.lowercased())" } ?? "Ask \(who)", systemImage: "text.quote")
-                    .font(Typography.groupHeader).lineLimit(1).minimumScaleFactor(0.8)
-                    .foregroundStyle(Palette.textInverse.color)
-                    .padding(.horizontal, Space.l)
-                    .frame(maxWidth: paths.count > 1 ? nil : .infinity)
-                    .frame(height: 50)
-                    .background(Palette.text.color, in: Capsule())
+                    .minimumScaleFactor(0.8)
             }
-            .buttonStyle(.pressable)
+            .buttonStyle(BarButtonStyle(height: BarButtonStyle.small))
         }
-        .padding(.horizontal, Space.l)
-        .padding(.top, Space.xl)
-        .padding(.bottom, Space.s)
-        .background { LinearGradient(colors: [Palette.bg.color.opacity(0), Palette.bg.color], startPoint: .top, endPoint: UnitPoint(x: 0.5, y: 0.7)).ignoresSafeArea().allowsHitTesting(false) }
-    }
-
-    private func step(_ label: String, _ symbol: String, _ path: String?, _ proxy: ScrollViewProxy) -> some View {
-        Button {
-            guard let path else { return }
-            Haptics.tap()
-            jump(to: path, proxy)
-        } label: {
-            Image(systemName: symbol).font(.system(size: 14, weight: .semibold)).foregroundStyle(Palette.text.color).frame(width: 48, height: 50).contentShape(Rectangle())
-        }
-        .buttonStyle(.plain)
-        .disabled(path == nil)
-        .opacity(path == nil ? 0.35 : 1)
-        .accessibilityLabel(label)
     }
 
     private func jump(to path: String, _ proxy: ScrollViewProxy) {

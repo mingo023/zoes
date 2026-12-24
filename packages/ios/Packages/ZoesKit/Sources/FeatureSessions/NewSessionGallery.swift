@@ -19,40 +19,29 @@ public enum NewSessionGallery {
 
         func sheet(
             _ id: String, dark: Bool = false, project: StartProject = .path(Ferry.projects[0].path), place: NewSessionDraft.Place? = nil, prompt: String = typed,
-            images: Bool = true, preview: NewSessionPreview, keyboard: CGFloat = 0
+            images: Bool = true, preview: NewSessionPreview
         ) -> GalleryScene {
             scene(id, dark: dark) {
-                SheetFrame(dark: dark, keyboard: keyboard) {
+                SheetFrame(dark: dark) {
                     NewSessionView(
                         host: host, project: project, place: place, prompt: prompt, images: images ? Ferry.images() : nil, preview: preview.with(Ferry.branches))
                 }
             }
         }
 
-        let open = { (menu: NewSessionOpen) -> NewSessionPreview in var p = opus; p.open = menu; return p }
         let codex = NewSessionPreview(provider: .codex, effort: "high")
-        var codexMedium = NewSessionPreview(provider: .codex, effort: "medium")
-        codexMedium.open = .effort
-        var agent = open(.agent)
-        agent.accounts = Ferry.accounts
         let wallet = Ferry.projects[0].worktrees[1].path
 
         return [
             sheet("d4.1", preview: opus),
             sheet("d4.2", dark: true, preview: opus),
-            sheet("d4.3", preview: open(.attach)),
-            sheet("d4.4", preview: open(.access)),
             scene("d4.5") { ConfirmStandIn(host: host, typed: typed) },
             scene("d4.7") { launching },
             scene("d4.19") { queued },
             scene("d4.20") { failed },
             sheet("d4.8", place: .newLocal, preview: codex),
-            sheet("new-session-model", prompt: "", images: false, preview: open(.model)),
             sheet("new-session-empty", prompt: "", images: false, preview: opus),
             sheet("d4.16", place: .tree(wallet), prompt: "", images: false, preview: opus),
-            sheet("d4.17", prompt: "", images: false, preview: agent),
-            sheet("d4.24", prompt: "", images: false, preview: agent, keyboard: 336),
-            sheet("d4.11", preview: codexMedium),
             scene("d4.18", size: CGSize(width: 393, height: 647)) { EffortLevels() },
             scene("d5.1") { worktree(host, dark: false, source: .new) },
             scene("d5.2") {
@@ -119,11 +108,6 @@ private enum Ferry {
         current: "main",
         local: ["main", "develop", "release/3.2", "fix/wallet-retry", "feat/apple-pay"].map { Branch(name: $0, at: 1_792_000_000) }, remote: [])
 
-    static let accounts = [
-        Account(id: "work", provider: "claude", name: "work@ferry.dev", email: "work@ferry.dev", signedIn: true),
-        Account(id: "personal", provider: "claude", name: "personal@icloud.com", email: "personal@icloud.com", signedIn: true),
-    ]
-
     static func host() -> HostModel {
         HostModel.offline(hello: Sample.hello, messages: [
             .projectList(ProjectList(projects: projects)), .localList(LocalList(locals: [])), .agentProviders(providers),
@@ -168,7 +152,7 @@ private enum Ferry {
         draft.prompt = "Add backoff to wallet connect"
         draft.name = "wallet-retry-2"
         draft.base = "main"
-        host.workspace.add(draft.plan(taken: [], localId: "", localName: "", neverAsks: false), requestId: "launch", title: draft.prompt, place: nil)
+        host.workspace.add(draft.plan(taken: [], localId: "", localName: "", neverAsks: false), requestId: "launch", title: draft.prompt, place: nil, draft: draft)
         host.apply(steps.map { .message(.agentProgress(.init(requestId: "launch", step: $0))) })
         var shown = host.workspace.creations["launch"]!
         let each: [TimeInterval] = [0.8, 0.2, 1.9, 0.5, 0.1, 1.8]
@@ -178,14 +162,13 @@ private enum Ferry {
             shown.error = ServerError(message: "Couldn't create the worktree", detail: "fatal: 'wallet-retry-2' is already checked out")
             shown.ended = shown.started.addingTimeInterval(took)
         }
-        return LaunchProgress(host: host, mac: Sample.mac, requestId: "launch", shown: shown)
+        return NewSessionView(host: host, starting: "launch", preview: NewSessionPreview(creation: shown)) { text, _ in AnyView(Text(text).frame(maxWidth: .infinity, alignment: .trailing)) }
     }
 }
 
 @MainActor
 private struct SheetFrame<Content: View>: View {
     let dark: Bool
-    var keyboard: CGFloat = 0
     @ViewBuilder let content: Content
 
     var body: some View {
@@ -194,7 +177,7 @@ private struct SheetFrame<Content: View>: View {
             Color.black.ignoresSafeArea()
             DitherBackground(Dither.home(dark: dark)).frame(height: 420).frame(maxHeight: .infinity, alignment: .top).opacity(0.9)
             content
-                .safeAreaPadding(.bottom, 26 + keyboard)
+                .safeAreaPadding(.bottom, 26)
                 .frame(height: 796)
                 .background(Palette.bg.color)
                 .clipShape(shape)

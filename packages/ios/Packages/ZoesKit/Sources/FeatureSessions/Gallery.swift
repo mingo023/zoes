@@ -11,12 +11,6 @@ public enum SessionsGallery {
         [
             scene("d2.1", height: 1205) { home($0) },
             scene("d2.2", height: 1205, dark: true) { home($0) },
-            scene("d2.3") { home($0, swiped: ["swiftdata", "calendar"]) },
-            scene("d2.4") { host in
-                home(host).overlay(alignment: .topLeading) {
-                    MacSwitcherCard(sampleMacs).padding(.top, 154).padding(.leading, Space.l)
-                }
-            },
             scene("d2.5") { host in
                 let view = HomeView(host: host, mac: Sample.mac, open: { _ in })
                 return home(host).overlay(alignment: .topTrailing) {
@@ -46,24 +40,17 @@ public enum SessionsGallery {
                                 action: "Delete Thread")
                 }
             },
-            scene("d2.12") { home($0, scope: .threads, swiped: ["sqlite"]) },
             scene("d2.13") { home($0, scope: .project(HomeSample.ferry)) },
             scene("d2.14") { home($0, scope: .threads) },
             scene("d2.15") { host in
                 let view = HomeView(host: host, mac: Sample.mac, open: { _ in })
                 let ferry = host.homeList().sections[0]
                 return home(host, scope: .project(HomeSample.ferry)).overlay(alignment: .topTrailing) {
-                    MenuCard([MenuSection(items: view.projectChoices(ferry, newSession: false).map(\.item))], width: 230)
-                        .padding(.top, 424).padding(.trailing, Space.l)
+                    MenuCard([MenuSection(items: view.projectChoices(ferry).map(\.item)), MenuSection(items: view.treesChoices(ferry).map(\.item))], width: 260)
+                        .padding(.top, 160).padding(.trailing, Space.l)
                 }
             },
-            scene("d2.16") { home($0, scope: .project(HomeSample.ferry), swiped: [HomeSample.applePay, "backoff"]) },
-            scene("d2.17", height: 1000) { host in
-                home(host, scope: .project(HomeSample.ferry), swiped: ["pay"]).overlay(alignment: .topTrailing) {
-                    MenuCard([MenuSection(items: SessionActions.more(host.sessions.session("pay")!, canStop: true, action: .constant(nil)).map(\.item))], width: 220)
-                        .padding(.top, 775).padding(.trailing, 70)
-                }
-            },
+            scene("trees") { phone(TreesView(host: $0, mac: Sample.mac, project: HomeSample.ferry, open: { _ in })) },
             scene("d3.1") { tree($0, HomeSample.walletRetry) },
             scene("d3.2") { host in
                 tree(host, HomeSample.applePay).overlay(alignment: .topTrailing) {
@@ -82,8 +69,8 @@ public enum SessionsGallery {
         }]
     }
 
-    @MainActor static func home(_ host: HostModel, scope: Scope = .all, swiped: Set<String> = [], query: String = "", saved: Bool = false) -> some View {
-        phone(HomeView(host: host, mac: Sample.mac, open: { _ in }, scope: scope, swiped: swiped, query: query, showsSaved: saved)).environment(\.macSwitch, sampleMacs)
+    @MainActor static func home(_ host: HostModel, scope: Scope = .all, query: String = "", saved: Bool = false) -> some View {
+        phone(HomeView(host: host, mac: Sample.mac, open: { _ in }, scope: scope, query: query, showsSaved: saved)).environment(\.macSwitch, sampleMacs)
     }
 
     /// The design's three Macs (2.4), the first one's.

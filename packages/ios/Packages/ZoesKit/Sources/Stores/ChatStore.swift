@@ -52,6 +52,7 @@ public final class ChatStore: HostStore {
     public var suggest = Suggest()
     public private(set) var btw: Btw?
     public private(set) var accounts: [Account] = []
+    private var listedModels: [AgentModel] = []
     /// Why the last send went nowhere, for the footer.
     public private(set) var notice: String?
     public var draft = Draft() { didSet { persist() } }
@@ -76,6 +77,10 @@ public final class ChatStore: HostStore {
     /// Bumped by each send now, `steers` by each send into the running turn: the chat goes back to its end on either.
     public private(set) var sends = 0
     public private(set) var steers = 0
+    /// The chat opens in the place of the screen its session started on, with the first prompt where that had it: at the top.
+    @ObservationIgnored public var opensOnPrompt = false
+    /// That screen's composer had the keyboard, which the chat's takes over.
+    @ObservationIgnored public var opensTyping = false
     public private(set) var mcpOffered = false
     /// Sub-agents and commands at work after their turn ended, and the sub-agents the map shows: worked out once per
     /// refold, so the composer doesn't walk the transcript on each keystroke.
@@ -252,6 +257,10 @@ public final class ChatStore: HostStore {
             return true
         case .agentProviders(let p):
             providers = p
+            return true
+        case .agentModels(let m):
+            guard m.provider == provider else { return false }
+            listedModels = m.models
             return true
         case .checkpointList(let list):
             guard list.agentId == agentId else { return false }
@@ -451,6 +460,9 @@ public final class ChatStore: HostStore {
         fetch()
         if providers == nil { request(.agentProviders()) { [weak self] in _ = self?.apply($0) } }
         loadCheckpoints()
+        if hasCap(Caps.models), listedModels.isEmpty, !provider.isEmpty {
+            request(.agentModels(.init(provider: provider)), timeout: .seconds(60)) { [weak self] in _ = self?.apply($0) }
+        }
         if let agent = summary, agent.chatOnly == true {
             request(.accountList(.init(provider: agent.provider))) { [weak self] reply in
                 if case .accountList(let list) = reply { self?.accounts = list.accounts }
@@ -522,6 +534,12 @@ public final class ChatStore: HostStore {
     public var adapter: Adapter { Adapter.for(provider, info?.chat) }
 
     public var info: ProviderInfo? { providers?.info(provider) }
+
+    public var models: [AgentModel] { ModelPill.offered(provider, listed: listedModels) }
+
+    public var runningModel: AgentModel? { summary.flatMap { ModelPill.running($0, of: models) } }
+
+    public var efforts: [String] { ModelPill.efforts(runningModel, info) }
 
     public var capabilities: Capabilities { adapter.capabilities }
 
@@ -622,8 +640,8 @@ public final class ChatStore: HostStore {
     /// Runs a command the phone does itself.
     func runLocal(_ local: ChatModel.Local, _ arg: String) {
         switch (local, arg) {
-        case (.model, "") where ModelPill.aliases(provider).isEmpty: notice = Composer.noChoices("/model", provider: provider)
-        case (.effort, "") where (info?.efforts ?? []).isEmpty: notice = Composer.noChoices("/effort", provider: provider)
+        case (.model, "") where models.isEmpty: notice = Composer.noChoices("/model", provider: provider)
+        case (.effort, "") where efforts.isEmpty: notice = Composer.noChoices("/effort", provider: provider)
         case (.model, ""), (.effort, ""): settingsMenu = local
         case (.new, let prompt): startNewSession(prompt)
         case (.btw, ""): break
@@ -853,8 +871,8 @@ public final class ChatStore: HostStore {
 
     // MARK: Settings, side questions, servers
 
-    public func settings(model: String? = nil, effort: String? = nil, access: String? = nil) {
-        request(.agentSettings(.init(agentId: agentId, model: model, effort: effort, access: access))) { _ in } failed: { [weak self] error in
+    public func settings(model: String? = nil, effort: String? = nil, access: String? = nil, options: [String: String]? = nil) {
+        request(.agentSettings(.init(agentId: agentId, model: model, effort: effort, access: access, options: options))) { _ in } failed: { [weak self] error in
             self?.notice = error
         }
     }

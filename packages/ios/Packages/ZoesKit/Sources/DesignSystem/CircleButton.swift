@@ -48,10 +48,11 @@ private struct CircleFace: ViewModifier {
     let ghost: Bool
 
     func body(content: Content) -> some View {
-        Group {
-            if ghost { content } else { content.glass(in: Circle(), interactive: true) }
+        if ghost {
+            content.overlay(Circle().strokeBorder(Palette.line.color, lineWidth: Border.width))
+        } else {
+            content.glass(in: Circle(), interactive: true)
         }
-        .overlay(Circle().strokeBorder(Palette.line.color, lineWidth: Border.width))
     }
 }
 

@@ -101,13 +101,28 @@ struct NavigatorTests {
         #expect(nav.sessionsPath == [.chat(mac: "studio", agentId: "a2")])
     }
 
-    @Test("New Session opens as a sheet over the current screen, not on the stack")
-    func newSessionSheet() {
+    @Test("New Session is a screen on the stack, and the chat it starts takes its place, so Back skips it", arguments: [
+        Route.newSession(mac: "mbp", project: "/p", place: "/p/wt", prompt: "Fix it"), .starting(mac: "mbp", requestId: "r-1"),
+    ])
+    func newSessionScreen(_ screen: Route) {
         let nav = Navigator()
-        nav.sessionsPath = [.chat(mac: "mbp", agentId: "a1")]
-        nav.push(.newSession(mac: "mbp", project: "/p", place: "/p/wt", prompt: "Fix it"))
-        #expect(nav.sheet == .newSession(mac: "mbp", project: "/p", place: "/p/wt", prompt: "Fix it"))
-        #expect(nav.sessionsPath == [.chat(mac: "mbp", agentId: "a1")])
+        nav.select(mac: "d1")
+        let old = Route.chat(mac: "mbp", agentId: "a1")
+        nav.sessionsPath = [old]
+        nav.push(screen)
+        #expect(nav.sessionsPath == [old, screen])
+        nav.show(.agent(mac: "mbp", agentId: "a2"), macs: [online])
+        #expect(nav.sessionsPath == [old, .chat(mac: "mbp", agentId: "a2")])
+    }
+
+    @Test("a new session's screen isn't restored, as what was typed on it is gone")
+    func newSessionNotRestored() throws {
+        let nav = Navigator()
+        nav.select(mac: "d1")
+        nav.sessionsPath = [.project(mac: "mbp", path: "/p"), .newSession(mac: "mbp", project: "/p"), .starting(mac: "mbp", requestId: "r-1")]
+        let back = Navigator()
+        back.restore(try #require(nav.encoded()), macs: [online])
+        #expect(back.sessionsPath == [.project(mac: "mbp", path: "/p")])
     }
 
     @Test("opening a chat already on the stack goes back to it rather than pushing it again")

@@ -29,17 +29,32 @@ enum SessionText {
         }
     }
 
-    /// What a session's row says it waits for or is doing; nil when its branch says more.
-    static func ask(_ s: AgentSummary, _ status: Status, requests: [PermissionRequest]) -> String? {
+    /// What a session's row says it wants or is doing, in its status' colour; nil when where it runs says more.
+    static func state(_ s: AgentSummary, _ status: Status, requests: [PermissionRequest]) -> SessionLine.Part? {
         switch status {
-        case .needsYou:
-            guard let first = requests.first else { return status.label }
-            let questions = questionCount(first)
-            return questions == 0 ? "Needs approval" : questions == 1 ? "1 question" : "\(questions) questions"
-        case .failed: return status.label
-        case .done: return "Ready to review"
-        case .working: return s.activity.flatMap { $0.isEmpty ? nil : $0 }
-        default: return nil
+        case .needsYou: .state(requests.first.map(want) ?? "Needs you", Palette.amber)
+        case .failed: .state("Stopped with an error", Palette.red)
+        case .done: .state("Done", Palette.green)
+        case .working: s.activity.flatMap { $0.isEmpty ? nil : .text($0) }
+        case .idle: nil
+        }
+    }
+
+    /// "Wants to run a command", or how many questions it asks; `ask` says it in full.
+    static func want(_ p: PermissionRequest) -> String {
+        switch p.detail {
+        case .shell: "Wants to run a command"
+        case .read: "Wants to read a file"
+        case .edit: "Wants to edit a file"
+        case .write: "Wants to write a file"
+        case .search: "Wants to search"
+        case .task: "Wants to start an agent"
+        case .other, .unknown:
+            switch questionCount(p) {
+            case 0: "Needs approval"
+            case 1: "1 question"
+            case let count: "\(count) questions"
+            }
         }
     }
 
@@ -146,6 +161,14 @@ enum SessionText {
         case .worktree(let path, _): return path.split(separator: "/").last.map(String.init) ?? path
         case .local: return [project, "Local"].compactMap(\.self).joined(separator: " · ")
         }
+    }
+
+    /// Where a start runs, as its chat's bar will say it: its branch, or its worktree's name until it has one.
+    static func launchPlace(_ plan: LaunchPlan, project: Project?) -> String {
+        if case .worktree(let path, _) = plan.spec.checkout, plan.worktree == nil, let branch = project?.worktrees.first(where: { $0.path == path })?.branch, !branch.isEmpty {
+            return branch
+        }
+        return launchWhere(plan, project: project?.name).components(separatedBy: " from ")[0]
     }
 
     /// A launch step as the desktop labels it (`Step::label` in `pocket/src/creating.rs`).

@@ -1,4 +1,5 @@
 import AttachUI
+import ChatModel
 import DesignSystem
 import Domain
 import Stores
@@ -7,14 +8,17 @@ import Wire
 
 extension NewSessionView {
     var composer: some View {
-        ComposerBox(plusLabel: "Attachments and access", plusOpen: open == .attach || open == .access, plus: { toggle(open == .access ? .access : .attach) }) {
-            if !images.list.isEmpty {
+        ComposerBox(plusLabel: "Attachments and access", plusEnabled: !starting) {
+            AttachButtons { attachSource = $0 }
+            Section { accessChoice }
+        } attached: {
+            if !images.list.isEmpty && !starting {
                 AttachmentStrip(images: images.list, locked: false, detach: { images.detach($0) }, retry: { images.retry($0) })
                     .padding([.horizontal, .top], Space.m)
             }
         } editor: {
-            let hint = "Message \(AgentName.label(draft.provider.rawValue))"
-            TextField(hint, text: $draft.prompt, prompt: Text(hint).foregroundStyle(Palette.text3.color), axis: .vertical)
+            let hint = starting ? Composer.placeholder : "Message \(AgentName.label(draft.provider.rawValue))"
+            TextField(hint, text: starting ? $next : $draft.prompt, prompt: Text(hint).foregroundStyle(Palette.text3.color), axis: .vertical)
                 .lineLimit(1...8)
                 .textStyle(.body)
                 .foregroundStyle(Palette.text.color)
@@ -51,133 +55,172 @@ extension NewSessionView {
     // MARK: Setup
 
     var setup: some View {
-        let shape = RoundedRectangle(cornerRadius: 22, style: .continuous)
-        return VStack(spacing: Space.m) {
-            VStack(spacing: 0) {
+        VStack(spacing: Space.m) {
+            card {
                 machineRow
                 line
                 projectRow
-                line
+                if project != nil {
+                    line
+                    placeRow
+                    if draft.place == .newWorktree {
+                        line
+                        branchRow
+                    }
+                }
+            }
+            card {
                 agentRow
-                if !ModelPicks.models(draft.provider).isEmpty {
+                if !models.isEmpty {
                     line
                     modelRow
                 }
-                if info?.efforts.isEmpty == false {
+                if !efforts.isEmpty {
                     line
                     effortRow
                 }
-            }
-            .buttonStyle(.plain)
-            .glass(in: shape)
-            .overlay(shape.strokeBorder(Palette.line.color, lineWidth: Border.width))
-            if project != nil {
-                placeSegments
-                if draft.place == .newWorktree { branchButton }
+                if draft.chat {
+                    ForEach(pickedModel?.settings ?? []) { setting in
+                        line
+                        settingRow(setting)
+                    }
+                }
             }
         }
+    }
+
+    private func card<Rows: View>(@ViewBuilder _ rows: () -> Rows) -> some View {
+        VStack(spacing: 0, content: rows)
+            .opensMenu()
+            .glass(in: RoundedRectangle(cornerRadius: 22, style: .continuous))
     }
 
     private var line: some View { Palette.line.color.frame(height: Border.width).padding(.leading, Space.l) }
 
     @ViewBuilder
     private var machineRow: some View {
-        if hosts.count > 1 { machineMenu } else { machineLabel }
-    }
-
-    private var machineLabel: some View {
-        SetupRow("Machine", value: host.name, picks: hosts.count > 1) { Icon.laptop.image(size: 17).font(.system(size: 14)) }
-    }
-
-    private var machineMenu: some View {
-        Menu {
-            ForEach(hosts, id: \.id) { other in
-                Button { pick(host: other) } label: {
-                    Text(other.name)
-                    if other.link != .online { Text(other.reachability(at: .now).label) }
-                    if other.id == host.id { Image(systemName: "checkmark") }
+        if hosts.count > 1 {
+            Menu {
+                ForEach(hosts) { other in
+                    MenuChoice(other.name, detail: other.reachability(at: .now).label, icon: Icon.laptop.image(size: 17), picked: other.id == host.id) { pick(host: other) }
                 }
-            }
-        } label: {
+            } label: { machineLabel }
+        } else {
             machineLabel
         }
     }
 
-    private var projectRow: some View {
-        let own = workspace.ownProjects
-        let picks = own.count > 1 || (project == nil && !own.isEmpty)
-        return Menu {
-            ForEach(own, id: \.path) { item in
-                Button { draft.pick(project: item.path) } label: {
-                    Text(item.name)
-                    if item.path == draft.project { Image(systemName: "checkmark") }
-                }
-            }
-        } label: {
-            SetupRow("Project", value: project?.name ?? "No project", picks: picks) {
-                if let project { ProjectIcon(face(project.name), size: 20) }
-            }
-        }
-        .disabled(!picks)
-    }
-
-    private var agentRow: some View {
-        Button { toggle(.agent) } label: {
-            SetupRow("Agent", value: AgentPicker.name(draft.provider.rawValue)) { AgentTile(draft.provider.rawValue, size: 20) }
-        }
-        .sheet(isPresented: opened(.agent)) {
-            agentMenu.presentationDetents([.medium, .large]).presentationDragIndicator(.visible)
-        }
-    }
-
-    private var modelRow: some View {
-        Button { toggle(.model) } label: { SetupRow("Model", value: draft.model.map(modelName) ?? "Default") { EmptyView() } }
-            .popover(isPresented: opened(.model), arrowEdge: .top) {
-                picker(levels: [], models: ModelPicks.models(draft.provider)).presentationCompactAdaptation(.popover)
-            }
-    }
-
-    private var effortRow: some View {
-        let efforts = info?.efforts ?? []
-        return Button { toggle(.effort) } label: {
-            SetupRow(AgentName.effort(draft.provider.rawValue), value: draft.effort.map(ModelPicks.levelName) ?? "Default") { EmptyView() }
-        }
-        .popover(isPresented: opened(.effort), arrowEdge: .top) {
-            picker(levels: ModelPicks.levels(efforts), models: []).presentationCompactAdaptation(.popover)
-        }
-    }
-
-    private func opened(_ menu: NewSessionOpen) -> Binding<Bool> {
-        Binding(get: { open == menu }, set: { if !$0, open == menu { open = nil } })
+    private var machineLabel: some View {
+        SetupRow("Machine", value: host.name, mark: hosts.count > 1 ? .picks : nil) { Icon.laptop.image(size: 17).font(.system(size: 14)) }
     }
 
     @ViewBuilder
-    private var placeSegments: some View {
-        let options = (existing.map { [$0] } ?? []) + places
-        if options.count > 1 {
-            SegmentedControl(options.map { Segment("\($0.place)", title: $0.label) }, selected: "\((options.first { $0.place == draft.place } ?? options[0]).place)") { id in
-                Haptics.tap()
-                if let option = options.first(where: { "\($0.place)" == id }) { draft.place = option.place }
-            }
-        } else if let only = options.first {
-            Label { Text(only.label) } icon: { only.symbol.image(size: 14) }.font(Typography.footnote).foregroundStyle(Palette.text2.color)
+    private var projectRow: some View {
+        let own = workspace.ownProjects
+        if own.count > 1 || (project == nil && !own.isEmpty) {
+            Menu {
+                ForEach(own, id: \.path) { other in
+                    MenuChoice(other.name, detail: FileText.home(other.path), icon: MenuTile.project(face(other.name), scheme), picked: other.path == draft.project) {
+                        draft.pick(project: other.path)
+                    }
+                }
+            } label: { projectLabel(mark: .picks) }
+        } else {
+            projectLabel(mark: nil)
         }
     }
 
-    private var branchButton: some View {
-        Button { worktreeOptions = true } label: {
-            HStack(spacing: 5) {
-                branchIcon.image(size: 13).font(.system(size: 12))
-                Text("From \(Text(branchLabel).font(.system(size: 13, weight: .medium, design: .monospaced)))").lineLimit(1).truncationMode(.middle)
-                Image(systemName: "chevron.right").font(.system(size: 9, weight: .semibold)).foregroundStyle(Palette.text3.color)
-            }
-            .font(.system(size: 14))
-            .foregroundStyle(Palette.text2.color)
-            .hitTarget()
+    private func projectLabel(mark: SetupMark?) -> some View {
+        SetupRow("Project", value: project?.name ?? "No project", mark: mark) {
+            if let project { ProjectIcon(face(project.name), size: 20) }
         }
-        .buttonStyle(.pressable)
-        .padding(.vertical, -6)
-        .accessibilityLabel("Starts from \(branchLabel)")
+    }
+
+    @ViewBuilder
+    private var placeRow: some View {
+        let options = (existing.map { [$0] } ?? []) + places
+        if let picked = options.first(where: { $0.place == draft.place }) ?? options.first {
+            if options.count > 1 {
+                Menu {
+                    ForEach(options) { option in
+                        MenuChoice(option.label, detail: option.hint, icon: option.symbol.image(size: 17), picked: option.place == picked.place) { draft.place = option.place }
+                    }
+                } label: { placeLabel(picked, mark: .picks) }
+            } else {
+                placeLabel(picked, mark: nil)
+            }
+        }
+    }
+
+    private func placeLabel(_ option: Places.Option, mark: SetupMark?) -> some View {
+        SetupRow("Run in", value: option.label, mark: mark) { option.symbol.image(size: 15) }
+    }
+
+    private var branchRow: some View {
+        Button { worktreeOptions = true } label: {
+            SetupRow("From", value: branchLabel, mark: .opens) { branchIcon.image(size: 15).font(.system(size: 13)) }
+        }
+    }
+
+    private var agentRow: some View {
+        let available = providers?.providers.filter(\.available).map(\.id) ?? []
+        let named = accounts.map { AgentPicker.Account(id: $0.id, name: SessionText.account($0)) }
+        return Menu {
+            AgentPicker(
+                agents: available, provider: draft.provider.rawValue, supportsPlan: info?.plan == true, plan: $draft.plan, chat: $draft.chat,
+                accounts: named.isEmpty ? [] : [.init(id: nil, name: "Default Account")] + named, account: draft.account,
+                pick: { draft.pick(provider: ProviderId(rawValue: $0)) }, pickAccount: { draft.account = $0 })
+        } label: {
+            SetupRow("Agent", value: AgentPicker.name(draft.provider.rawValue)) { AgentTile(draft.provider.rawValue, size: 20) }
+        }
+    }
+
+    private var models: [ModelEffortPicker.Model] { ModelPicks.models(draft.provider, listed: workspace.models[draft.provider.rawValue] ?? []) }
+
+    private var modelRow: some View {
+        Menu {
+            ModelChoices(models, picked: draft.model ?? "") {
+                draft.model = $0.isEmpty ? nil : $0
+                draft.keepSupported(info, listed: workspace.models[draft.provider.rawValue])
+            }
+        } label: {
+            SetupRow("Model", value: draft.model.map { id in models.first { $0.id == id }?.name ?? modelName(id) } ?? "Default") { EmptyView() }
+        }
+    }
+
+    private var pickedModel: AgentModel? { workspace.models[draft.provider.rawValue]?.first { $0.value == draft.model } }
+
+    private var efforts: [String] { ModelPill.efforts(pickedModel, info) }
+
+    private func settingRow(_ setting: ModelSetting) -> some View {
+        let picked = setting.picked(in: draft.options)
+        return Menu {
+            ForEach(setting.choices, id: \.value) { choice in
+                MenuChoice(choice.name, picked: choice == picked) { draft.options[setting.id] = choice.value }
+            }
+        } label: {
+            SetupRow(setting.name, value: picked?.name ?? "Default") { EmptyView() }
+        }
+    }
+
+    private var effortRow: some View {
+        let efforts = efforts
+        let level = ModelPicks.level(of: draft.effort, in: efforts)
+        return Button {
+            focused = false
+            effortOpen.toggle()
+        } label: {
+            SetupRow(AgentName.effort(draft.provider.rawValue), value: (draft.effort ?? pickedModel?.defaultEffort).map(ModelPicks.levelName) ?? "Default") { EmptyView() }
+        }
+        .popover(isPresented: $effortOpen, arrowEdge: .top) {
+            ModelEffortPicker(
+                provider: draft.provider.rawValue, effortTitle: AgentName.effort(draft.provider.rawValue), levels: ModelPicks.levels(efforts), level: level,
+                levelHint: ModelPicks.hint(level: level, efforts: efforts), models: [], model: nil,
+                pickLevel: { draft.effort = ModelPicks.effort(at: $0, in: efforts) }, pickModel: { _ in }
+            )
+            .frame(width: 310)
+            .presentationCompactAdaptation(.popover)
+        }
     }
 
     private var branchIcon: Icon {
@@ -192,60 +235,22 @@ extension NewSessionView {
         }
     }
 
-    // MARK: Menus
-
+    /// An agent that never asks before a tool has only Full, so nothing to pick.
     @ViewBuilder
-    var composerMenu: some View {
-        Group {
-            switch open {
-            case .attach?: plusMenu
-            case .access?: AccessMenu(choices: AccessPill.choices(launching: true), picked: draft.access.rawValue, pick: pickAccess).frame(width: 290)
-            default: EmptyView()
+    private var accessChoice: some View {
+        let access = draft.access(neverAsks: neverAsks).rawValue
+        let icon = AccessMenu.icon(access).image(size: 17)
+        if neverAsks {
+            Button {} label: {
+                Text("Access · \(AccessPill.label(access))")
+                icon
+            }
+            .disabled(true)
+        } else {
+            Submenu("Access", value: AccessPill.label(access), icon: icon) {
+                AccessMenu(choices: AccessPill.choices(launching: true), picked: access, pick: pickAccess)
             }
         }
-        .transition(.scale(scale: 0.92, anchor: .bottomLeading).combined(with: .opacity))
-    }
-
-    private var plusMenu: some View {
-        let images = AttachSource.available.map { source in
-            CardChoice(id: source.id, title: source.title, leading: Self.glyph(source.icon)) {
-                open = nil
-                attachSource = source
-            }
-        }
-        // An agent that never asks before a tool has only Full, so nothing to pick.
-        let access = CardChoice(
-            id: "access", title: "Access", hint: AccessPill.label(draft.access(neverAsks: neverAsks).rawValue), leading: Self.glyph(AccessMenu.icon(draft.access(neverAsks: neverAsks).rawValue))
-        ) { open = neverAsks ? nil : .access }
-        return CardChoiceMenu(groups: [images, [access]], width: 250)
-    }
-
-    private var agentMenu: some View {
-        let available = providers?.providers.filter(\.available).map(\.id) ?? []
-        let named = accounts.map { AgentPicker.Account(id: $0.id, name: SessionText.account($0)) }
-        return AgentPicker(
-            agents: available, provider: draft.provider.rawValue, supportsPlan: info?.plan == true, plan: $draft.plan, chat: $draft.chat,
-            accounts: named.isEmpty ? [] : [.init(id: nil, name: "Default Account")] + named, account: draft.account,
-            pick: { draft.pick(provider: ProviderId(rawValue: $0)) }, pickAccount: { draft.account = $0 })
-    }
-
-    private func picker(levels: [String], models: [ModelEffortPicker.Model]) -> some View {
-        let efforts = info?.efforts ?? []
-        let level = ModelPicks.level(of: draft.effort, in: efforts)
-        return ModelEffortPicker(
-            provider: draft.provider.rawValue, effortTitle: AgentName.effort(draft.provider.rawValue), levels: levels, level: level, unsetFirst: true,
-            levelHint: ModelPicks.hint(level: level, efforts: efforts), models: models, model: draft.model ?? "",
-            pickLevel: { draft.effort = ModelPicks.effort(at: $0, in: efforts) },
-            pickModel: {
-                draft.model = $0.isEmpty ? nil : $0
-                open = nil
-            }
-        )
-        .frame(width: 310)
-    }
-
-    private static func glyph(_ icon: Icon) -> AnyView {
-        AnyView(icon.image(size: 18).font(.system(size: 16)).foregroundStyle(Palette.text2.color))
     }
 }
 
@@ -259,25 +264,29 @@ extension Places.Option {
     }
 }
 
-extension View {
-    /// Draws this view above the top edge of the view it is an overlay of, `gap` clear of it, whatever its height.
-    func anchoredAbove(gap: CGFloat) -> some View {
-        fixedSize(horizontal: false, vertical: true).frame(height: 0, alignment: .bottom).offset(y: -gap)
-    }
+extension EnvironmentValues {
+    /// The keyboard is up, and every choice should still show over it.
+    @Entry var tightSetup = false
+}
+
+private enum SetupMark: String {
+    case picks = "chevron.up.chevron.down"
+    case opens = "chevron.right"
 }
 
 @MainActor
 private struct SetupRow<Leading: View>: View {
     let title: String
     let value: String
-    let picks: Bool
+    let mark: SetupMark?
     let leading: Leading
     @Environment(\.dynamicTypeSize) private var typeSize
+    @Environment(\.tightSetup) private var tight
 
-    init(_ title: String, value: String, picks: Bool = true, @ViewBuilder leading: () -> Leading) {
+    init(_ title: String, value: String, mark: SetupMark? = .picks, @ViewBuilder leading: () -> Leading) {
         self.title = title
         self.value = value
-        self.picks = picks
+        self.mark = mark
         self.leading = leading()
     }
 
@@ -289,15 +298,15 @@ private struct SetupRow<Leading: View>: View {
             if !stacks { Spacer(minLength: Space.m) }
             HStack(spacing: Space.s) {
                 leading.accessibilityHidden(true)
-                Text(value).fontWeight(.medium).foregroundStyle(Palette.text.color).lineLimit(stacks ? 2 : 1).multilineTextAlignment(.leading)
+                Text(value).fontWeight(.medium).foregroundStyle(Palette.text.color).lineLimit(stacks ? 2 : 1).truncationMode(.middle).multilineTextAlignment(.leading)
                 if stacks { Spacer(minLength: 0) }
-                if picks { Image(systemName: "chevron.up.chevron.down").font(.system(size: 11, weight: .semibold)).foregroundStyle(Palette.text3.color) }
+                if let mark { Image(systemName: mark.rawValue).font(.system(size: 11, weight: .semibold)).foregroundStyle(Palette.text3.color) }
             }
         }
         .font(Typography.callout)
         .padding(.horizontal, Space.l)
         .padding(.vertical, stacks ? Space.s : 0)
-        .frame(minHeight: 48)
+        .frame(minHeight: tight ? HitTarget.minimum : 48)
         .contentShape(Rectangle())
         .accessibilityElement(children: .combine)
     }

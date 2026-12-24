@@ -242,12 +242,11 @@ public enum ChatGallery {
             },
             frame("6.6", overlay: .background) { wallet(WalletChat.running(background: 3), goal: goal("paused")) },
             frame("6.13", overlay: .goal) { wallet(WalletChat.solo, goal: goal("active")) },
-            frame("6.14", height: 924, overlay: .send) {
+            frame("6.14", height: 924) {
                 let s = wallet(WalletChat.solo)
                 s.draft.text = "Also cap the delay at 10s"
                 return s
             },
-            frame("6.15", overlay: .more) { wallet(WalletChat.solo) },
             frame("6.16", overlay: .context) { wallet(WalletChat.solo) },
             frame("6.7") {
                 let s = settled()
@@ -284,7 +283,6 @@ public enum ChatGallery {
                 s.draft.text = "Also check how @conn"
                 return s
             },
-            frame("6.9", overlay: .attach) { settled() },
             agent("7.1", height: 942, running: true),
             agent("7.3", running: false),
             GalleryScene("d7.2", size: CGSize(width: 393, height: 890)) {

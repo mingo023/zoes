@@ -2,8 +2,8 @@ import SwiftUI
 
 extension View {
     /// Liquid Glass where the OS has it (iOS 26), a material otherwise, and a solid surface with Reduce Transparency on.
-    /// Interactive glass flexes and lights under a touch.
-    public func glass<S: Shape>(in shape: S, interactive: Bool = false) -> some View {
+    /// Interactive glass flexes and lights under a touch. Liquid Glass draws its own edge; the others get a hairline.
+    public func glass<S: InsettableShape>(in shape: S, interactive: Bool = false) -> some View {
         modifier(Glass(shape: shape, interactive: interactive))
     }
 
@@ -27,23 +27,30 @@ extension View {
     }
 }
 
-private struct Glass<S: Shape>: ViewModifier {
+private struct Glass<S: InsettableShape>: ViewModifier {
     let shape: S
     let interactive: Bool
     @Environment(\.accessibilityReduceTransparency) private var reduceTransparency
 
+    private var edge: some View { shape.strokeBorder(Palette.line.color, lineWidth: Border.width) }
+
     func body(content: Content) -> some View {
         if reduceTransparency {
-            content.background(Palette.surface.color, in: shape)
+            content.background(Palette.surface.color, in: shape).overlay(edge)
         } else {
             #if os(iOS) && compiler(>=6.2)
                 if #available(iOS 26, *) {
-                    content.glassEffect(.regular.interactive(interactive), in: shape)
+                    if interactive {
+                        content.glassEffect(.regular.interactive(), in: shape)
+                    } else {
+                        // Behind the content, not on it: a `Menu` opened from inside a glass view morphs out of all of it, which hides it.
+                        content.background { Color.clear.glassEffect(.regular, in: shape) }
+                    }
                 } else {
-                    content.background(.regularMaterial, in: shape)
+                    content.background(.regularMaterial, in: shape).overlay(edge)
                 }
             #else
-                content.background(.regularMaterial, in: shape)
+                content.background(.regularMaterial, in: shape).overlay(edge)
             #endif
         }
     }

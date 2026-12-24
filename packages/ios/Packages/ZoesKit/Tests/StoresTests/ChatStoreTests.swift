@@ -263,6 +263,18 @@ struct ChatStoreTests {
         #expect(pi.settingsMenu == .effort, "Pi lists its levels")
     }
 
+    @Test("a chat offers the efforts of the model it runs, not its agent's")
+    func effortsFollowTheModel() {
+        let c = ChatStore(agentId: "a1")
+        var running = agent()
+        running.model = "claude-opus-5-6"
+        c.seed(running, requests: [], hello: Sample.hello)
+        _ = c.apply(.agentProviders(Sample.providers))
+        let agents = c.efforts
+        _ = c.apply(.agentModels(.init(provider: "claude", models: [AgentModel(value: "opus", resolved: "claude-opus-5-6", efforts: ["low", "ultra"])])))
+        #expect(!agents.isEmpty && c.efforts == ["low", "ultra"])
+    }
+
     @Test("picking /mcp leaves the caret after the tag it puts in")
     func pickMcp() {
         let c = chat([])

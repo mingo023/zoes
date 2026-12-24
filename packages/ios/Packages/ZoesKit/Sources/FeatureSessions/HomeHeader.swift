@@ -27,26 +27,14 @@ public struct HomeBar: View {
 @MainActor
 struct HomeHeader: View {
     let host: HostModel
-    @State private var showsMacs = false
     @Environment(\.macSwitch) private var macSwitch
 
     var body: some View {
         if let macSwitch {
-            Button {
-                Haptics.tap()
-                showsMacs.toggle()
-            } label: {
-                label
-            }
-            .buttonStyle(.pressable)
-            .accessibilityLabel("Machine: \(host.name)")
-            .accessibilityValue(host.reachability(at: .now).label + (macSwitch.othersWaiting ? ", another machine has sessions up next" : ""))
-            .popover(isPresented: $showsMacs, arrowEdge: .top) {
-                // A row's press switches Macs or pushes, and the card goes with it.
-                MacSwitcherCard(macSwitch)
-                    .simultaneousGesture(TapGesture().onEnded { showsMacs = false })
-                    .presentationCompactAdaptation(.popover)
-            }
+            Menu { MacSwitchMenu(macSwitch: macSwitch) } label: { label }
+                .opensMenu()
+                .accessibilityLabel("Machine: \(host.name)")
+                .accessibilityValue(host.reachability(at: .now).label + (macSwitch.othersWaiting ? ", another machine has sessions up next" : ""))
         } else {
             label.accessibilityElement(children: .combine)
         }
@@ -72,7 +60,6 @@ struct HomeHeader: View {
         .padding(.trailing, 14)
         .frame(minHeight: HitTarget.minimum)
         .glass(in: Capsule(), interactive: macSwitch != nil)
-        .overlay(Capsule().strokeBorder(Palette.line.color, lineWidth: Border.width))
         .contentShape(Capsule())
     }
 

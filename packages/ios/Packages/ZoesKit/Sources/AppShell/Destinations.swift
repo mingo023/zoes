@@ -19,7 +19,7 @@ struct Destination: View {
     let pair: @MainActor () -> Void
     let open: @MainActor (Route) -> Void
     let leave: @MainActor (String) -> Void
-    /// Shows the reconnecting banner under the bar; the iPad's column shows its own.
+    /// Shows the reconnecting banner under the bar; the iPad's column and a new session show their own.
     var banner = false
 
     var body: some View {
@@ -35,7 +35,7 @@ struct Destination: View {
                     .id(ObjectIdentifier(host))
                     .safeAreaInset(edge: .top, spacing: 0) {
                         VStack(spacing: 0) {
-                            if banner { ConnectionBanner(host: host).padding(.horizontal, Space.l) }
+                            if banner && !route.startsSession { ConnectionBanner(host: host).padding(.horizontal, Space.l) }
                             EndedStrip(app: app, host: host)
                         }
                     }
@@ -50,8 +50,10 @@ struct Destination: View {
         _ route: Route, _ host: HostModel, open: @escaping @MainActor (Route) -> Void, leave: @escaping @MainActor (String) -> Void
     ) -> some View {
         switch route {
-        case .sessions, .project, .worktree, .local, .newSession, .automations:
+        case .sessions, .project, .trees, .worktree, .local, .automations:
             SessionsView(host: host, route: route, open: open, leave: leave)
+        case .newSession, .starting:
+            NewSessionScreen(host: host, route: route) { text, images in AnyView(SentPrompt(text: text, images: images)) }
         case .chat(_, let agentId):
             ChatView(
                 host: host, agentId: agentId,

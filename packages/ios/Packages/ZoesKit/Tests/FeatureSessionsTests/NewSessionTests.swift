@@ -29,11 +29,12 @@ struct NewSessionTests {
         #expect(ModelPicks.hint(level: 3, efforts: efforts) == "Thinks deeper before answering")
     }
 
-    @Test("Claude offers Default and its models, the other agents none")
+    @Test("Claude offers Default and its models until the Mac lists them, the other agents none")
     func models() {
         #expect(ModelPicks.models(.claude).map(\.name) == ["Default", "Opus", "Sonnet", "Haiku"])
         #expect(ModelPicks.models(.claude).first?.id == "")
         #expect(ModelPicks.models(.codex).isEmpty)
+        #expect(ModelPicks.models(.codex, listed: [AgentModel(value: "gpt-6-sol"), AgentModel(value: "luna", name: "GPT-5.6-Luna")]).map(\.name) == ["Default", "GPT 6 Sol", "GPT-5.6-Luna"])
     }
 
     @Test("a folder in a home directory reads from ~, any other as it is")

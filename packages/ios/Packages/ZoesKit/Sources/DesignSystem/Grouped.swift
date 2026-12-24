@@ -99,54 +99,10 @@ private struct SearchFace: ViewModifier {
 
     func body(content: Content) -> some View {
         if floating {
-            content.glass(in: Capsule(), interactive: true).overlay(Capsule().strokeBorder(Palette.line.color, lineWidth: Border.width)).floatingShadow()
+            content.glass(in: Capsule()).floatingShadow()
         } else {
             content.cardBackground()
         }
-    }
-}
-
-/// A row that pushes `value`, without the disclosure chevron a `NavigationLink` row draws: the list's rows are
-/// plainly places to go, and the chevron costs every title its width.
-@MainActor
-public struct PushRow<Content: View>: View {
-    let value: Route
-    let content: Content
-    @Environment(\.showInDetail) private var showInDetail
-
-    public init(value: Route, @ViewBuilder content: () -> Content) {
-        self.value = value
-        self.content = content()
-    }
-
-    public var body: some View {
-        if let showInDetail {
-            Button { showInDetail(value) } label: {
-                content.frame(maxWidth: .infinity, alignment: .leading).contentShape(Rectangle())
-            }
-            .buttonStyle(.plain)
-        } else {
-            link
-        }
-    }
-
-    @ViewBuilder
-    private var link: some View {
-        #if os(iOS)
-            if #available(iOS 26, *) {
-                NavigationLink(value: value) { content }.navigationLinkIndicatorVisibility(.hidden)
-            } else {
-                // Before iOS 26 only a link hidden behind the row drops the chevron; VoiceOver reads it as a button.
-                ZStack(alignment: .leading) {
-                    NavigationLink(value: value) { EmptyView() }.opacity(0)
-                    content
-                }
-                .accessibilityElement(children: .combine)
-                .accessibilityAddTraits(.isButton)
-            }
-        #else
-            NavigationLink(value: value) { content }
-        #endif
     }
 }
 
@@ -182,30 +138,5 @@ public struct NoBarTitle: ToolbarContent {
 
     public var body: some ToolbarContent {
         ToolbarItem(placement: .principal) { Color.clear.frame(width: 1, height: 1) }
-    }
-}
-
-/// A navigation bar's title with a quieter line under it.
-@MainActor
-public struct BarTitle: View {
-    let title: String
-    let detail: String?
-    let mono: Bool
-    let truncation: Text.TruncationMode
-
-    public init(_ title: String, detail: String?, mono: Bool = true, truncation: Text.TruncationMode = .middle) {
-        self.title = title
-        self.detail = detail
-        self.mono = mono
-        self.truncation = truncation
-    }
-
-    public var body: some View {
-        VStack(spacing: 2) {
-            Text(title).font(TextStyle.rowTitle.weight(.semibold).font).foregroundStyle(Palette.text.color).lineLimit(1).truncationMode(.middle)
-            if let detail {
-                Text(detail).font(mono ? Typography.branch : Typography.meta).foregroundStyle(Palette.text2.color).lineLimit(1).truncationMode(truncation)
-            }
-        }
     }
 }

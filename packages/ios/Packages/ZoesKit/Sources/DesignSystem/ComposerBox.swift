@@ -2,24 +2,21 @@ import SwiftUI
 
 /// The composer a chat and a new session share: what's attached, then +, the editor and its action on one line that grows upward.
 @MainActor
-public struct ComposerBox<Attached: View, Editor: View, Trailing: View>: View {
+public struct ComposerBox<Plus: View, Attached: View, Editor: View, Trailing: View>: View {
     let plusLabel: String
-    let plusOpen: Bool
     let plusEnabled: Bool
-    let plus: () -> Void
+    let plus: Plus
     let attached: Attached
     let editor: Editor
     let trailing: Trailing
-    @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
     public init(
-        plusLabel: String, plusOpen: Bool, plusEnabled: Bool = true, plus: @escaping () -> Void, @ViewBuilder attached: () -> Attached,
+        plusLabel: String, plusEnabled: Bool = true, @ViewBuilder plus: () -> Plus, @ViewBuilder attached: () -> Attached,
         @ViewBuilder editor: () -> Editor, @ViewBuilder trailing: () -> Trailing
     ) {
         self.plusLabel = plusLabel
-        self.plusOpen = plusOpen
         self.plusEnabled = plusEnabled
-        self.plus = plus
+        self.plus = plus()
         self.attached = attached()
         self.editor = editor()
         self.trailing = trailing()
@@ -29,13 +26,11 @@ public struct ComposerBox<Attached: View, Editor: View, Trailing: View>: View {
         VStack(alignment: .leading, spacing: 0) {
             attached
             HStack(alignment: .bottom, spacing: 0) {
-                Button(action: plus) {
+                Menu { plus } label: {
                     Icon.plus.image(size: 20).font(.system(size: 19, weight: .regular)).foregroundStyle(Palette.text2.color)
-                        .rotationEffect(.degrees(plusOpen ? 45 : 0))
-                        .animation(reduceMotion ? nil : .spring(duration: 0.25, bounce: 0.15), value: plusOpen)
                         .hitTarget()
                 }
-                .buttonStyle(.pressable)
+                .opensMenu()
                 .disabled(!plusEnabled)
                 .accessibilityLabel(plusLabel)
                 editor
@@ -55,7 +50,6 @@ extension View {
     public func composerCard() -> some View {
         let shape = RoundedRectangle(cornerRadius: Radius.composer, style: .continuous)
         return glass(in: shape)
-            .overlay(shape.strokeBorder(Palette.line.color, lineWidth: Border.width))
             .floatingShadow()
     }
 }

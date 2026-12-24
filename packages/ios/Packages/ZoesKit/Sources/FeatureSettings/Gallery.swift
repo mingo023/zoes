@@ -31,6 +31,15 @@ public enum SettingsGallery {
                 GalleryScene("settings\(suffix)", dark: dark) {
                     AnyView(NavigationStack { SettingsView(app: sampleApp(), pair: {}) })
                 },
+                GalleryScene("settings-machines\(suffix)", dark: dark) {
+                    let app = sampleApp()
+                    app.hosts[0].preview(machines: [
+                        Machine(id: "gpu", name: "gpu-server", hostId: "h2", online: true, tailnet: true, projects: 1),
+                        Machine(id: "nas", name: "old-nas", hostId: "h3", online: true, tailnet: false, projects: 0),
+                        Machine(id: "pi", name: "lab-pi", online: false, tailnet: false, projects: 0),
+                    ])
+                    return AnyView(NavigationStack { SettingsView(app: app, pair: {}) })
+                },
                 GalleryScene("settings-mac-offline\(suffix)", dark: dark) {
                     let app = sampleApp()
                     return AnyView(NavigationStack { MacSettingsView(app: app, host: app.hosts[1]) })

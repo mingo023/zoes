@@ -45,6 +45,27 @@ public enum AttachSource: String, CaseIterable, Identifiable, Sendable {
     }
 }
 
+extension EnvironmentValues {
+    @Entry fileprivate var attachSources: [AttachSource] = []
+}
+
+/// The ways to add an image, in a system menu inside `attachPickers`.
+@MainActor
+public struct AttachButtons: View {
+    let pick: (AttachSource) -> Void
+    @Environment(\.attachSources) private var sources
+
+    public init(pick: @escaping (AttachSource) -> Void) {
+        self.pick = pick
+    }
+
+    public var body: some View {
+        ForEach(sources) { source in
+            Button { pick(source) } label: { Label { Text(source.title) } icon: { source.icon.image(size: 17) } }
+        }
+    }
+}
+
 /// Adding an image from Photos, the camera, Files or the clipboard. `attach` takes its data, a file name, and a
 /// thumbnail; reading, encoding and the thumbnail happen off the main actor.
 @MainActor
@@ -78,11 +99,16 @@ private struct AttachPickers: ViewModifier {
     let unreadable: () -> Void
     #if os(iOS)
         @State private var photos: [PhotosPickerItem] = []
+        @State private var sources = AttachSource.available
+        @Environment(\.scenePhase) private var scenePhase
     #endif
 
     func body(content: Content) -> some View {
         #if os(iOS)
             content
+                .environment(\.attachSources, sources)
+                .onChange(of: scenePhase) { _, _ in sources = AttachSource.available }
+                .onReceive(NotificationCenter.default.publisher(for: UIPasteboard.changedNotification)) { _ in sources = AttachSource.available }
                 .photosPicker(isPresented: shows(.photos), selection: $photos, maxSelectionCount: 4, matching: .images)
                 .onChange(of: photos) { _, items in
                     guard !items.isEmpty else { return }
@@ -114,7 +140,7 @@ private struct AttachPickers: ViewModifier {
                     AttachMenu.pasteClipboard(to: attach)
                 }
         #else
-            content
+            content.environment(\.attachSources, AttachSource.available)
         #endif
     }
 

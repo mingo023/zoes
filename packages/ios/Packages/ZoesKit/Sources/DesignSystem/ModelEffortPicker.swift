@@ -69,10 +69,13 @@ public struct ModelEffortPicker: View {
     public struct Model: Hashable, Identifiable, Sendable {
         public let id: String
         public let name: String
+        /// The submenu it goes in; nil for the first list.
+        public let group: String?
 
-        public init(id: String, name: String) {
+        public init(id: String, name: String, group: String? = nil) {
             self.id = id
             self.name = name
+            self.group = group
         }
     }
 

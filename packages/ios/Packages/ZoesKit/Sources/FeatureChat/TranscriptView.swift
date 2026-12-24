@@ -69,7 +69,7 @@ final class ScrollState {
     var olderBuilt = false
 }
 
-/// The jump pill, read only by its overlay: a change to it redraws that, not the list.
+/// The jump button, read only by its overlay: a change to it redraws that, not the list.
 @MainActor
 @Observable
 final class Floating {
@@ -202,6 +202,12 @@ struct TranscriptView: View {
                     if let startAt {
                         scroll.start = startAt
                     } else {
+                        if store.opensOnPrompt {
+                            store.opensOnPrompt = false
+                            scroll.heldSteers = store.steers
+                            scroll.sentAt = Date.timeIntervalSinceReferenceDate
+                            hold(scroll.frames)
+                        }
                         proxy.scrollTo(endId, anchor: .bottom)
                     }
                 }
@@ -245,7 +251,7 @@ struct TranscriptView: View {
 
     // MARK: Scrolling
 
-    /// Rows moved: the jump pill follows, and the list keeps to the tail if it was there.
+    /// Rows moved: the jump button follows, and the list keeps to the tail if it was there.
     private func laidOut(_ frames: [RowFrame]) {
         if let start = scroll.start, !frames.isEmpty {
             scroll.start = nil
@@ -392,6 +398,8 @@ struct TranscriptView: View {
             // The animation's own completion fires at once for a scroll, so the glide is timed.
             try? await Task.sleep(for: .seconds(Glide.duration + 0.05))
             scroll.gliding = false
+            // The glide's last layout came while the button held still for it, and none may follow.
+            floating.jump = jumpVisibility(wasShown: floating.jump, distance: scroll.distance)
             // Rows that grew meanwhile (the agent starting) moved the end past where the glide lands.
             guard scroll.following, abs(scroll.distance) > 2 else { return }
             withAnimation(reduceMotion ? nil : .smooth(duration: 0.25)) {
@@ -505,7 +513,7 @@ private struct JumpOverlay: View {
 
     var body: some View {
         ZStack {
-            if floating.jump { JumpPill(action: action).padding(.bottom, Space.m) }
+            if floating.jump { JumpButton(action: action).padding(.bottom, Space.m) }
         }
         .animation(.timingCurve(0.22, 1, 0.36, 1, duration: 0.18), value: floating.jump)
     }

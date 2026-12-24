@@ -54,7 +54,7 @@ struct ChatScreen: View {
             VStack(spacing: 0) {
                 ChatHeader(
                     title: store.summary?.title ?? "Chat", subtitle: ChatTitle.subtitle(store.summary, busy: store.busy, mac: machine),
-                    branch: store.summary?.branch, git: git, context: store.summary.flatMap(ContextMeter.context), hasMore: !more.isEmpty,
+                    branch: store.summary?.branch, git: git, context: store.summary.flatMap(ContextMeter.context), more: more,
                     overlay: $overlay)
                 TranscriptView(store: store, openLink: openLink, openAgent: openAgent, showDetails: { present(TurnDetails(id: $0)) }, showCall: reveal(call:), startAt: startAt)
                     .overlay(alignment: .top) { Fade(down: true).frame(height: 20) }
@@ -82,6 +82,10 @@ struct ChatScreen: View {
         .screenBackground()
         .hidesNavigationBar()
         .viewed(store, live: live)
+        .onAppear {
+            if store.opensTyping { focus = true }
+            store.opensTyping = false
+        }
         .onChange(of: store.sends) { _, _ in focus = false }
         .onChange(of: store.steers) { _, _ in focus = false }
         .onChange(of: store.revealing, initial: true) { _, id in
@@ -115,10 +119,6 @@ struct ChatScreen: View {
     @ViewBuilder
     private var topOverlay: some View {
         switch overlay {
-        case .more?:
-            ChatMenu(items: more.map { item in ChatMenuItem(title: item.title, hint: item.liveHint?(), icon: item.icon) { overlay = nil; item.action() } })
-                .padding(.trailing, Space.l)
-                .menuTransition(.topTrailing, reduce: reduceMotion)
         case .context?:
             if let (used, window) = store.summary.flatMap(ContextMeter.context) {
                 ContextCard(used: used, window: window)
