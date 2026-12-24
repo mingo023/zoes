@@ -14,8 +14,6 @@ pub(crate) struct Frame {
     pub(super) side: Option<AnyElement>,
     pub(super) tree: String,
     pub(super) bar: BarFrame,
-    /// What a washed space fills the framed pane area with.
-    pub(super) fill: Option<Hsla>,
     pub(super) banner: Option<Div>,
     pub(super) ghost: Option<Lead>,
     pub(super) draw: Drawing,
@@ -127,7 +125,6 @@ impl Desktop {
             side,
             tree: tree.to_string(),
             bar,
-            fill: None,
             banner: self.agents.observe_only().then(observe_banner),
             ghost,
             draw: Drawing { panes, seams: self.overlay.is_none(), menus: self.panel_menus(cx), lead: None, trail: None },
@@ -149,7 +146,7 @@ impl Desktop {
             bar.toggle = bar.toggle.map(|t| t.bg(crate::field::veil()));
         }
         let form = self.new_form.clone().into_any_element();
-        self.panels.update(cx, |p, _| p.page(bar, None, side, form))
+        self.panels.update(cx, |p, _| p.page(bar, side, form))
     }
 
     fn dress(&mut self, tree: &str, pane: &Pane<Tab>, window: &mut Window, cx: &mut Context<Self>) -> Dress {
