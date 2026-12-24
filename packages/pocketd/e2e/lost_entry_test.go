@@ -9,6 +9,7 @@ import (
 	"testing"
 	"time"
 
+	"pocketd/internal/ops"
 	"pocketd/internal/orch"
 	"pocketd/internal/state"
 )
@@ -61,7 +62,7 @@ func TestAnAgentWhoseSavedEntryIsGoneKeepsItsSession(t *testing.T) {
 	if created.Type != "agent.created" {
 		t.Fatalf("got %s", created.Raw)
 	}
-	inTerm := created.AgentID
+	inTerm, term := created.AgentID, created.TerminalID
 	h.WaitScreen(created.TerminalID, "fake claude ready")
 	for _, id := range []string{chat, inTerm} {
 		phone.Prompt(id, "before")
@@ -79,6 +80,10 @@ func TestAnAgentWhoseSavedEntryIsGoneKeepsItsSession(t *testing.T) {
 
 	h.goesOn(chat)
 	h.goesOn(inTerm)
+	f, _ := state.Load(state.Path(h.Home))
+	if i := slices.IndexFunc(f.Terminals, func(e state.Terminal) bool { return e.TerminalID == term }); i < 0 || f.Terminals[i].Typed {
+		t.Fatalf("the agent Zoes launched is saved as the user's: %+v", f.Terminals)
+	}
 }
 
 func TestACodexWhoseSavedEntryIsGoneKeepsItsSession(t *testing.T) {
@@ -92,6 +97,37 @@ func TestACodexWhoseSavedEntryIsGoneKeepsItsSession(t *testing.T) {
 
 	h.onlyListed(chat)
 	h.goesOn(chat)
+}
+
+func TestAnAgentTypedWhereZoesLaunchedOneIsStillTheUsers(t *testing.T) {
+	h := Start(t, launchReady(""))
+	phone := h.Owner()
+	create(phone, "r1", inRepo(h, map[string]any{}))
+	created := reply(phone, "agent.created", "error")
+	if created.Type != "agent.created" {
+		t.Fatalf("got %s", created.Raw)
+	}
+	term := created.TerminalID
+	h.WaitScreen(term, "fake claude ready")
+	c := h.Ops()
+	c.Send(ops.Msg{Op: "input", ID: term, Data: []byte{0x04}})
+	h.eventually("the launched claude gone", func() bool { return len(listed(phone)) == 0 })
+	c.Send(ops.Msg{Op: "input", ID: term, Data: []byte("claude --dangerously-skip-permissions\r")})
+	typed := phone.WaitFor("the typed claude", func(m Message) bool {
+		return m.Type == "agent.update" && m.Agent.TerminalID == term && m.Agent.ID != created.AgentID && m.Agent.ProviderSessionID != ""
+	}).Agent.ID
+	savedAsTheirs := func() bool {
+		f, _ := state.Load(state.Path(h.Home))
+		return len(f.Terminals) == 1 && f.Terminals[0].AgentID == typed && f.Terminals[0].Typed && f.Terminals[0].Launch.Access == "full"
+	}
+	h.eventually("its entry saved as the user's, with full access", savedAsTheirs)
+
+	h.Stop(syscall.SIGKILL)
+	h.loseEntries()
+	h.up()
+
+	h.onlyListed(typed)
+	h.eventually("the entry saved again as it was", savedAsTheirs)
 }
 
 // What a pocketd that lost the entry leaves: the session closed, and an empty one in its Terminal per restart.

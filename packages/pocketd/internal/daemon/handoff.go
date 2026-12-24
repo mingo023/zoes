@@ -194,10 +194,17 @@ func (d *Daemon) lostEntry(t *terminal.Terminal) (state.Terminal, bool) {
 		return state.Terminal{}, false
 	}
 	e.Cols, e.Rows, e.Local = info.Cols, info.Rows, info.Local
+	// An agent Pocket launched shares the group of the Terminal's own process. Once it exits a login shell takes over,
+	// which gives an agent typed there a group of its own.
 	_, byPocket := launched(provider, info.Args)
-	e.Typed = !byPocket && !e.Chat
+	pgid, _ := t.Pgrp()
+	e.Typed = !e.Chat && (!byPocket || pgid != t.Pid())
+	env := proc.WithEnv(p).Env
+	if d.Accounts != nil {
+		e.Account = d.Accounts.Of(provider, env)
+	}
 	if provider == providers.Claude.ID {
-		e.TranscriptPath = claude.Transcript(e.LaunchDir, e.ConversationID, proc.WithEnv(p).Env)
+		e.TranscriptPath = claude.Transcript(e.LaunchDir, e.ConversationID, env)
 	}
 	return e, true
 }
