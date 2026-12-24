@@ -218,7 +218,7 @@ private struct BrowsedLink: Identifiable {
         private var hasBack = false
         private var hasPage = false
         @ObservationIgnored private var asked: URL?
-        /// From a tapped link until its page comes: WebKit doesn't report its redirects, or its load out of a new window, as taps.
+        /// From a tapped link or Try Again until the page comes: WebKit reports its redirects, and a load made here, as a script's.
         @ObservationIgnored private var followingTap = false
         @ObservationIgnored private var observations: [NSKeyValueObservation] = []
 
@@ -254,6 +254,7 @@ private struct BrowsedLink: Identifiable {
         func open(_ url: URL) {
             asked = url
             self.url = url
+            followingTap = true
             view.load(URLRequest(url: url))
         }
 
@@ -323,7 +324,7 @@ private struct BrowsedLink: Identifiable {
         func webView(_ webView: WKWebView, decidePolicyFor action: WKNavigationAction) async -> WKNavigationActionPolicy {
             guard action.targetFrame?.isMainFrame ?? true, let url = action.request.url else { return .allow }
             let onFile = file != nil && (webView.url?.isFileURL ?? true)
-            let tapped = action.navigationType == .linkActivated || followingTap
+            let tapped = [.linkActivated, .backForward].contains(action.navigationType) || followingTap
             switch BrowserLink.move(to: url, tapped: tapped, onFile: onFile, file: file) {
             case .load:
                 if tapped, BrowserLink.isWeb(url) { followingTap = true }
