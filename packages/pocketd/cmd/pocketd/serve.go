@@ -96,7 +96,9 @@ func serve(sock, handed string) error {
 	}
 	var held *lock.Lock
 	if inherited.LockFD > 0 {
-		held = lock.Adopt(inherited.LockFD, home)
+		if held, err = lock.Adopt(inherited.LockFD, home); err != nil {
+			return err
+		}
 	} else if held, err = acquire(home, retired); err != nil {
 		return err
 	}
