@@ -30,12 +30,14 @@ extension EnvironmentValues {
 public struct NewSessionScreen: View {
     let host: HostModel
     let route: Route
+    let picked: (HostModel) -> Void
     let sent: (String, [String]) -> AnyView
 
-    /// `sent` draws a sent prompt and its images' paths as the chat does.
-    public init(host: HostModel, route: Route, sent: @escaping (String, [String]) -> AnyView) {
+    /// `picked` hears which machine it starts on after another is picked; `sent` draws a sent prompt and its images' paths as the chat does.
+    public init(host: HostModel, route: Route, picked: @escaping (HostModel) -> Void, sent: @escaping (String, [String]) -> AnyView) {
         self.host = host
         self.route = route
+        self.picked = picked
         self.sent = sent
     }
 
@@ -44,9 +46,9 @@ public struct NewSessionScreen: View {
         case .newSession(_, let project, let place, let prompt):
             NewSessionView(
                 host: host, project: project.map(StartProject.path) ?? .first,
-                place: place.map { Places.place(key: $0, locals: host.workspace.locals) }, prompt: prompt ?? "", sent: sent)
+                place: place.map { Places.place(key: $0, locals: host.workspace.locals) }, prompt: prompt ?? "", picked: picked, sent: sent)
         case .starting(_, let requestId):
-            NewSessionView(host: host, starting: requestId, sent: sent)
+            NewSessionView(host: host, starting: requestId, picked: picked, sent: sent)
         default:
             EmptyView()
         }
@@ -57,6 +59,7 @@ public struct NewSessionScreen: View {
 struct NewSessionView: View {
     @State private(set) var host: HostModel
     let preview: NewSessionPreview
+    let picked: (HostModel) -> Void
     let sent: (String, [String]) -> AnyView
     @State var confirmingFull = false
     /// The machine's agents came since it was picked, and the draft was checked against them.
@@ -89,10 +92,11 @@ struct NewSessionView: View {
 
     init(
         host: HostModel, project: StartProject, place: NewSessionDraft.Place?, prompt: String = "", images: LaunchImages? = nil,
-        preview: NewSessionPreview = NewSessionPreview(), sent: @escaping (String, [String]) -> AnyView = { text, _ in AnyView(Text(text)) }
+        preview: NewSessionPreview = NewSessionPreview(), picked: @escaping (HostModel) -> Void = { _ in }, sent: @escaping (String, [String]) -> AnyView = { text, _ in AnyView(Text(text)) }
     ) {
         _host = State(initialValue: host)
         self.preview = preview
+        self.picked = picked
         self.sent = sent
         var draft = NewSessionDraft(project: project.path(in: host.workspace), place: place ?? .newWorktree)
         draft.seed = Int.random(in: 0..<1_000_000)
@@ -103,10 +107,11 @@ struct NewSessionView: View {
         _images = State(initialValue: images ?? LaunchImages(files: host.files, macName: host.name))
     }
 
-    init(host: HostModel, starting requestId: String, preview: NewSessionPreview = NewSessionPreview(), sent: @escaping (String, [String]) -> AnyView) {
+    init(host: HostModel, starting requestId: String, preview: NewSessionPreview = NewSessionPreview(), picked: @escaping (HostModel) -> Void = { _ in }, sent: @escaping (String, [String]) -> AnyView) {
         let creation = preview.creation ?? host.workspace.creations[requestId]
         _host = State(initialValue: host)
         self.preview = preview
+        self.picked = picked
         self.sent = sent
         _draft = State(initialValue: creation?.draft ?? NewSessionDraft(project: creation?.project ?? "", place: .newWorktree))
         _images = State(initialValue: creation?.images ?? LaunchImages(files: host.files, macName: host.name))
@@ -166,10 +171,16 @@ struct NewSessionView: View {
         }
         .onChange(of: workspace.ownProjects.map(\.path)) { _, paths in
             guard let wantedProject, !paths.isEmpty else { return }
-            draft.move(from: wantedProject, to: workspace.ownProjects)
+            draft.move(from: wantedProject, to: workspace.ownProjects, listed: workspace.models[draft.provider.rawValue] ?? [])
             self.wantedProject = nil
         }
         .onChange(of: places) { _, _ in settlePlace() }
+        .onChange(of: hosts.map(ObjectIdentifier.init)) { _, _ in
+            // Trying again or pairing again replaces a machine's link.
+            guard !starting, !hosts.contains(where: { $0 === host }),
+                  let again = hosts.first(where: { $0.credentials.host == host.credentials.host }) else { return }
+            pick(host: again)
+        }
         .onChange(of: online) { _, online in
             if online && !checked {
                 Task { await load() }
@@ -284,10 +295,11 @@ struct NewSessionView: View {
     var hosts: [HostModel] { launchHosts.isEmpty ? [host] : launchHosts }
 
     func pick(host new: HostModel) {
-        guard new.id != host.id else { return }
+        guard new !== host else { return }
         let name = project?.name
         images = images.moved(to: new.files, macName: new.name)
         host = new
+        picked(new)
         providersError = nil
         draft.move(from: name, to: new.workspace.ownProjects, listed: new.workspace.models[draft.provider.rawValue] ?? [])
         wantedProject = draft.project.isEmpty ? name ?? "" : nil

@@ -21,6 +21,8 @@ struct Destination: View {
     let leave: @MainActor (String) -> Void
     /// Shows the reconnecting banner under the bar; the iPad's column and a new session show their own.
     var banner = false
+    /// The machine picked on a new session, when it isn't the route's.
+    @State private var picked: HostModel?
 
     var body: some View {
         switch route {
@@ -31,14 +33,15 @@ struct Destination: View {
         default:
             if let mac = route.mac, let host = app.host(mac: mac) {
                 // A Mac dialed again is a new host, so the screen's stores bind to it afresh.
-                Self.screen(route, host, open: open, leave: leave)
+                Self.screen(route, host, open: open, leave: leave, picked: { picked = $0 })
                     .id(ObjectIdentifier(host))
                     .safeAreaInset(edge: .top, spacing: 0) {
                         VStack(spacing: 0) {
                             if banner && !route.startsSession { ConnectionBanner(host: host).padding(.horizontal, Space.l) }
-                            EndedStrip(app: app, host: host)
+                            EndedStrip(app: app, host: picked ?? host)
                         }
                     }
+                    .onChange(of: ObjectIdentifier(host)) { picked = nil }
             } else {
                 EmptyState("This machine isn’t paired", mood: .stuck, detail: "Pair it again from Settings.").fullScreen()
             }
@@ -47,13 +50,14 @@ struct Destination: View {
 
     @ViewBuilder
     static func screen(
-        _ route: Route, _ host: HostModel, open: @escaping @MainActor (Route) -> Void, leave: @escaping @MainActor (String) -> Void
+        _ route: Route, _ host: HostModel, open: @escaping @MainActor (Route) -> Void, leave: @escaping @MainActor (String) -> Void,
+        picked: @escaping @MainActor (HostModel) -> Void
     ) -> some View {
         switch route {
         case .sessions, .project, .trees, .worktree, .local, .automations:
             SessionsView(host: host, route: route, open: open, leave: leave)
         case .newSession, .starting:
-            NewSessionScreen(host: host, route: route) { text, images in AnyView(SentPrompt(text: text, images: images)) }
+            NewSessionScreen(host: host, route: route, picked: picked) { text, images in AnyView(SentPrompt(text: text, images: images)) }
         case .chat(_, let agentId):
             ChatView(
                 host: host, agentId: agentId,
