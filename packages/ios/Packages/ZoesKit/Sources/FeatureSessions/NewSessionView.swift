@@ -109,7 +109,7 @@ struct NewSessionView: View {
         self.preview = preview
         self.sent = sent
         _draft = State(initialValue: creation?.draft ?? NewSessionDraft(project: creation?.project ?? "", place: .newWorktree))
-        _images = State(initialValue: LaunchImages(files: host.files, macName: host.name, list: creation?.images ?? []))
+        _images = State(initialValue: creation?.images ?? LaunchImages(files: host.files, macName: host.name))
         _requestId = State(initialValue: requestId)
     }
 
@@ -335,6 +335,7 @@ struct NewSessionView: View {
     }
 
     func attach(_ data: Data, _ name: String, _ thumbnail: Data?) {
+        guard !starting else { return }
         images.attach(data, name: name, thumbnail: thumbnail)
     }
 
@@ -388,7 +389,7 @@ struct NewSessionView: View {
             images: images.list.paths)
         workspace.add(
             plan, requestId: id, title: Self.title(draft.prompt), place: Self.key(plan.spec.checkout, makesWorktree: plan.worktree != nil),
-            draft: draft, images: images.list)
+            draft: draft, images: images)
         focused = false
         rise = composerTop ?? 0
         withAnimation(.easeOut(duration: 0.32)) { requestId = id }

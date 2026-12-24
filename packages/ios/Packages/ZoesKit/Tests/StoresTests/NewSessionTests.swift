@@ -217,6 +217,14 @@ struct NewSessionTests {
         #expect(images.list[0].path == "/studio/a.png")
     }
 
+    @Test("a failed start set up again still has its images to send another machine")
+    @MainActor func failedStartKeepsImages() {
+        let images = LaunchImages(files: nil, macName: "Studio")
+        images.attach(Data([1]), name: "a.png")
+        let creation = Creation(kind: .session, images: images)
+        #expect(creation.images?.moved(to: nil, macName: "Mini").list.map(\.name) == ["a.png"])
+    }
+
     @Test("setting a failed start up again goes on in the worktree or Local it made, else keeps the place picked")
     func resumed() {
         let draft = NewSessionDraft(project: "/a", place: .newWorktree)

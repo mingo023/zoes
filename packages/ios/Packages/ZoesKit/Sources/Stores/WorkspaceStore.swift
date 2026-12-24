@@ -32,7 +32,7 @@ public struct Creation: Hashable, Sendable {
     public var plan: LaunchPlan?
     /// What was picked and attached for it, for setting it up again after it failed.
     public var draft: NewSessionDraft?
-    public var images: [ChatStore.Attachment] = []
+    public var images: LaunchImages?
     /// What its row says: the prompt, or the agent.
     public var title = ""
     /// The worktree path or Local id it starts in, when it isn't a new one.
@@ -361,7 +361,7 @@ public final class WorkspaceStore: HostStore {
     /// Lists a launch at once, as a row under its project; `run` carries it out. `place` is the worktree path or Local id
     /// it starts in, when it isn't a new one.
     public func add(
-        _ plan: LaunchPlan, requestId: String, title: String, place: String?, draft: NewSessionDraft? = nil, images: [ChatStore.Attachment] = []
+        _ plan: LaunchPlan, requestId: String, title: String, place: String?, draft: NewSessionDraft? = nil, images: LaunchImages? = nil
     ) {
         creations[requestId] = Creation(kind: .session, plan: plan, draft: draft, images: images, title: title, place: place)
     }

@@ -86,3 +86,8 @@ public final class LaunchImages {
         }
     }
 }
+
+extension LaunchImages: Hashable {
+    nonisolated public static func == (a: LaunchImages, b: LaunchImages) -> Bool { a === b }
+    nonisolated public func hash(into hasher: inout Hasher) { hasher.combine(ObjectIdentifier(self)) }
+}
