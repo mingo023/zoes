@@ -117,15 +117,14 @@ struct ComposerView: View {
 
     // MARK: Requests
 
-    private func who(_ request: PermissionRequest) -> String { request.fromBot ?? AgentName.who(store.provider) }
-
     private func requestCard(_ request: PermissionRequest) -> some View {
         let questions = store.ask?.questions ?? []
+        let who = AgentName.who(store.provider)
         let (icon, title, detail): (Icon, String, String) =
             questions.isEmpty
-            ? (.hand, RequestText(request).title, "\(who(request)) needs your approval")
+            ? (.hand, RequestText(request).title, "\(who) needs your approval")
             : (
-                .question, questions.count == 1 ? "\(who(request)) has a question" : "\(who(request)) has \(questions.count) questions",
+                .question, questions.count == 1 ? "\(who) has a question" : "\(who) has \(questions.count) questions",
                 questions.map { $0.header.isEmpty ? titleAndBody($0.question).title : $0.header }.joined(separator: " · ")
             )
         return RequestCard(icon: icon, title: title, detail: detail, sent: store.answering == request.requestId) {
@@ -140,7 +139,7 @@ struct ComposerView: View {
         let id = request.requestId
         if let wizard = store.wizard, wizard.requestId == id {
             QuestionSheet(
-                wizard: wizard, answerable: store.canApprove, online: store.online, who: who(request), machine: machine, notice: store.notice,
+                wizard: wizard, answerable: store.canApprove, online: store.online, who: AgentName.who(store.provider), machine: machine, notice: store.notice,
                 change: { store.wizard($0) }, skip: { store.skipQuestions() },
                 openLink: { link in
                     opened = nil
@@ -148,7 +147,7 @@ struct ComposerView: View {
                 })
         } else if request.toolName != "AskUserQuestion" {
             PermissionSheet(
-                request: RequestText(request), who: who(request), machine: machine,
+                request: RequestText(request), who: AgentName.who(store.provider), machine: machine,
                 project: FileText.baseName(store.summary?.project ?? store.summary?.cwd ?? ""), branch: store.summary?.branch,
                 feedback: request.feedback ?? false, answerable: store.canApprove, sent: store.answering == id, online: store.online, notice: store.notice,
                 allow: { store.allow(id) }, deny: { store.deny(id, $0) })

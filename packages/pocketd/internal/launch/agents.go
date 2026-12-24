@@ -117,7 +117,7 @@ func (c specCLI) argv(s proto.LaunchSpec, argv []string, _, _ string) ([]string,
 	if s.Plan && !c.chat(s) && c.p.Flags.Plan[0] == "" {
 		return nil, false, fail("access_not_allowed", c.p.Name+" can't plan first in a terminal session")
 	}
-	l := state.Launch{Access: Access(s), Plan: s.Plan, Model: s.Model, Effort: s.Effort, Options: s.Options, Bot: s.Bot}
+	l := state.Launch{Access: Access(s), Plan: s.Plan, Model: s.Model, Effort: s.Effort, Options: s.Options}
 	if c.chat(s) {
 		return c.chatArgv(l, argv), true, nil
 	}
@@ -162,7 +162,7 @@ func (c specCLI) resume(t state.Terminal, l state.Launch, argv []string) []strin
 func (specCLI) untrusted([]string, string) *Failure { return nil }
 
 func (c specCLI) login(exe string) []string {
-	if c.p.SignIn == nil && !c.p.SignInBare {
+	if c.p.SignIn == nil {
 		return nil
 	}
 	return append([]string{exe}, c.p.SignIn...)

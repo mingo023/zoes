@@ -17,7 +17,6 @@ pub const SPRING: SpringConfig = SpringConfig::new(900., 60., 1.);
 
 pub mod contrast;
 mod themes;
-pub mod wash;
 
 pub use themes::{GRAPHITE_DARK, GRAPHITE_LIGHT, Theme, presets};
 
@@ -295,10 +294,6 @@ themed! {
     pub CARD "card" = Token::new(0xffffffff, 0xebebeb0b);
     /// The PR panel's merge card, a step above `CARD`.
     pub CARD_RAISED "card.raised" = Token::new(0xffffffff, 0xebebeb0d);
-    /// A bot's message bubble.
-    pub BOT_BUBBLE "bot.bubble" = Token::new(0xffffffff, 0x1c1c1cff);
-    /// The text in a bot's bubble.
-    pub BOT_TEXT "bot.text" = Token::new(0x3f3f46ff, 0xf5f5f5ff);
     /// `SURFACE` with nothing showing through: Activity's cards.
     pub SURFACE_SOLID "surface.solid" = Token::new(0xffffffff, 0x141414ff);
     /// A card lifted off a column: white in light, a light wash in dark where `SURFACE` is near black.
@@ -804,7 +799,6 @@ pub fn gradient_still(size: f32) -> Div {
 /// Every dot of a `dot_matrix`, one bit per dot from the top-left, row by row.
 pub const MATRIX_FULL: u16 = 0b111_111_111;
 pub const MATRIX_CROSS: u16 = 0b101_010_101;
-pub const MATRIX_NONE: u16 = 0;
 
 /// The gradient spinner's grid at rest: `lit` dots in `color`, the rest at `GRADIENT_DIM`.
 pub fn dot_matrix(size: f32, color: impl Into<Hsla>, lit: u16) -> Div {
@@ -848,7 +842,6 @@ const ICONS: &[(&str, &[u8])] = embed!(
     "antigravity",
     "apple",
     "appearance",
-    "archive",
     "arrow-down-wide-narrow",
     "arrow-left",
     "arrow-right",
@@ -862,12 +855,6 @@ const ICONS: &[(&str, &[u8])] = embed!(
     "bolt",
     "book",
     "bot",
-    "bot-eyes-dots",
-    "bot-eyes-round",
-    "bot-eyes-sleepy",
-    "bot-eyes-squint",
-    "bot-eyes-wide",
-    "bot-eyes-wink",
     "branch",
     "bulb",
     "check",
@@ -953,28 +940,8 @@ const ICONS: &[(&str, &[u8])] = embed!(
     "machine-plus",
     "machine-server",
     "machine-wifi",
-    "mascot-acc-bow-detail",
-    "mascot-acc-bow",
-    "mascot-acc-cap-detail",
-    "mascot-acc-cap",
-    "mascot-acc-crown",
-    "mascot-acc-halo",
-    "mascot-acc-shades-detail",
-    "mascot-acc-shades",
-    "mascot-acc-star",
     "mascot-antenna",
     "mascot-shine",
-    "mascot-acc-band",
-    "mascot-acc-band-cross",
-    "mascot-acc-feather",
-    "mascot-acc-feather-lines",
-    "mascot-acc-glasses",
-    "mascot-acc-headphones",
-    "mascot-acc-headphones-cups",
-    "mascot-acc-headphones-rim",
-    "mascot-acc-monocle",
-    "mascot-acc-sprout",
-    "mascot-acc-sprout-leaf",
     "mascot-body",
     "mascot-eyes",
     "mascot-eyes-closed",
@@ -984,8 +951,6 @@ const ICONS: &[(&str, &[u8])] = embed!(
     "mascot-light",
     "mascot-rim",
     "mascot-sheen",
-    "mascot-spark",
-    "memory-stick",
     "merge",
     "metric-battery",
     "metric-bolt",
@@ -1038,7 +1003,6 @@ const ICONS: &[(&str, &[u8])] = embed!(
     "replace",
     "replace-all",
     "reply",
-    "reply-back",
     "smile",
     "run-cancelled",
     "run-skipped",
@@ -1088,12 +1052,6 @@ const ICONS: &[(&str, &[u8])] = embed!(
     "status-todo",
     "stop",
     "tag",
-    "task-all",
-    "task-done",
-    "task-needs",
-    "task-stopped",
-    "task-todo",
-    "task-working",
     "terminal",
     "text-wrap",
     "tool",

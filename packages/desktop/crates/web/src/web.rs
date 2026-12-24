@@ -21,11 +21,13 @@ pub use ask::{Dialog, Download, Files, Menu, Reply, download_name, free_path};
 pub use embed::{EMBEDS, Embed};
 pub use link::link_at;
 pub use offscreen::{Button, Cursor, Frame, Input, Mods};
+#[cfg(any(chromium, webview))]
+pub use page::HIDDEN;
 pub use page::{Edit, Event, Page, Parent, Rect};
 #[cfg(chromium)]
 pub use page::{Gpu, Texture, pump, set_draw_limit, set_gpu, set_profile, set_reach, set_waker, subprocess};
 pub use pick::Element;
-pub use reach::{REACHES_HOSTS, Reach};
+pub use reach::{AGENTS_REACH_HOSTS, REACHES_HOSTS, Reach, is_local, is_loopback};
 
 /// Whether pages open inside the app here. Linux has them only in Chromium (the `cef` feature); without it, its links
 /// go to the system browser.
