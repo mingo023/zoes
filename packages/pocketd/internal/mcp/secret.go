@@ -15,7 +15,7 @@ import (
 func secretTools() []Tool {
 	return []Tool{
 		{Name: "request_secret", Group: "C",
-			Description: "When a password, token or code is needed, ask privately here instead of in chat. Never supply the value yourself. Specify exactly one destination: fieldRef from browser_snapshot for a password or one-time-code field (returns the tab to the user after filling), or command (Full access) as an absolute executable and literal arguments for a trusted local program that reads one line from stdin. No shell expansion or captured output. Call use_secret with the returned secretRef immediately.",
+			Description: "When a password, token or code is needed, ask privately here instead of in chat. Never supply the value yourself. Specify exactly one destination: fieldRef, the ref of a password or one-time-code field from browser_open or browser_snapshot (returns the tab to the user after filling), or command (Full access) as an absolute executable and literal arguments for a trusted local program that reads one line from stdin. No shell expansion or captured output. Call use_secret with the returned secretRef immediately.",
 			Schema:      `{"type":"object","additionalProperties":false,"required":["label","reason"],"properties":{"label":{"type":"string","maxLength":60},"reason":{"type":"string","maxLength":180},"fieldRef":{"type":"string","maxLength":64},"command":{"type":"array","minItems":1,"maxItems":12,"items":{"type":"string","maxLength":220}}}}`,
 			Run:         requestSecret},
 		{Name: "use_secret", Group: "C",
@@ -97,7 +97,7 @@ func useSecret(ctx context.Context, c *Call) (any, error) {
 
 func privateCall(ctx context.Context, c *Call, tool string, args []byte) error {
 	if c.Browser == nil || c.Caller.ID == "" || c.Caller.Status == "closed" || c.Grant.fingerprint == "" {
-		return fail(orch.CodeUnavailable, "Open this chat on the local Zoes desktop")
+		return fail(orch.CodeUnavailable, "Open this chat in the Zoes desktop app")
 	}
 	result, err := c.Browser.Call(ctx, c.Caller.ID, tool, args)
 	var status struct {

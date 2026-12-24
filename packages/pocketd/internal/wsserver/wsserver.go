@@ -180,6 +180,8 @@ type Server struct {
 type conn struct {
 	browser     *browser.Desktop
 	stopBrowser func()
+	// pinging says keepalive runs: for every TCP conn, and for one taking browser requests.
+	pinging atomic.Bool
 
 	s      *Server
 	key    string
@@ -302,7 +304,7 @@ func (s *Server) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		}
 		c.closeAreas()
 	}()
-	if !overSocket(r) {
+	if !overSocket(r) && c.pinging.CompareAndSwap(false, true) {
 		go c.keepalive()
 	}
 	helloCtx, cancelHello := context.WithTimeout(ctx, cmp.Or(s.HelloTimeout, defaultHelloTimeout))

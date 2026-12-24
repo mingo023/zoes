@@ -18,6 +18,7 @@ import (
 	"syscall"
 	"time"
 
+	"pocketd/internal/accounts"
 	"pocketd/internal/config"
 	"pocketd/internal/daemon"
 	"pocketd/internal/events"
@@ -208,6 +209,7 @@ func (l *Launcher) create(w Who, s proto.LaunchSpec, progress func(step, note st
 		return Result{Err: fl}
 	}
 	argv[0] = exe
+	argv = accounts.Argv(s.Provider, argv, account)
 	id := terminal.NewID()
 	if Chat(s) {
 		argv[0] = serverExe(s.Provider, exe)
@@ -606,7 +608,7 @@ func (l *Launcher) AgentTab(provider, cwd, shell string, argv []string) []string
 	if fl != nil {
 		account = nil
 	}
-	return Wrap(shell, l.d.Exe, "", argv, account)
+	return Wrap(shell, l.d.Exe, "", accounts.Argv(provider, argv, account), account)
 }
 
 // pick is the account a new session of provider runs on, id being the one
