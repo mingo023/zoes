@@ -20,7 +20,7 @@ const statusFig = figure({
 					<li>A session belongs to a project and to one of its worktrees or Locals. It stays there wherever the agent changes directory.</li>
 					<li>A session with no project lives in a folder Zoes makes under <code>~/.zoes/sessions</code>. The sidebar lists these under <strong>Chats</strong>. To start one, pick <strong>No project</strong> on the new session page.</li>
 					<li>pocketd runs every session, so agents keep running after the window closes.</li>
-					<li>A session ends, and leaves the list, when its agent exits. Closing a session closes its terminal. You can't close the only session of a worktree or Local, except in the main worktree.</li>
+					<li>A session ends, and leaves the list, when its agent exits. Closing a session closes its terminal. You can't close the only session of a worktree, of Local, or of a chat with no project. You can in a project's main worktree.</li>
 					<li><code>/clear</code> keeps the same session.</li>
 				</ul>
 
@@ -139,15 +139,15 @@ const statusFig = figure({
 						<tr><th>Group</th><th>Holds</th></tr>
 					</thead>
 					<tbody>
-						<tr><td><strong>Idle</strong></td><td>At the prompt, nothing unseen.</td></tr>
-						<tr><td><strong>Working</strong></td><td>Agents mid-turn.</td></tr>
 						<tr><td><strong>Needs you</strong></td><td>Questions and permissions, and failed turns.</td></tr>
 						<tr><td><strong>Done</strong></td><td>Ended turns you haven't seen yet.</td></tr>
+						<tr><td><strong>Working</strong></td><td>Agents mid-turn.</td></tr>
 						<tr><td><strong>In review</strong></td><td>Idle sessions whose worktree's branch has an open or draft pull request.</td></tr>
+						<tr><td><strong>Idle</strong></td><td>At the prompt, nothing unseen.</td></tr>
 					</tbody>
 				</table>
 				</div>
-				<p>Clicking a card previews the session and marks a Done or Failed one seen. <strong>Open session</strong> goes to its pane.</p>
+				<p>Clicking a row previews the session and marks a Done or Failed one seen. <strong>Open session</strong> goes to its pane.</p>
 
 				<h3>Up next</h3>
 				<p>Up next is the sessions that want a look, in the order to handle them: Needs you, then Failed, then Done, each oldest first. <kbd>⌘⇧J</kbd> goes to the first one. <kbd>⌘J</kbd> goes to the next session that needs you.</p>
