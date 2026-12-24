@@ -77,7 +77,7 @@ struct DiffScreen: View {
             }
             .frame(maxWidth: .infinity, maxHeight: .infinity)
             .safeAreaInset(edge: .bottom, spacing: 0) {
-                if !picking, siblings.count > 1 || stageTitle != nil { dock(siblings, index) }
+                if !picking, steps(siblings) || stageTitle != nil { dock(siblings, index) }
             }
         }
         .screenBackground()
@@ -159,9 +159,11 @@ struct DiffScreen: View {
         }
     }
 
+    private func steps(_ siblings: [String]) -> Bool { !siblings.isEmpty && max(count, siblings.count) > 1 }
+
     private func dock(_ siblings: [String], _ index: Int?) -> some View {
         FloatingCorner {
-            if siblings.count > 1 {
+            if steps(siblings) {
                 FileStepper(
                     path: path, paths: siblings, count: max(count, siblings.count),
                     previous: index.flatMap { $0 > 0 || !more ? { step(-1, siblings) } : nil }, next: index.map { _ in { step(1, siblings) } },

@@ -121,6 +121,7 @@ public struct TurnChanges: View {
                                 host: host, route: CompareFileRoute(tree: tree, against: range, path: f.path), width: width - Space.m * 2, wrap: wrap,
                                 pick: pick?.path == f.path ? pick?.lines : nil
                             ) { lines, quote in
+                                guard lines != nil || pick?.path == f.path else { return }
                                 pick = lines.flatMap { lines in quote.map { Pick(path: f.path, lines: lines, quote: $0) } }
                             }
                         }
@@ -285,7 +286,10 @@ private struct PatchCard: View {
                 if doc != nil && context == nil { return }
                 do {
                     error = nil
-                    doc = try await host.git.diff(route.tree, path: route.path, at: .base(rev: route.against), context: context)
+                    let loaded = try await host.git.diff(route.tree, path: route.path, at: .base(rev: route.against), context: context)
+                    // A pick holds places in the lines being replaced.
+                    if doc != nil { picked(nil, nil) }
+                    doc = loaded
                 } catch {
                     if doc == nil { self.error = ErrorText.describe(error, mac: host.name) }
                 }
