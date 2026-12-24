@@ -344,6 +344,7 @@ func serve(sock, handed string) error {
 	}
 	d.Relaunch = resume
 	d.AgentTab = l.AgentTab
+	d.LastIn = o.lastIn
 	d.OnRestore = func(id string, ok bool, ms int64, outcome, reason string) {
 		evs.Emit(events.Event{Kind: "restore", Agent: id, OK: &ok, MS: ms, Outcome: outcome, Reason: reason})
 	}
