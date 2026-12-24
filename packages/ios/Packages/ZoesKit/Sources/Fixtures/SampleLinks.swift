@@ -1,6 +1,5 @@
 import Wire
 
-/// A chat whose answer links to the web and shows an HTML page with links of its own. It is `Sample.agents`' "a-done".
 public enum SampleLinks {
     public static let agentId = "a-done"
 

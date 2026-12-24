@@ -15,7 +15,6 @@ enum BrowserLink {
 
     enum Move: Equatable {
         case load
-        /// Hand it to the system: another app's link, a mail address, a phone number.
         case leave
         case stop
     }

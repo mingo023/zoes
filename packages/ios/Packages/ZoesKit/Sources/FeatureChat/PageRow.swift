@@ -197,7 +197,6 @@ struct ChatPageLink: Identifiable {
         }
     }
 
-    /// The page in the browser, where it takes touches and its links open.
     @MainActor
     private struct PageScreen: View {
         let title: String

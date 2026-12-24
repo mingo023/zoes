@@ -55,7 +55,6 @@ private struct BrowsedLink: Identifiable {
 
     struct BrowserPreview {
         let title: String
-        /// Nil until it has been read.
         let html: String?
         var failed = false
     }
@@ -224,7 +223,6 @@ private struct BrowsedLink: Identifiable {
 
         private let keepsCookies: Bool
 
-        /// `keepsCookies` keeps a site signed in to once signed in; without it, nothing outlives this browser.
         init(keepsCookies: Bool) {
             self.keepsCookies = keepsCookies
         }
@@ -258,7 +256,6 @@ private struct BrowsedLink: Identifiable {
             view.load(URLRequest(url: url))
         }
 
-        /// Shows the page kept at `file`, or reads it again once it was rewritten.
         func show(file: URL) {
             if self.file == file {
                 if onFile { view.reload() }
