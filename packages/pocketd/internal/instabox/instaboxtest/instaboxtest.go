@@ -36,17 +36,25 @@ type Server struct {
 	made      map[string]string
 	hold      bool
 	lost      bool
+	refuse    string
+	org       string
 	calls     []string
 }
 
 func New(key string) *Server {
-	s := &Server{Key: key, Tier: "pro", Host: "127.0.0.1", Port: 2222, CA: "ssh-ed25519 GATEWAYCA", sandboxes: map[string]*Sandbox{}, made: map[string]string{}}
+	s := &Server{Key: key, Tier: "pro", Host: "127.0.0.1", Port: 2222, CA: "ssh-ed25519 GATEWAYCA", org: "org_1", sandboxes: map[string]*Sandbox{}, made: map[string]string{}}
 	s.Server = httptest.NewServer(http.HandlerFunc(s.serve))
 	return s
 }
 
 // SetKey changes the only API key that works.
 func (s *Server) SetKey(key string) { s.mu.Lock(); s.Key = key; s.mu.Unlock() }
+
+// SetOrg changes whose the key is.
+func (s *Server) SetOrg(org string) { s.mu.Lock(); s.org = org; s.mu.Unlock() }
+
+// Refuse turns every create down with a 429 of this code, without a look at its key; "" stops.
+func (s *Server) Refuse(code string) { s.mu.Lock(); s.refuse = code; s.mu.Unlock() }
 
 // LoseAnswers makes each sandbox asked for, but answers 502.
 func (s *Server) LoseAnswers(on bool) { s.mu.Lock(); s.lost = on; s.mu.Unlock() }
@@ -128,8 +136,12 @@ func (s *Server) serve(w http.ResponseWriter, r *http.Request) {
 			specs = append(specs, map[string]any{"vcpus": 2, "memMiB": 4096, "persistentDiskGiB": 20}, map[string]any{"vcpus": 8, "memMiB": 16384, "persistentDiskGiB": 20},
 				map[string]any{"vcpus": 8, "memMiB": 32768, "persistentDiskGiB": 20, "gpus": 1, "gpuType": "l4"})
 		}
-		reply(w, 200, map[string]any{"login": "zoes-tester", "userId": 1, "allowedSpecs": specs, "org": map[string]any{"id": "org_1", "kind": "personal", "name": "Tester", "tier": s.Tier}})
+		reply(w, 200, map[string]any{"login": "zoes-tester", "userId": 1, "allowedSpecs": specs, "org": map[string]any{"id": s.org, "kind": "personal", "name": "Tester", "tier": s.Tier}})
 	case r.Method == "POST" && r.URL.Path == "/v1/machines":
+		if s.refuse != "" {
+			fail(w, http.StatusTooManyRequests, s.refuse)
+			return
+		}
 		key := r.Header.Get("Idempotency-Key")
 		if id, again := s.made[key]; again {
 			reply(w, 202, map[string]any{"id": "op_" + id, "machineId": id, "state": "running"})

@@ -3,6 +3,7 @@ package instabox
 
 import (
 	"bytes"
+	"cmp"
 	"context"
 	"crypto/rand"
 	"encoding/json"
@@ -81,6 +82,12 @@ func Refused(err error) bool {
 	return status >= 400 && status < 500 && status != http.StatusRequestTimeout && status != http.StatusConflict
 }
 
+// NoneMade is a create that made nothing, whatever an earlier one with its key did: that one's sandbox would have been
+// the answer.
+func NoneMade(err error) bool {
+	return slices.Contains([]string{"quota_exceeded", "card_required", "spec_not_allowed", "no_capacity"}, failure(err).Code)
+}
+
 // NotReady is a sandbox still starting, or between two states, which a later try gets past.
 func NotReady(err error) bool {
 	code := failure(err).Code
@@ -107,7 +114,9 @@ type Size struct {
 // Account is who the key signs in as, the sizes it may make, the first the default, and Free, whose one sandbox costs
 // nothing.
 type Account struct {
-	Name  string
+	Name string
+	// Org owns the sandboxes the key makes.
+	Org   string
 	Free  bool
 	Sizes []Size
 }
@@ -130,7 +139,7 @@ func (c *Client) Account(ctx context.Context) (Account, error) {
 	if i := slices.IndexFunc(me.Workspaces, func(o org) bool { return o.ID == me.OrgID }); i >= 0 {
 		in = me.Workspaces[i]
 	}
-	a := Account{Name: me.Login, Free: in.Tier == "free"}
+	a := Account{Name: me.Login, Org: cmp.Or(me.OrgID, in.ID), Free: in.Tier == "free"}
 	for _, s := range me.AllowedSpecs {
 		if s.GPUs == 0 {
 			a.Sizes = append(a.Sizes, s.Size)

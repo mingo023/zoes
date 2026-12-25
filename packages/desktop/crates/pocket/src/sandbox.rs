@@ -56,8 +56,8 @@ pub(crate) struct State {
     pub list: Vec<Sandbox>,
     /// The specs of starts pocketd hasn't taken, by sandbox, with the message that asked.
     starts: HashMap<String, (String, Value)>,
-    /// The agent sign-ins under way on a sandbox, by its host.
-    logins: HashMap<String, String>,
+    /// The sandbox each agent sign-in under way is for, by its host, with the message that asked.
+    logins: HashMap<String, (String, String)>,
     /// The deletes pocketd hasn't done yet, by sandbox, with the message that asked.
     deletes: HashMap<String, String>,
 }
@@ -114,8 +114,8 @@ impl State {
         self.deletes.contains_key(request)
     }
 
-    pub fn signing_in(&mut self, host: String, request: String) {
-        self.logins.insert(host, request);
+    pub fn signing_in(&mut self, host: String, request: String, message: String) {
+        self.logins.insert(host, (request, message));
     }
 
     /// Whether `sandbox` waits for a sign-in in the browser.
@@ -170,7 +170,7 @@ impl State {
             Reply::AgentLogin { host, url } if self.logins.contains_key(&host) => Then::Open(url),
             Reply::AgentLogin { .. } => Then::Nothing,
             Reply::AgentLoginDone { host, ok, message } => match self.logins.remove(&host) {
-                Some(request) if ok => Then::Retry(request),
+                Some((request, _)) if ok => Then::Retry(request),
                 Some(_) => message.map_or(Then::Nothing, Then::Fail),
                 None => Then::Nothing,
             },
@@ -181,6 +181,7 @@ impl State {
                     return Then::Nothing;
                 }
                 self.deletes.retain(|_, asked| *asked != failed);
+                self.logins.retain(|_, (_, asked)| *asked != failed);
                 let start = self.starts.iter().find(|(_, (asked, _))| *asked == failed).map(|(request, _)| request.clone());
                 match start.and_then(|request| self.list.iter_mut().find(|s| s.request == request)) {
                     Some(s) => {
@@ -413,8 +414,8 @@ impl Desktop {
             Act::Retry(request) => self.retry_sandbox(request),
             Act::SignIn(request) => {
                 let Some((host, provider)) = self.fleet.sandboxes.state.get(request).and_then(|s| Some((s.host.clone()?, s.provider.clone()))) else { return };
-                self.outbox.local.host_agent_login(&host, &provider);
-                self.fleet.sandboxes.state.signing_in(host, request.clone());
+                let message = self.outbox.local.host_agent_login(&host, &provider);
+                self.fleet.sandboxes.state.signing_in(host, request.clone(), message);
             }
             Act::Delete(request) => self.ask_delete_sandbox(request, cx),
             Act::Dismiss(request) => self.delete_sandbox(request),
@@ -636,11 +637,19 @@ mod tests {
         let mut s = State::default();
         let done = |ok| Reply::AgentLoginDone { host: "h".into(), ok, message: Some("It timed out".into()) };
         assert_eq!(s.apply(done(true)), Then::Nothing, "another window's");
-        s.signing_in("h".into(), "r1".into());
+        s.signing_in("h".into(), "r1".into(), "sandbox-1".into());
         assert_eq!(s.apply(Reply::AgentLogin { host: "h".into(), url: "https://auth".into() }), Then::Open("https://auth".into()));
         assert_eq!(s.apply(done(true)), Then::Retry("r1".into()));
-        s.signing_in("h".into(), "r1".into());
+        s.signing_in("h".into(), "r1".into(), "sandbox-1".into());
         assert_eq!(s.apply(done(false)), Then::Fail("It timed out".into()));
+        s.apply(update(Sandbox { host: Some("h".into()), ..sandbox("r1") }));
+        s.signing_in("h".into(), "r1".into(), "sandbox-2".into());
+        assert!(s.waits(s.get("r1").unwrap()));
+        assert_eq!(
+            s.apply(Reply::Failed { request: "sandbox-2".into(), message: "Codex isn\u{2019}t there".into() }),
+            Then::Fail("Codex isn\u{2019}t there".into())
+        );
+        assert!(!s.waits(s.get("r1").unwrap()), "one that never began is over");
     }
 
     #[test]

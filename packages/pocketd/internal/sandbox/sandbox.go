@@ -44,7 +44,7 @@ type Sandbox struct {
 	// Step is where a start is, and where a failed one goes on from.
 	Step         string
 	Reason, Code string
-	// Attempt keeps a retry of a create that made nothing from getting the old answer again.
+	// Attempt keeps a retry of a create that made nothing, or of a launch that failed, from getting the old answer again.
 	Attempt int
 	// Lost is a create whose answer never came, or said nothing: the machine may be running.
 	Lost bool
@@ -307,7 +307,7 @@ func (s *Service) remove(sb Sandbox) error {
 	}
 	if sb.Host == "" && sb.Lost {
 		host, err := s.Machines.CreateSandbox(context.Background(), sb.key(), name(sb.Spec), sb.Size, func(error) {})
-		if instabox.Refused(err) && !instabox.Unauthorized(err) {
+		if instabox.NoneMade(err) {
 			return nil
 		} else if err != nil {
 			return err

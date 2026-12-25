@@ -39,7 +39,10 @@ type world struct {
 	idle    time.Duration
 	repos   []string
 	opened  []proto.LaunchSpec
-	roused  int
+	// launches is each launch's request id; refusals is how many of the next ones fail.
+	launches []string
+	refusals int
+	roused   int
 	// making, when set, gets a value as a create begins, then holds it until another is taken.
 	making chan struct{}
 	// running, when set, gets a value at each command, which then waits to be cut short. removing, when set, gets one as
@@ -141,9 +144,14 @@ func (w *world) Host(_ context.Context, id string) (*move.Host, error) {
 
 func (w *world) Projects(context.Context, string) ([]string, error) { return w.repos, nil }
 
-func (w *world) Open(_ context.Context, id, _ string, spec proto.LaunchSpec) (string, error) {
+func (w *world) Open(_ context.Context, id, key string, spec proto.LaunchSpec) (string, error) {
 	w.mu.Lock()
 	defer w.mu.Unlock()
+	w.launches = append(w.launches, key)
+	if w.refusals > 0 {
+		w.refusals--
+		return "", errors.New("no room on the disk")
+	}
 	w.opened = append(w.opened, spec)
 	w.repos = []string{spec.Project}
 	return hosts.Tag(id, "a1"), nil
@@ -312,6 +320,23 @@ func TestAFailedStartGoesOnFromItsStepOnTheSameSandbox(t *testing.T) {
 	}
 }
 
+func TestALaunchThatFailedIsAskedForAnew(t *testing.T) {
+	w, s, _ := setup(t)
+	run(t, s)
+	w.refusals = 1
+	if err := s.Start("r1", w.spec("claude")); err != nil {
+		t.Fatal(err)
+	}
+	eventually(t, "failure", func() bool { return state(s, "r1") == proto.SandboxFailed })
+	if err := s.Retry("r1"); err != nil {
+		t.Fatal(err)
+	}
+	eventually(t, "session", func() bool { return state(s, "r1") == proto.SandboxStarted })
+	if len(w.launches) != 2 || w.launches[0] == w.launches[1] || w.srv.Count() != 1 {
+		t.Fatalf("launches %q on %d machines", w.launches, w.srv.Count())
+	}
+}
+
 func TestARestartGoesOnWithAStartItCutShort(t *testing.T) {
 	w, s, db := setup(t)
 	// Never run, so the start only gets as far as being saved.
@@ -364,6 +389,11 @@ func TestACreateWhoseAnswerWasLostNeverMakesOrLeavesASecondMachine(t *testing.T)
 	}
 	eventually(t, "a refusal", func() bool { return state(s, "r1") == proto.SandboxFailed })
 	w.srv.SetKey("ibk_k")
+	w.srv.Refuse("rate_limited")
+	if s.Delete("r2") == nil || state(s, "r2") != proto.SandboxFailed {
+		t.Fatal("forgot a machine when asked too often")
+	}
+	w.srv.Refuse("")
 	if err := s.Delete("r2"); err != nil {
 		t.Fatal(err)
 	}
@@ -473,6 +503,25 @@ func TestDisconnectIsRefusedWhileASandboxWouldBeLeftRunning(t *testing.T) {
 	}
 	if err := s.Disconnect(); err != nil || s.Store.Load().Key != "" {
 		t.Fatalf("still connected: %v", err)
+	}
+}
+
+func TestAnotherAccountsKeyIsRefusedWhileThereAreSandboxes(t *testing.T) {
+	w, s, _ := started(t, 0)
+	w.srv.SetKey("ibk_new")
+	if err := s.Connect(context.Background(), "ibk_new"); err != nil {
+		t.Fatalf("a new key of the same account: %v", err)
+	}
+	w.srv.SetOrg("org_2")
+	w.srv.SetKey("ibk_theirs")
+	if s.Connect(context.Background(), "ibk_theirs") == nil || s.Store.Load().Key != "ibk_new" {
+		t.Fatal("took a key that can't see the sandbox")
+	}
+	if err := s.Delete("r1"); err != nil {
+		t.Fatal(err)
+	}
+	if err := s.Connect(context.Background(), "ibk_theirs"); err != nil {
+		t.Fatal(err)
 	}
 }
 

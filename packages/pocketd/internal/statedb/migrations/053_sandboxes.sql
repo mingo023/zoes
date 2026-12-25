@@ -10,6 +10,7 @@ ALTER TABLE hosts ADD COLUMN sandbox_id TEXT NOT NULL DEFAULT '';
 CREATE TABLE sandbox_account (
 	id           INTEGER PRIMARY KEY CHECK (id = 1),
 	api_key      TEXT    NOT NULL DEFAULT '',
+	org          TEXT    NOT NULL DEFAULT '',
 	claude_token TEXT    NOT NULL DEFAULT '',
 	github_token TEXT    NOT NULL DEFAULT '',
 	vcpus        INTEGER NOT NULL DEFAULT 0,

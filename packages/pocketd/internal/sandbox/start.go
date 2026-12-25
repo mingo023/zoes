@@ -61,6 +61,9 @@ func (s *Service) start(ctx context.Context, id string) {
 		}
 		logged("start", s.change(id, func(sb *Sandbox) {
 			sb.State, sb.Reason, sb.Code, sb.Used = proto.SandboxFailed, err.Error(), code, time.Now()
+			if sb.Step == proto.SandboxLaunching && !hosts.Disconnected(err) {
+				sb.Attempt++
+			}
 		}))
 		return
 	}
@@ -98,7 +101,7 @@ func (s *Service) create(ctx context.Context, sb Sandbox) error {
 			}
 		})
 		if err != nil {
-			if !instabox.Refused(err) && !errors.Is(err, hosts.ErrNoSandboxAccount) {
+			if !instabox.Refused(err) && !instabox.NoneMade(err) && !errors.Is(err, hosts.ErrNoSandboxAccount) {
 				sb.Lost = true
 				if s.change(sb.ID, func(sb *Sandbox) { sb.Lost = true }) == ErrUnknown {
 					logged("remove", s.remove(sb))
