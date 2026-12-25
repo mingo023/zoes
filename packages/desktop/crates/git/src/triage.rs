@@ -127,8 +127,9 @@ pub fn plain_title(title: &str) -> &str {
 /// The PRs `in_scope` accounts see, newest activity first and each once: as its author sees it, else as someone asked to review it.
 pub fn merged(items: &[Item], in_scope: impl Fn(&str) -> bool) -> Vec<&Item> {
     let mut all: Vec<&Item> = items.iter().filter(|i| in_scope(&i.account)).collect();
-    all.sort_by_key(|i| (std::cmp::Reverse(i.updated), &i.url, !i.mine(), !i.asked));
+    all.sort_by_key(|i| (&i.url, !i.mine(), !i.asked));
     all.dedup_by(|b, a| a.url == b.url);
+    all.sort_by_key(|i| std::cmp::Reverse(i.updated));
     all
 }
 
@@ -212,6 +213,14 @@ mod tests {
         assert_eq!(plain_title("Android: photos upload again"), "Android: photos upload again");
         assert_eq!(plain_title("fix: "), "fix: ");
         assert_eq!(plain_title("fix(web: a"), "fix(web: a");
+    }
+
+    #[test]
+    fn a_pr_two_accounts_read_at_different_times_still_shows_once_as_its_author_does() {
+        let mine = Item { updated: 1, ..item() };
+        let theirs = Item { account: "work".into(), asked: true, updated: 9, ..item() };
+        let between = Item { url: "https://github.com/acme/app/pull/2".into(), updated: 5, ..item() };
+        assert_eq!(merged(&[mine.clone(), theirs, between.clone()], |_| true), [&between, &mine]);
     }
 
     #[test]

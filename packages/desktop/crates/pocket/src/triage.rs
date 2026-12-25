@@ -326,15 +326,16 @@ impl Triage {
                 }
             });
             let pr = read.await;
-            this.update_in(cx, |t, _, cx| t.land_detail(&url, pr, cx)).ok();
+            this.update_in(cx, |t, window, cx| t.land_detail(&url, pr, window, cx)).ok();
         }));
     }
 
-    fn land_detail(&mut self, url: &str, pr: Option<Pr>, cx: &mut Context<Self>) {
+    fn land_detail(&mut self, url: &str, pr: Option<Pr>, window: &mut Window, cx: &mut Context<Self>) {
         self.detail_task = None;
         let Some(detail) = self.details.get_mut(url) else { return };
         detail.failed = pr.is_none() && !detail.read;
         if let Some(pr) = pr {
+            let pushed = detail.read && detail.pr.head != pr.head;
             self.list.edit(url, now(), |i| i.refresh(&pr));
             self.relisted();
             let (pr, me) = (Arc::new(pr), self.list.open.as_ref().map(|i| i.account.clone()).unwrap_or_default());
@@ -344,6 +345,12 @@ impl Triage {
                 p.fetch_images(&pr, home.join("pr-images"), cx);
             });
             self.details.insert(url.to_string(), Detail { pr, read: true, failed: false });
+            if pushed {
+                self.files = Files::default();
+                if self.on_files {
+                    self.read_files(window, cx);
+                }
+            }
         }
         cx.notify();
     }

@@ -141,6 +141,11 @@ impl Listing {
     }
 }
 
+/// What `login`'s review changes: another account asked for one still is.
+pub(super) fn reviewed_by(login: String) -> impl Fn(&mut Item) {
+    move |i| i.asked &= i.account != login
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -219,6 +224,15 @@ mod tests {
         assert_eq!(open(&l), Some(1));
         l.acted(&ready(1).url, 0, merge);
         assert_eq!((open(&l), l.rows.len()), (Some(1), 0));
+    }
+
+    #[test]
+    fn a_review_by_one_account_leaves_the_other_still_asked() {
+        let asked = |login: &str| Item { account: login.into(), author: "rina".into(), asked: true, ..ready(1) };
+        let mut l = Listing::new();
+        l.take(vec![("me".into(), found(vec![asked("me")])), ("work".into(), found(vec![asked("work")]))], 0);
+        l.acted(&ready(1).url, 0, reviewed_by("me".into()));
+        assert_eq!(l.rows.iter().map(|i| i.account.as_str()).collect::<Vec<_>>(), ["work"]);
     }
 
     #[test]

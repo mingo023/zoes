@@ -1,3 +1,4 @@
+use super::listing::reviewed_by;
 use super::{Detail, Fix, Triage, TriageEvent, now};
 use crate::git_ui::pull_request::{PrEvent, PrSide, Undo, conflict_prompt, fix_prompt};
 use crate::triage::detail::Tab;
@@ -37,7 +38,8 @@ impl Triage {
             }
             PrEvent::Conflict => self.hand_over(&item, Fix { conflict: true, ..Fix::default() }, cx),
             PrEvent::Approve => {
-                self.run("Approving…", item, github::approve_argv(&url), format!("Approved PR #{number}"), |i| i.asked = false, window, cx);
+                let change = reviewed_by(item.account.clone());
+                self.run("Approving…", item, github::approve_argv(&url), format!("Approved PR #{number}"), change, window, cx);
             }
             PrEvent::Ready => {
                 self.run("Marking ready…", item, github::ready_argv(&url), format!("PR #{number} is ready for review"), |i| i.draft = false, window, cx);
@@ -196,11 +198,12 @@ impl Triage {
     }
 
     fn request_changes(&mut self, url: String, body: String, window: &mut Window, cx: &mut Context<Self>) {
+        let me = self.list.item(&url).map(|i| i.account.clone()).unwrap_or_default();
         self.pr.update(cx, |p, cx| p.cancel_comment(window, cx));
         self.post(url.clone(), github::request_changes_argv(&url), body.clone(), window, cx, move |t, res, window, cx| match res {
             Ok(_) => {
                 t.pr.update(cx, |p, cx| p.notify_pr("Requested changes".into(), None, cx));
-                t.acted(&url, |i| i.asked = false, window, cx);
+                t.acted(&url, reviewed_by(me), window, cx);
             }
             Err(e) => t.pr.update(cx, |p, cx| p.comment_failed(url, body, true, &e, window, cx)),
         });
