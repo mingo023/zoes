@@ -95,8 +95,8 @@ mod tests {
     use crate::contrast::{over, ratio};
     use crate::{
         ACCENT, ACCENT_LINK, CANVAS, DIFF_ADD_TEXT, DIFF_DEL_TEXT, FAILED, FAILED_TEXT, GOAL_TEXT, INDIGO, KEYS, MODIFIED, ON_PRIMARY, ON_TEXT, PAGE, POPOVER,
-        POPOVER_GLASS, PRIMARY, SELECTION, SIDE, SUCCESS, SUCCESS_TEXT, SURFACE, SURFACE_SOLID, SURFACE_SUNKEN, TEXT, TEXT_2, TEXT_3, TEXT_BODY, Token,
-        WAITING, WAITING_TEXT, WHITE, WINDOW, WINDOW_SOLID, WORKING,
+        POPOVER_GLASS, PRIMARY, SELECTION, SUCCESS, SUCCESS_TEXT, SURFACE, SURFACE_SOLID, SURFACE_SUNKEN, TEXT, TEXT_2, TEXT_3, TEXT_BODY, Token, WAITING,
+        WAITING_TEXT, WHITE, WINDOW, WINDOW_SOLID, WORKING,
     };
 
     const GRAPHITE_FILES: [(bool, &str); 2] =
@@ -197,9 +197,8 @@ mod tests {
     /// The pairs of a theme that fall short of the contrast Graphite is held to.
     fn low(t: &Theme) -> Vec<String> {
         let window = t.color(WINDOW_SOLID);
-        let surfaces =
-            [("window", WINDOW_SOLID), ("surface", SURFACE), ("surface.sunken", SURFACE_SUNKEN), ("page", PAGE), ("popover", POPOVER), ("side", SIDE)]
-                .map(|(name, s)| (name, over(t.color(s), window)));
+        let surfaces = [("window", WINDOW_SOLID), ("surface", SURFACE), ("surface.sunken", SURFACE_SUNKEN), ("page", PAGE), ("popover", POPOVER)]
+            .map(|(name, s)| (name, over(t.color(s), window)));
         let below = |roles: &[(&str, Token)], least: f32| -> Vec<String> {
             surfaces
                 .iter()
@@ -241,7 +240,7 @@ mod tests {
     #[test]
     fn dark_presets_keep_glass_with_opaque_graphite_surfaces() {
         for preset in presets().iter().filter(|p| p.theme.dark) {
-            for (key, token) in [("page", PAGE), ("canvas", CANVAS), ("side", SIDE)] {
+            for (key, token) in [("page", PAGE), ("canvas", CANVAS)] {
                 assert_eq!(preset.theme.color(token) & 0xff, 0, "{} {key}", preset.id);
             }
             if preset.id == GRAPHITE_DARK {

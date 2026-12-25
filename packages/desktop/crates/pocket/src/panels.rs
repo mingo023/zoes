@@ -668,9 +668,10 @@ fn strip_end(caption: Div) -> Div {
     caption.self_stretch().mr(px(-STRIP_PAD))
 }
 
-/// The main area's frame: a bordered card holding `card`, with `beside` to its right, the window's background showing round it.
+/// The main area's frame: a bordered card holding `card`, with `beside` to its right, the window's background showing round it. Every
+/// screen sits in it, so a page draws no frame of its own.
 pub(crate) fn shell(card: impl IntoIterator<Item = AnyElement>, beside: impl IntoIterator<Item = AnyElement>) -> Div {
-    div().relative().flex_1().min_h_0().flex().flex_col().bg(nav_fill()).child(
+    div().relative().flex_1().min_w_0().min_h_0().flex().flex_col().bg(nav_fill()).child(
         div()
             .relative()
             .flex_1()

@@ -974,7 +974,6 @@ impl Render for Sidebar {
         let body = div().id("aside-repos").track_scroll(&self.reorder.projects).flex_1().min_h_0().overflow_y_scroll().flex().flex_col().child(list);
         let scratch = f.scratch.as_ref().map(|s| self.scratch_section(s, f, cx));
         let aside = ui::side(div())
-            .bg(nav_fill())
             .relative()
             .w(px(f.width))
             .flex_none()

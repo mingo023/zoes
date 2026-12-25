@@ -63,9 +63,9 @@ pub fn page<E: Styled>(e: E) -> E {
     e.bg(PAGE)
 }
 
-/// Translucent chrome for the rail and sidebar column.
+/// A sidebar column, in the colour that shows round the page's card.
 pub fn side<E: Styled>(e: E) -> E {
-    e.bg(SIDE)
+    e.bg(nav_fill())
 }
 
 /// How opaque a menu is over the user's background image.
