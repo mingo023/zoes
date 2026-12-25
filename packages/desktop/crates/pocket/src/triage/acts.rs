@@ -27,7 +27,8 @@ impl Triage {
                 cx.notify();
             }
             PrEvent::OpenUrl(url) => cx.emit(TriageEvent::OpenUrl(url.clone())),
-            PrEvent::ShowConversation | PrEvent::ViewThread(_) => self.show_tab(Tab::Conversation, window, cx),
+            PrEvent::ShowConversation => self.show_tab(Tab::Conversation, window, cx),
+            PrEvent::ViewThread(id) => self.show_code(id, window, cx),
             PrEvent::OpenSession => {
                 if let Some(s) = self.side.sessions.get(&url) {
                     cx.emit(TriageEvent::OpenSession(s.id.clone()));

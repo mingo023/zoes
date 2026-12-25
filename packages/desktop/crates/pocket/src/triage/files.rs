@@ -1,5 +1,7 @@
+use super::detail::Tab;
 use super::{Triage, TriageEvent};
-use git::{FilePatch, Kind, Line, file_patches, github};
+use git::github::{self, Thread};
+use git::{FilePatch, Kind, Line, file_patches};
 use gpui_kit::component::scroll::ScrollableElement as _;
 use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::*;
@@ -31,11 +33,13 @@ pub(super) struct Files {
     folded: HashSet<usize>,
     rows: Vec<Row>,
     list: ListState,
+    /// The review comment whose lines to scroll to once the diff is read.
+    reveal: Option<Thread>,
 }
 
 impl Default for Files {
     fn default() -> Self {
-        Self { read: Read::Not, folded: HashSet::new(), rows: Vec::new(), list: ListState::new(0, ListAlignment::Top, px(OVERDRAW)) }
+        Self { read: Read::Not, folded: HashSet::new(), rows: Vec::new(), list: ListState::new(0, ListAlignment::Top, px(OVERDRAW)), reveal: None }
     }
 }
 
@@ -51,7 +55,32 @@ fn rows(files: &[FilePatch], folded: &HashSet<usize>) -> Vec<Row> {
     files.iter().enumerate().flat_map(of).collect()
 }
 
+/// The row of the line `thread` is about; its file's head when the diff doesn't show that line.
+fn row_of(files: &[FilePatch], rows: &[Row], thread: &Thread) -> Option<usize> {
+    let file = files.iter().position(|f| f.path == thread.path)?;
+    let about = |l: &Line| thread.line.is_some_and(|n| (if thread.left { l.old } else { l.new }) == Some(n as usize));
+    let line = rows.iter().position(|r| matches!(r, Row::Line(i, l) if *i == file && about(&files[file].lines[*l])));
+    line.or_else(|| rows.iter().position(|r| *r == Row::Head(file)))
+}
+
+/// How many lines stay in view above a revealed one.
+const ABOVE: usize = 4;
+
 impl Files {
+    fn reveal(&mut self) {
+        let Read::Done(files) = &self.read else { return };
+        let Some(thread) = self.reveal.take() else { return };
+        if let Some(i) = files.iter().position(|f| f.path == thread.path) {
+            self.folded.remove(&i);
+        }
+        self.lay_out();
+        if let Read::Done(files) = &self.read
+            && let Some(ix) = row_of(files, &self.rows, &thread)
+        {
+            self.list.scroll_to(ListOffset { item_ix: ix.saturating_sub(ABOVE), offset_in_item: px(0.) });
+        }
+    }
+
     pub(super) fn count(&self) -> Option<usize> {
         match &self.read {
             Read::Done(files) => Some(files.len()),
@@ -70,6 +99,12 @@ impl Files {
 }
 
 impl Triage {
+    pub(super) fn show_code(&mut self, thread: &str, window: &mut Window, cx: &mut Context<Self>) {
+        self.files.reveal = self.shown().and_then(|pr| pr.threads.iter().find(|t| t.id == thread).cloned());
+        self.files.reveal();
+        self.show_tab(Tab::Files, window, cx);
+    }
+
     pub(super) fn read_files(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         if matches!(self.files.read, Read::Loading(_) | Read::Done(_)) {
             return;
@@ -85,6 +120,7 @@ impl Triage {
             this.update(cx, |t, cx| {
                 t.files.read = read.map_or(Read::Failed, Read::Done);
                 t.files.lay_out();
+                t.files.reveal();
                 cx.notify();
             })
             .ok();
@@ -186,8 +222,9 @@ fn diff_line(line: &Line) -> Div {
 
 #[cfg(test)]
 mod tests {
-    use super::{Row, rows};
+    use super::{Row, row_of, rows};
     use git::file_patches;
+    use git::github::Thread;
     use std::collections::HashSet;
 
     #[test]
@@ -197,5 +234,14 @@ mod tests {
         );
         assert_eq!(rows(&files, &HashSet::new()), [Row::Head(0), Row::Line(0, 0), Row::Line(0, 1), Row::Line(0, 2), Row::Head(1), Row::Bare(1)]);
         assert_eq!(rows(&files, &HashSet::from([0, 1])), [Row::Head(0), Row::Head(1)]);
+    }
+
+    #[test]
+    fn a_comment_is_found_at_its_line_on_its_side_else_at_its_file() {
+        let files = file_patches("diff --git a/a.rs b/a.rs\n--- a/a.rs\n+++ b/a.rs\n@@ -1,2 +1,2 @@\n-one\n+two\n same\n");
+        let rows = rows(&files, &HashSet::new());
+        let at = |path: &str, line, left| row_of(&files, &rows, &Thread { path: path.into(), line, left, ..Thread::default() });
+        assert_eq!([at("a.rs", Some(1), true), at("a.rs", Some(1), false)], [Some(2), Some(3)]);
+        assert_eq!([at("a.rs", Some(40), false), at("a.rs", None, false), at("b.rs", Some(1), false)], [Some(0), Some(0), None]);
     }
 }

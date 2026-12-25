@@ -19,6 +19,8 @@ pub struct Pr {
     /// Each reviewer's latest verdict.
     pub reviews: Vec<(String, Review)>,
     pub requested: Vec<String>,
+    /// A team is asked for a review, whose members GitHub doesn't name here.
+    pub team_requested: bool,
     pub mergeable: Mergeable,
     /// Branch protection holds the merge back.
     pub blocked: bool,
@@ -587,6 +589,7 @@ fn parse(json: &str) -> Option<Pr> {
         runs,
         review: verdict(v["reviewDecision"].as_str().unwrap_or("")),
         reviews: v["latestReviews"].as_array().into_iter().flatten().map(|r| (author(&r["author"]), verdict(r["state"].as_str().unwrap_or("")))).collect(),
+        team_requested: list(&v["reviewRequests"]).any(|r| r["__typename"].as_str() == Some("Team")),
         requested: v["reviewRequests"]
             .as_array()
             .into_iter()
@@ -855,7 +858,7 @@ mod tests {
         let pr = view_result(Ok(CLI.into())).unwrap().unwrap();
         assert_eq!((pr.review, pr.mergeable, pr.blocked), (Review::Approved, Mergeable::Clean, false));
         assert_eq!(pr.reviews, [("babakks".to_string(), Review::Approved), ("andyfeller".to_string(), Review::ChangesRequested)]);
-        assert_eq!(pr.requested, ["williammartin", "cli"]);
+        assert_eq!((pr.requested, pr.team_requested), (vec!["williammartin".to_string(), "cli".to_string()], true));
         assert_eq!((pr.base.as_str(), pr.head.as_str()), ("bagtoad/artifact-skill-docs", "5f85ec828f6d2fe28d81ba71a61b8a2181edfb6a"));
     }
 

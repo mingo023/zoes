@@ -111,7 +111,7 @@ impl Item {
         (self.state, self.draft, self.checks, self.review) = (pr.state, pr.draft, pr.checks, pr.review);
         (self.mergeable, self.blocked) = (pr.mergeable, pr.blocked);
         (self.additions, self.deletions) = (pr.additions, pr.deletions);
-        self.asked &= !pr.requested.is_empty();
+        self.asked &= pr.team_requested || pr.requested.contains(&self.account);
     }
 }
 
@@ -198,11 +198,13 @@ mod tests {
     }
 
     #[test]
-    fn refreshing_a_row_drops_the_review_request_once_nobody_is_asked() {
+    fn refreshing_a_row_drops_a_review_request_that_is_no_longer_this_accounts() {
         let mut row = Item { asked: true, author: "rina".into(), ..item() };
-        row.refresh(&Pr { requested: vec!["me".into()], ..Pr::default() });
+        row.refresh(&Pr { requested: vec!["me".into(), "tom".into()], ..Pr::default() });
         assert!(row.asked);
-        row.refresh(&Pr::default());
+        row.refresh(&Pr { requested: vec!["cli".into()], team_requested: true, ..Pr::default() });
+        assert!(row.asked);
+        row.refresh(&Pr { requested: vec!["tom".into()], ..Pr::default() });
         assert!(!row.asked);
     }
 
