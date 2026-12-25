@@ -106,7 +106,6 @@ function share() {
 	const shareButton = document.querySelector("[data-share]");
 	copyButton?.addEventListener("click", async () => flash(copyButton, (await copy(url)) ? "Copied" : "Copy failed"));
 	if (shareButton && navigator.share) {
-		shareButton.hidden = false;
 		shareButton.addEventListener("click", () => navigator.share({ title: document.title, url }).catch(() => {}));
 	}
 }

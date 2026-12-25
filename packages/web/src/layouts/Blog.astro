@@ -55,6 +55,7 @@ const more = post ? related(post.slug) : [];
 								<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3v12M7 8l5-5 5 5M5 14v5a2 2 0 0 0 2 2h10a2 2 0 0 0 2-2v-5"/></svg>
 								<span>Share</span>
 							</button>
+							<script is:inline>if (navigator.share) document.querySelector("[data-share]").hidden = false;</script>
 						</div>
 					</div>
 				</header>
