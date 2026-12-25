@@ -542,7 +542,7 @@ impl Desktop {
     fn row_machine(&self, project: &str) -> Option<MachineMark> {
         let host = hosts::split(project).0?;
         let space = Space::Host(host.to_string());
-        let asleep = self.is_boat(host) && self.fleet.hosts.links.get(host) == Some(&Link::Asleep);
+        let asleep = self.is_sandbox(host) && self.fleet.hosts.links.get(host) == Some(&Link::Asleep);
         Some(MachineMark {
             glyph: if asleep { "moon" } else { self.space_glyph(&space) },
             tint: self.space_colour(&space),
@@ -596,10 +596,12 @@ impl Desktop {
             lit,
             renames,
             menus,
+            sandbox: self.sandbox_on(key).is_some(),
         };
         match row.kind {
             Kind::Worktree => {
-                let (failed, setting) = (self.creates.read(cx).failed(key), setting_up(setups, key));
+                let sandbox_failed = self.sandbox_at(key).is_some_and(|s| s.state == agents::sandbox::State::Failed);
+                let (failed, setting) = (sandbox_failed || self.creates.read(cx).failed(key), setting_up(setups, key));
                 let cards = self.tree_cards(p, key, cx);
                 let state = self.calm(p, rolled_state(&cards).filter(|_| !failed && !setting));
                 let mark = if failed {

@@ -1,0 +1,84 @@
+package move
+
+import (
+	"strings"
+)
+
+// CopiedRefs holds the branches Seed brought, whose commits src has whether or not a remote does.
+const CopiedRefs = "refs/zoes/copied"
+
+// Seed puts project on dst in ~/code, from its remote where dst can read it and from src where it can't, with base to
+// start from, the commits of branch that only src has, and the files a move copies. It answers with the folder.
+func Seed(src *Host, project string, dst *Host, base, branch, id string) (string, error) {
+	origin, _ := src.origin(project)
+	into := dst.Home + "/code/" + baseName(project)
+	if !seeded(dst, into, origin) {
+		if base == "" {
+			head, err := src.git(project, nil, "symbolic-ref", "-q", "--short", "HEAD")
+			if err != nil {
+				return "", err
+			}
+			base = head
+		}
+		if _, err := CloneProject(src, project, dst, origin, into, base, id, false); err != nil {
+			return "", err
+		}
+	}
+	if err := sendBranch(src, project, dst, into, branch, id); err != nil {
+		return "", err
+	}
+	if _, err := dst.git(into, nil, "fetch", "-q", ".", "refs/heads/*:"+CopiedRefs+"/*"); err != nil {
+		return "", err
+	}
+	_, err := CopyFiles(src, project, dst, into)
+	return into, err
+}
+
+// seeded is a clone that finished before; one cut short has no commit to be at.
+func seeded(dst *Host, into, origin string) bool {
+	has, _ := dst.origin(into)
+	if !SameOrigin(has, origin) {
+		return false
+	}
+	_, err := dst.git(into, nil, "rev-parse", "-q", "--verify", "HEAD^{commit}")
+	return err == nil
+}
+
+// sendBranch brings a branch of project to dst when it has commits no remote does.
+func sendBranch(src *Host, project string, dst *Host, into, branch, id string) error {
+	if branch == "" {
+		return nil
+	}
+	ref := "refs/heads/" + branch
+	only, err := src.git(project, nil, "rev-list", "--count", ref, "--not", "--remotes")
+	if err != nil || strings.TrimSpace(only) == "0" {
+		// Not a branch here, or one dst has cloned.
+		return nil
+	}
+	dir := src.Shared + "/move"
+	if err := src.mkdir(dir); err != nil {
+		return err
+	}
+	file := dir + "/" + id + ".branch.pack"
+	defer src.remove(file)
+	if _, err := src.git(project, nil, "bundle", "create", "-q", file, ref, "--not", "--remotes"); err != nil {
+		return err
+	}
+	data, err := src.read(file)
+	if err != nil {
+		return err
+	}
+	sent, err := Send(dst, Pack{Bundle: data}, id)
+	if err != nil {
+		return err
+	}
+	defer dst.remove(sent)
+	_, err = dst.git(into, nil, "fetch", "-q", sent, "+"+ref+":"+ref)
+	return err
+}
+
+// GitConfig is a value of project's git config, "" when it has none.
+func (h *Host) GitConfig(project, key string) string {
+	value, _ := h.run(project, nil, "git", "config", "--get", key)
+	return value
+}

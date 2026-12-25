@@ -123,10 +123,12 @@ func (m *Manager) AgentLogin(ctx context.Context, id, provider string, done func
 	if !known {
 		return "", fmt.Errorf("Can't sign %s in on a host", provider)
 	}
+	m.awakened(ctx, id)
 	m.mu.Lock()
 	h, ok := m.hostLocked(id)
 	link := m.links[id]
 	old := m.logins[id]
+	m.used[id] = time.Now()
 	m.mu.Unlock()
 	switch {
 	case !ok:

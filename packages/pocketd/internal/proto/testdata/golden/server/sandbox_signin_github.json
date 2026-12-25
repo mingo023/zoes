@@ -1,0 +1,7 @@
+{
+  "type": "sandbox.signin",
+  "id": "s2",
+  "provider": "github",
+  "url": "https://github.com/login/device",
+  "code": "AB12-CD34"
+}

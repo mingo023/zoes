@@ -53,9 +53,9 @@
 // FIXTURE_HANDOFF_PROVIDER=<agent> runs it on that agent instead.
 // FIXTURE_HANDOFF_WINDOWS=1 has devbox report Windows; FIXTURE_HANDOFF_OUTDATED=1 leaves fs.append and the portable ops out of its caps.
 // FIXTURE_EXTRA_HOSTS=n adds n more hosts, box-1…box-n, all retrying.
-// FIXTURE_BOAT=off|on speaks boat.v1 with the Boat account disconnected or connected, and lists cloud-1, a Boat machine asleep.
-// boat.signin answers a URL and signs in a moment later; boat.create and host.wake come online after a moment through waking.
-// FIXTURE_BOAT_DELETE=fail refuses host.remove of a Boat machine, as Boat does while it can't delete the sandbox.
+// FIXTURE_SANDBOX=off|on speaks sandbox.v1 with no Instabox key, or with one and both sign-ins. FIXTURE_SANDBOX=failed|paused|kept|deleted is on
+// with one sandbox in that state. sandbox.start walks its steps, FIXTURE_SANDBOX_STEP_MS apart (400), and lands its session on a host of its own.
+// FIXTURE_SANDBOX_FREE=1 makes the account free; FIXTURE_SANDBOX_DELETE=fail refuses sandbox.delete, as pocketd does while Instabox can't delete it.
 // FIXTURE_MOVE_RUN=1 carries a session.move to devbox through packing, sending and opening to moved, as pocketd does: while it
 // opens, devbox lists the worktree /home/dev/.zoes/worktrees/app-android/move-<id>, and once moved starts "moved" there.
 // FIXTURE_MOVE_DETAIL=<output> (with FIXTURE_MOVE=failed) fails the move as an agent that exited 1 after printing <output>, or leaves it out when empty.
@@ -100,7 +100,7 @@
 // The "agents" and "agents-chat" scenarios' pocketd says all ten agents are installed; any other names none, as one older than the eight new ones.
 import { appendFileSync, mkdirSync, readdirSync, readFileSync, realpathSync, rmSync, statSync, writeFileSync } from "node:fs";
 import { createConnection, createServer, type Socket } from "node:net";
-import { dirname, join } from "node:path";
+import { basename, dirname, join } from "node:path";
 
 // In the order every list shows them, as agents::providers::ALL holds them.
 const PROVIDER_IDS = ["claude", "codex", "cursor", "grok", "opencode", "pi", "omp", "fx", "hermes", "antigravity", "copilot", "kimi", "cline", "vibe"] as const;
@@ -535,7 +535,7 @@ const deleteTree = (f: { path: string; deleteBranch?: boolean }) => {
 };
 
 type HostTarget = { kind: "alias"; name: string; port?: number; user?: string } | { kind: "address"; addr: string; port: number; user?: string; keyFile?: string };
-type Host = { id: string; name: string; target: HostTarget; windows?: boolean; boat?: string; preview?: number; socket: string; link: { state: string; version?: string; uptime?: number; failure?: string } };
+type Host = { id: string; name: string; target: HostTarget; windows?: boolean; sandbox?: { provider: string; id: string }; preview?: number; socket: string; link: { state: string; version?: string; uptime?: number; failure?: string } };
 const hostEntry = (id: string, name: string, target: HostTarget, link: Host["link"]): Host => ({ id, name, target, socket: join(pocket, "hosts", `${id}.sock`), link });
 const ONLINE = { state: "online", version: "1.4.2", uptime: 3 * 86_400 };
 const hosts: Host[] = process.env.FIXTURE_MACHINES ? [
@@ -547,46 +547,7 @@ const hosts: Host[] = process.env.FIXTURE_MACHINES ? [
   hostEntry("10-0-4-12", ONE_SIDEBAR ? "build-box" : "10.0.4.12", { kind: "address", addr: "10.0.4.12", port: 2222, user: "dev" }, { state: "retrying", failure: "not_running" }),
   ...handoffHosts.slice(1).map((h) => hostEntry(h.id, h.id, { kind: "address", addr: h.id === "mac-mini" ? "100.67.254.9" : "gpu.local", port: 22, user: "mingo" }, ONLINE)),
   ...Array.from({ length: Number(process.env.FIXTURE_EXTRA_HOSTS ?? 0) }, (_, i) => hostEntry(`box-${i + 1}`, `box-${i + 1}`, { kind: "alias", name: `box-${i + 1}` }, { state: "retrying", failure: "not_running" })),
-  ...(process.env.FIXTURE_BOAT ? [boatEntry("cloud-1", { state: "asleep" })] : []),
 ];
-function boatEntry(id: string, link: Host["link"]): Host {
-  return { ...hostEntry(id, id, { kind: "address", addr: "203.0.113.7", port: 22, user: "user" }, link), boat: `bx_${id}` };
-}
-const boatAccount = { connected: process.env.FIXTURE_BOAT === "on" };
-const accountFrame = (id: string) =>
-  JSON.stringify({ type: "boat.account", ...(id && { id }), connected: boatAccount.connected, ...(boatAccount.connected && { account: "mingo", plan: "trial", trial: true, balance: 14.8 }) });
-const boatVerb = (ws: Ws, f: { type: string; id: string; hostId: string; name: string }) => {
-  const ack = () => ws.send(JSON.stringify({ type: "ack", id: f.id }));
-  const later = (hostId: string) => setTimeout(() => setLink(ws, hostId, ONLINE), 400);
-  if (f.type === "boat.status") ws.send(accountFrame(f.id));
-  if (f.type === "boat.signin") {
-    ws.send(JSON.stringify({ type: "boat.signin", id: f.id, url: "https://boat.dev/api/boat/oauth2/authorize?fixture=1" }));
-    setTimeout(() => {
-      boatAccount.connected = true;
-      ws.send(accountFrame(""));
-    }, 1500);
-  }
-  if (f.type === "boat.signin.cancel") ack();
-  if (f.type === "boat.disconnect") {
-    boatAccount.connected = false;
-    ws.send(accountFrame(f.id));
-  }
-  if (f.type === "boat.create") {
-    const h = boatEntry(f.name, { state: "waking" });
-    hosts.push(h);
-    pushHost(ws, h, f.id);
-    later(h.id);
-  }
-  if (f.type === "host.wake") {
-    ack();
-    setLink(ws, f.hostId, { state: "waking" });
-    later(f.hostId);
-  }
-  if (f.type === "host.sleep") {
-    ack();
-    setLink(ws, f.hostId, { state: "asleep" });
-  }
-};
 const pushHost = (ws: Ws, h: Host, id?: string) => ws.send(JSON.stringify({ type: "host.update", ...(id && { id }), host: h }));
 const setLink = (ws: Ws, hostId: string, link: Host["link"]) => {
   const h = hosts.find((h) => h.id === hostId);
@@ -638,10 +599,163 @@ const hostVerb = (ws: Ws, f: { type: string; id: string; hostId: string; target:
   if (f.type === "host.remove") {
     const at = hosts.findIndex((h) => h.id === f.hostId);
     if (at < 0) return ws.send(JSON.stringify({ type: "error", id: f.id, code: "unknown_host", message: "That host isn't added" }));
-    if (process.env.FIXTURE_BOAT_DELETE === "fail" && hosts[at].boat) return ws.send(JSON.stringify({ type: "error", id: f.id, message: "boat: delete sandbox: 503" }));
     ack();
     hosts.splice(at, 1);
     ws.send(JSON.stringify({ type: "host.list", hosts }));
+  }
+};
+
+const SANDBOX = process.env.FIXTURE_SANDBOX;
+type Sandbox = { requestId: string; state: string; step?: string; reason?: string; hostId?: string; agentId?: string; project: string; branch?: string; provider: Provider; prompt?: string; vcpus: number; memMiB: number; hourly: number; since?: number; work?: { files: number; commits: number }; kept?: boolean };
+const sandboxLogins = { connected: SANDBOX !== "off", claude: SANDBOX !== "off", github: SANDBOX !== "off" };
+const SANDBOX_FREE = !!process.env.FIXTURE_SANDBOX_FREE;
+const sandboxSizes = [[2, 4096, 0.017], [4, 8192, 0.034], [8, 16384, 0.068]]
+  .filter(([vcpus]) => !SANDBOX_FREE || vcpus === 4)
+  .map(([vcpus, memMiB, hourly]) => ({ vcpus, memMiB, hourly, chosen: vcpus === 4 }));
+const sandboxAccount = (id?: string) =>
+  JSON.stringify({ type: "sandbox.account", id, ...sandboxLogins, ...(sandboxLogins.connected ? { name: "zoes-tester", free: SANDBOX_FREE } : {}), sizes: sandboxLogins.connected ? sandboxSizes : [] });
+const SANDBOX_PROMPT = "Fix the login redirect that drops the return path";
+const sandboxes: Sandbox[] = [];
+const sandboxList = () => JSON.stringify({ type: "sandbox.list", sandboxes });
+const sandboxUpdate = (ws: Ws, s: Sandbox, change: Partial<Sandbox> = {}, id?: string) => ws.send(JSON.stringify({ type: "sandbox.update", id, sandbox: Object.assign(s, change) }));
+// A sandbox's host holds one session, which answers its prompt. The socket takes the daemon protocol and, as pocketd's does, a websocket.
+const sandboxHost = (s: Sandbox, link: Host["link"]) => {
+  const repo = `/home/instabox/${basename(s.project)}`, tree = `${repo}-session`;
+  const agent = { ...summaries[0], id: "session", terminalId: "session", title: s.prompt ?? "New session", cwd: tree, provider: s.provider, status: "idle", pinned: false, chatOnly: true, createdAt: now - 14 * 60_000, updatedAt: now - 2 * 60_000 };
+  const terminal = { id: agent.id, cmd: s.provider, args: [], cwd: agent.cwd, local: "" };
+  const said = [{ id: "asked", kind: "user", text: s.prompt }, { id: "said", kind: "assistant", text: "The redirect now keeps the path you came from. The login tests pass." }] as Item[];
+  const listed = `worktree ${repo}\nHEAD ${"0".repeat(40)}\nbranch refs/heads/main\n\nworktree ${tree}\nHEAD ${"0".repeat(40)}\nbranch refs/heads/${s.branch ?? "session"}\n\n`;
+  const server = Bun.serve({
+    port: 0,
+    fetch: (req, server) => (server.upgrade(req) ? undefined : new Response("sandbox")),
+    websocket: {
+      message(ws, raw) {
+        const f = JSON.parse(raw.toString());
+        const send = (msg: object) => ws.send(JSON.stringify(msg));
+        if (f.type === "hello") {
+          send({ type: "hello.ok", id: f.id, serverId: s.hostId, hostname: s.hostId, protocolVersion: 3, caps: ["scopes.v1", "summary.v2", "workspace.v1", "registry.v2"], protocol: { min: 3, max: 3 }, scopes: ["owner"] });
+          send({ type: "registry.list", projects: [{ id: repo, path: repo, repo: {} }], tracked: [tree], settings: registrySettings });
+          send({ type: "project.list", projects: [{ path: repo, worktrees: [{ path: repo, branch: "main", isMain: true }, { path: tree, branch: s.branch ?? "session", isMain: false }] }] });
+          send({ type: "agent.list", agents: [agent] });
+        } else if (f.type === "agent.timeline") send({ type: "agent.timeline", id: f.id, agentId: agent.id, items: stamp(agent.id, said), hasOlder: false });
+        else if (f.type === "agent.prompt") {
+          send({ type: "ack", id: f.id });
+          item(ws, agent.id, { id: `u-${Date.now()}`, kind: "user", text: f.text } as Item);
+          reply(ws, agent.id);
+        } else if (f.id) send({ type: "ack", id: f.id });
+      },
+    },
+  });
+  mkdirSync(join(pocket, "hosts"), { recursive: true });
+  createServer((c) => {
+    let buf = "";
+    c.on("error", () => {});
+    c.on("data", (raw: Buffer) => {
+      if (!buf && raw[0] === 0x47) {
+        const ws = createConnection(server.port!, "127.0.0.1");
+        ws.write(raw);
+        return c.removeAllListeners("data").pipe(ws).pipe(c);
+      }
+      const lines = (buf + raw.toString()).split("\n");
+      buf = lines.pop()!;
+      for (const line of lines.filter(Boolean)) {
+        const op = JSON.parse(line);
+        const answer = (msg: object) => c.write(JSON.stringify({ id: op.id, ...msg }) + "\n");
+        if (op.op === "status") answer({ ev: "status", status: { hostId: s.hostId, os: "linux", arch: "x64", userHome: "/home/instabox", shell: "/bin/bash", name: s.hostId, caps: ["exec.v1", "fs.v1"] } });
+        else if (op.op === "list") answer({ ev: "terminals", items: [terminal] });
+        else if (op.op === "attach") answer({ ev: "snapshot", cols: 140, rows: ROWS, data: "" });
+        else if (op.op === "detach" || op.op === "resize") answer({});
+        else if (op.op === "exec" && op.argv[3] === "worktree") answer({ ev: "exec", stdout: Buffer.from(listed).toString("base64") });
+        else if (op.op === "accounts" || op.op === "accounts.usage") answer({ ev: "accounts", accounts: [] });
+        else answer({ ev: "error", error: `${op.op} isn't in the fixture` });
+      }
+    });
+  }).listen(join(pocket, "hosts", `${s.hostId}.sock`));
+  const h: Host = { ...hostEntry(s.hostId!, s.hostId!, { kind: "address", addr: "ssh.instabox.sh", port: 22, user: s.hostId! }, link), sandbox: { provider: "instabox", id: `ibx_${s.requestId}` } };
+  hosts.push(h);
+  return h;
+};
+const sandboxOf = (requestId: string, project: string, provider: Provider, prompt?: string, branch?: string): Sandbox => ({ requestId, state: "starting", step: "creating", project, branch, provider, prompt, vcpus: 4, memMiB: 8192, hourly: 0.034 });
+if (SANDBOX && !["off", "on"].includes(SANDBOX)) {
+  const s = sandboxOf("held", repoPath(scenario.repos[0]), "claude", SANDBOX_PROMPT, "fix-login-redirect");
+  if (SANDBOX === "failed") Object.assign(s, { state: "failed", step: "copying", reason: "git: could not read from the remote repository" });
+  else {
+    Object.assign(s, { state: SANDBOX === "deleted" ? "deleted" : "started", step: undefined, hostId: "sandbox-held", agentId: "sandbox-held/session", work: SANDBOX === "kept" ? { files: 3, commits: 1 } : { files: 0, commits: 0 }, kept: SANDBOX === "kept" });
+    if (SANDBOX !== "deleted") sandboxHost(s, { state: "asleep" });
+  }
+  sandboxes.push(s);
+}
+const sandboxSteps = (ws: Ws, s: Sandbox, steps = ["creating", "signing_in", "copying", "launching"]) => {
+  const every = Number(process.env.FIXTURE_SANDBOX_STEP_MS) || 400;
+  steps.forEach((step, i) => setTimeout(() => sandboxUpdate(ws, s, { state: "starting", step, reason: undefined }), i * every));
+  setTimeout(() => {
+    s.hostId = `sandbox-${s.requestId.slice(0, 8)}`;
+    pushHost(ws, sandboxHost(s, ONLINE));
+    sandboxUpdate(ws, s, { state: "started", step: undefined, agentId: `${s.hostId}/session`, since: Date.now(), work: { files: 0, commits: 0 } });
+  }, steps.length * every);
+};
+const sandboxVerb = (ws: Ws, f: any) => {
+  const ack = () => ws.send(JSON.stringify({ type: "ack", id: f.id }));
+  const fail = (message: string, code?: string) => ws.send(JSON.stringify({ type: "error", id: f.id, code, message }));
+  const s = sandboxes.find((s) => (f.requestId ? s.requestId === f.requestId : s.hostId === f.hostId));
+  if (f.type === "sandbox.status") ws.send(sandboxAccount(f.id));
+  if (f.type === "sandbox.connect") {
+    if (!f.key.startsWith("ibk_")) return fail("Instabox didn't accept that key", "sandbox_not_connected");
+    sandboxLogins.connected = true;
+    ws.send(sandboxAccount(f.id));
+  }
+  if (f.type === "sandbox.disconnect") {
+    Object.assign(sandboxLogins, { connected: false, claude: false, github: false });
+    ws.send(sandboxAccount(f.id));
+  }
+  if (f.type === "sandbox.signin") {
+    const github = f.provider === "github";
+    ws.send(JSON.stringify({ type: "sandbox.signin", id: f.id, provider: f.provider, url: github ? "https://github.com/login/device" : "https://claude.ai/oauth/authorize?fixture=1", ...(github && { code: "WDJB-MJHT" }) }));
+    setTimeout(() => {
+      sandboxLogins[github ? "github" : "claude"] = true;
+      ws.send(sandboxAccount());
+    }, 1500);
+  }
+  if (f.type === "sandbox.signin.cancel") ack();
+  if (f.type === "sandbox.size") {
+    sandboxSizes.forEach((z) => (z.chosen = z.vcpus === f.vcpus));
+    ws.send(sandboxAccount(f.id));
+  }
+  if (f.type === "sandbox.start") {
+    const { project, provider, prompt, checkout } = f.spec;
+    const made = sandboxOf(f.requestId, project, provider, prompt, checkout?.new?.name ?? checkout?.new?.branch);
+    const size = sandboxSizes.find((z) => z.chosen)!;
+    Object.assign(made, { vcpus: size.vcpus, memMiB: size.memMiB, hourly: size.hourly });
+    sandboxes.push(made);
+    ack();
+    sandboxSteps(ws, made);
+  }
+  if (f.type === "sandbox.retry" && s) {
+    ack();
+    sandboxSteps(ws, s, ["copying", "launching"]);
+  }
+  if (f.type === "sandbox.check" && s) sandboxUpdate(ws, s, {}, f.id);
+  if (f.type === "sandbox.delete" && s) {
+    if (process.env.FIXTURE_SANDBOX_DELETE === "fail") return fail("Instabox couldn't delete it: 503");
+    ack();
+    sandboxes.splice(sandboxes.indexOf(s), 1);
+    const at = hosts.findIndex((h) => h.id === s.hostId);
+    if (at >= 0) hosts.splice(at, 1);
+    ws.send(JSON.stringify({ type: "host.list", hosts }));
+    ws.send(sandboxList());
+  }
+  if (f.type === "host.wake" && s) {
+    ack();
+    setLink(ws, f.hostId, { state: "waking" });
+    setTimeout(() => {
+      setLink(ws, f.hostId, ONLINE);
+      sandboxUpdate(ws, s, { since: Date.now(), kept: false });
+    }, 400);
+  }
+  if (f.type === "host.sleep" && s) {
+    ack();
+    setLink(ws, f.hostId, { state: "asleep" });
+    sandboxUpdate(ws, s, { since: undefined });
   }
 };
 
@@ -2143,7 +2257,7 @@ Bun.serve({
         if (moveClients.has(ws)) remoteState.push("session-move.v1");
         if (f.caps?.includes("board-run.v1")) remoteState.push("board-run.v1");
         if (f.caps?.includes("board-comments.v1")) remoteState.push("board-comments.v1");
-        ws.send(JSON.stringify({ type: "hello.ok", id: f.id, serverId: "fixture", hostname: "fixture", protocolVersion: 3, caps: ["pair.v1", "scopes.v1", "summary.v2", "host.v1", "suggest.v1", "automations.v1", "board.v1", "locals.v1", "settings.v1", "access.v1", "workspace.v1", "worktrees.v1", ...(process.env.FIXTURE_IGNORED ? ["project-ignored.v1", "session-move-options.v1"] : []), ...(process.env.FIXTURE_RETITLE ? ["names.v1", "retitle.v1"] : []), ...(process.env.FIXTURE_REGISTRY ? ["registry.v2"] : []), ...(process.env.FIXTURE_NO_ORCHESTRATOR ? [] : ["orchestrator.v1"]), ...(process.env.FIXTURE_NO_HOSTS ? [] : ["hosts.v1"]), ...(process.env.FIXTURE_DELIVERY ? ["delivery.v1"] : []), ...(CHECKPOINTS && f.caps?.includes("checkpoint.v1") ? ["checkpoint.v1"] : []), ...(f.caps?.includes("cloud.v1") ? ["cloud.v1"] : []), ...(process.env.FIXTURE_BOAT && f.caps?.includes("boat.v1") ? ["boat.v1"] : []), ...(process.env.FIXTURE_SIM_URL && f.caps?.includes("sim.v1") ? ["sim.v1"] : []), ...remoteState], protocol: { min: 3, max: 3 }, scopes: SCOPES, host: { tailnet: false, keepingAwake: true } }));
+        ws.send(JSON.stringify({ type: "hello.ok", id: f.id, serverId: "fixture", hostname: "fixture", protocolVersion: 3, caps: ["pair.v1", "scopes.v1", "summary.v2", "host.v1", "suggest.v1", "automations.v1", "board.v1", "locals.v1", "settings.v1", "access.v1", "workspace.v1", "worktrees.v1", ...(process.env.FIXTURE_IGNORED ? ["project-ignored.v1", "session-move-options.v1"] : []), ...(process.env.FIXTURE_RETITLE ? ["names.v1", "retitle.v1"] : []), ...(process.env.FIXTURE_REGISTRY ? ["registry.v2"] : []), ...(process.env.FIXTURE_NO_ORCHESTRATOR ? [] : ["orchestrator.v1"]), ...(process.env.FIXTURE_NO_HOSTS ? [] : ["hosts.v1"]), ...(process.env.FIXTURE_DELIVERY ? ["delivery.v1"] : []), ...(CHECKPOINTS && f.caps?.includes("checkpoint.v1") ? ["checkpoint.v1"] : []), ...(f.caps?.includes("cloud.v1") ? ["cloud.v1"] : []), ...(SANDBOX && f.caps?.includes("sandbox.v1") ? ["sandbox.v1"] : []), ...(process.env.FIXTURE_SIM_URL && f.caps?.includes("sim.v1") ? ["sim.v1"] : []), ...remoteState], protocol: { min: 3, max: 3 }, scopes: SCOPES, host: { tailnet: false, keepingAwake: true } }));
         if (f.caps?.includes("cloud.v1")) ws.send(JSON.stringify({ type: "cloud.status", ...cloud }));
         ws.send(JSON.stringify({ type: "agent.list", agents: [...summaries.map(withRemote), ...(ONE_SIDEBAR ? [{ ...summaries[0], id: "10-0-4-12/holder", terminalId: "10-0-4-12/holder", title: "Holder survives a pocketd crash", cwd: "//10-0-4-12/home/dev/code/app-android-holder", status: "idle", chatOnly: true, attached: true }] : [])] }));
         if (process.env.FIXTURE_REGISTRY) ws.send(registryList());
@@ -2153,6 +2267,10 @@ Bun.serve({
         if (boardMode === "loading") setTimeout(() => ws.send(boardSnapshot()), 8000);
         else ws.send(boardSnapshot());
         if (!process.env.FIXTURE_NO_HOSTS) ws.send(JSON.stringify({ type: "host.list", hosts }));
+        if (SANDBOX && f.caps?.includes("sandbox.v1")) {
+          ws.send(sandboxAccount());
+          ws.send(sandboxList());
+        }
         if (machineClients.has(ws)) ws.send(machinePolicyList());
         if (taskClients.has(ws)) ws.send(taskSettingsList());
         if (hostLinkClients.has(ws)) ws.send(hostLinksList());
@@ -2185,7 +2303,7 @@ Bun.serve({
           if (!m.held.some((h:any)=>h.id===f.id)) m.held.push({id:f.id,text:f.text});ws.send(JSON.stringify({type:"ack",id:f.id}));moveUpdate(ws,m);return;
         }
       }
-      if (process.env.FIXTURE_BOAT && (f.type.startsWith("boat.") || f.type === "host.wake" || f.type === "host.sleep")) boatVerb(ws, f);
+      if (SANDBOX && (f.type.startsWith("sandbox.") || f.type === "host.wake" || f.type === "host.sleep")) sandboxVerb(ws, f);
       else if (f.type.startsWith("host.")) hostVerb(ws, f);
       if (f.type.startsWith("board.")) boardVerb(ws, f);
       if (process.env.FIXTURE_REGISTRY && registryVerb(f)) {

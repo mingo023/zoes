@@ -1,0 +1,19 @@
+{
+  "type": "sandbox.update",
+  "id": "c1",
+  "sandbox": {
+    "requestId": "r1",
+    "state": "failed",
+    "step": "copying",
+    "reason": "Sign in to Codex on this sandbox",
+    "code": "agent_login",
+    "hostId": "fix-the-login",
+    "project": "/Users/me/code/zoes",
+    "branch": "fix-login",
+    "provider": "claude",
+    "prompt": "Fix the login",
+    "vcpus": 4,
+    "memMiB": 8192,
+    "hourly": 0.034
+  }
+}

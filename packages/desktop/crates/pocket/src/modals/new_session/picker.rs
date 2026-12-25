@@ -1,4 +1,5 @@
 use super::machine::Blocker;
+use super::sandbox::SandboxSide;
 use super::side::{Project, Side};
 use super::{Checkout, NO_PROJECT, NewForm, NewFormEvent, Source, checkout_choice, listed_branches, parse_pr};
 use crate::composer::launch::access_row;
@@ -13,6 +14,7 @@ use theme::*;
 #[derive(Clone, Copy, PartialEq)]
 pub enum Picker {
     Machine,
+    Sandbox,
     Project,
     Checkout,
     Branch,
@@ -54,6 +56,15 @@ pub(crate) fn menu_input(glyph: &str, input: &Entity<InputState>) -> Div {
         .border_color(SEPARATOR)
         .child(icon(glyph, 15., TEXT_3))
         .child(div().flex_1().text_size(px(13.)).child(Input::new(input).appearance(false).p_0().text_size(px(13.))))
+}
+
+/// A menu opening upward from its chip.
+fn rising(id: &'static str, menu: Stateful<Div>) -> Div {
+    div()
+        .absolute()
+        .top(px(-6.))
+        .left_0()
+        .child(deferred(anchored().anchor(Anchor::BottomLeft).snap_to_window_with_margin(px(8.)).child(ui::menu_in(id, menu))).with_priority(1))
 }
 
 fn tile(p: &Project, size: f32) -> Div {
@@ -242,15 +253,17 @@ impl NewForm {
             f.picker == Some(Picker::Machine),
             cx.listener(|this, _: &MouseDownEvent, _, cx| this.toggle_picker(Picker::Machine, cx)),
         );
-        let menu = (f.picker == Some(Picker::Machine)).then(|| {
-            div().absolute().top(px(-6.)).left_0().child(
-                deferred(
-                    anchored().anchor(Anchor::BottomLeft).snap_to_window_with_margin(px(8.)).child(ui::menu_in("machine-menu-in", self.machine_menu(side, cx))),
-                )
-                .with_priority(1),
-            )
-        });
+        let menu = (f.picker == Some(Picker::Machine)).then(|| self.machine_drop(side, cx));
         div().relative().child(chip).children(menu)
+    }
+
+    pub(super) fn machine_drop(&self, side: &Side, cx: &mut Context<Self>) -> Div {
+        rising("machine-menu-in", self.machine_menu(side, cx))
+    }
+
+    pub(super) fn sandbox_drop(&self, sandbox: &SandboxSide, cx: &mut Context<Self>) -> Div {
+        let rows = self.sandbox_menu_rows(sandbox, cx);
+        rising("sandbox-menu-in", picker_menu("sandbox-menu", 290., rows, cx).gap(px(2.)))
     }
 
     fn form_project_menu(&self, side: &Side, cx: &mut Context<Self>) -> Stateful<Div> {

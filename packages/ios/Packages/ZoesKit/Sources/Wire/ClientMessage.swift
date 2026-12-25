@@ -130,11 +130,16 @@ public enum ClientMessage: Codable, Hashable, Sendable {
     case hostSignIn(ClientMessage.HostSignIn)
     case hostWake(ClientMessage.HostRef)
     case hostSleep(ClientMessage.HostRef)
-    case boatStatus
-    case boatSignin
-    case boatSigninCancel
-    case boatDisconnect
-    case boatCreate(ClientMessage.BoatCreate)
+    case sandboxStatus
+    case sandboxConnect(ClientMessage.SandboxConnect)
+    case sandboxDisconnect
+    case sandboxSignin(ClientMessage.SandboxSigninStart)
+    case sandboxSigninCancel
+    case sandboxSize(ClientMessage.SandboxSizeSet)
+    case sandboxStart(ClientMessage.SandboxStart)
+    case sandboxRetry(ClientMessage.SandboxRef)
+    case sandboxCheck(ClientMessage.SandboxRef)
+    case sandboxDelete(ClientMessage.SandboxRef)
     case hostAgentLogin(ClientMessage.HostAgentLogin)
     case hostAgentLoginCancel(ClientMessage.HostRef)
     case cloudStatus
@@ -279,11 +284,16 @@ public enum ClientMessage: Codable, Hashable, Sendable {
         case "host.sign_in": self = .hostSignIn(try ClientMessage.HostSignIn(from: decoder))
         case "host.wake": self = .hostWake(try ClientMessage.HostRef(from: decoder))
         case "host.sleep": self = .hostSleep(try ClientMessage.HostRef(from: decoder))
-        case "boat.status": self = .boatStatus
-        case "boat.signin": self = .boatSignin
-        case "boat.signin.cancel": self = .boatSigninCancel
-        case "boat.disconnect": self = .boatDisconnect
-        case "boat.create": self = .boatCreate(try ClientMessage.BoatCreate(from: decoder))
+        case "sandbox.status": self = .sandboxStatus
+        case "sandbox.connect": self = .sandboxConnect(try ClientMessage.SandboxConnect(from: decoder))
+        case "sandbox.disconnect": self = .sandboxDisconnect
+        case "sandbox.signin": self = .sandboxSignin(try ClientMessage.SandboxSigninStart(from: decoder))
+        case "sandbox.signin.cancel": self = .sandboxSigninCancel
+        case "sandbox.size": self = .sandboxSize(try ClientMessage.SandboxSizeSet(from: decoder))
+        case "sandbox.start": self = .sandboxStart(try ClientMessage.SandboxStart(from: decoder))
+        case "sandbox.retry": self = .sandboxRetry(try ClientMessage.SandboxRef(from: decoder))
+        case "sandbox.check": self = .sandboxCheck(try ClientMessage.SandboxRef(from: decoder))
+        case "sandbox.delete": self = .sandboxDelete(try ClientMessage.SandboxRef(from: decoder))
         case "host.agent_login": self = .hostAgentLogin(try ClientMessage.HostAgentLogin(from: decoder))
         case "host.agent_login.cancel": self = .hostAgentLoginCancel(try ClientMessage.HostRef(from: decoder))
         case "cloud.status": self = .cloudStatus
@@ -427,8 +437,12 @@ public enum ClientMessage: Codable, Hashable, Sendable {
         case .hostInstall(let m): try m.encode(to: encoder)
         case .hostSignIn(let m): try m.encode(to: encoder)
         case .hostWake(let m), .hostSleep(let m): try m.encode(to: encoder)
-        case .boatStatus, .boatSignin, .boatSigninCancel, .boatDisconnect: break
-        case .boatCreate(let m): try m.encode(to: encoder)
+        case .sandboxStatus, .sandboxDisconnect, .sandboxSigninCancel: break
+        case .sandboxConnect(let m): try m.encode(to: encoder)
+        case .sandboxSignin(let m): try m.encode(to: encoder)
+        case .sandboxSize(let m): try m.encode(to: encoder)
+        case .sandboxStart(let m): try m.encode(to: encoder)
+        case .sandboxRetry(let m), .sandboxCheck(let m), .sandboxDelete(let m): try m.encode(to: encoder)
         case .hostAgentLogin(let m): try m.encode(to: encoder)
         case .hostAgentLoginCancel(let m): try m.encode(to: encoder)
         case .cloudLogin(let m): try m.encode(to: encoder)
@@ -570,11 +584,16 @@ public enum ClientMessage: Codable, Hashable, Sendable {
         case .hostSignIn: "host.sign_in"
         case .hostWake: "host.wake"
         case .hostSleep: "host.sleep"
-        case .boatStatus: "boat.status"
-        case .boatSignin: "boat.signin"
-        case .boatSigninCancel: "boat.signin.cancel"
-        case .boatDisconnect: "boat.disconnect"
-        case .boatCreate: "boat.create"
+        case .sandboxStatus: "sandbox.status"
+        case .sandboxConnect: "sandbox.connect"
+        case .sandboxDisconnect: "sandbox.disconnect"
+        case .sandboxSignin: "sandbox.signin"
+        case .sandboxSigninCancel: "sandbox.signin.cancel"
+        case .sandboxSize: "sandbox.size"
+        case .sandboxStart: "sandbox.start"
+        case .sandboxRetry: "sandbox.retry"
+        case .sandboxCheck: "sandbox.check"
+        case .sandboxDelete: "sandbox.delete"
         case .hostAgentLogin: "host.agent_login"
         case .hostAgentLoginCancel: "host.agent_login.cancel"
         case .cloudStatus: "cloud.status"

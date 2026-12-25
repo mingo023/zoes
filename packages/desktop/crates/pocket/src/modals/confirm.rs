@@ -175,11 +175,17 @@ impl ConfirmText {
         }
     }
 
-    fn delete_boat_host(name: &str) -> Self {
+    fn delete_sandbox(s: &agents::sandbox::Sandbox) -> Self {
+        let takes = "Deletes its machine, with the code on it and this chat";
+        let work = match s.work {
+            _ if s.state != agents::sandbox::State::Started => None,
+            None => Some("It may hold work that isn\u{2019}t on GitHub".to_string()),
+            Some(w) => crate::sandbox::work_line(w).map(|w| format!("{w} not on GitHub will be lost")),
+        };
         Self {
-            title: format!("Delete {name}?"),
+            title: "Delete this sandbox?".into(),
             action: "Delete",
-            facts: vec!["Deletes the Boat machine and everything on it".into(), "Its projects leave the list".into()],
+            facts: work.into_iter().chain([takes.into()]).collect(),
             dirty: 0,
             lost: 0,
             danger: true,
@@ -244,6 +250,7 @@ fn enter_confirms(key: &Keystroke, confirm: &Confirm) -> bool {
                 | Confirm::Forget { .. }
                 | Confirm::DeleteAutomation(_)
                 | Confirm::DeleteTicket(_)
+                | Confirm::DeleteSandbox(_)
         )
 }
 
@@ -595,7 +602,7 @@ impl Desktop {
             | Confirm::Rewind { .. } => {
                 return Some(Sheet::Own);
             }
-            Confirm::DeleteBoatHost { name, .. } => ConfirmText::delete_boat_host(name),
+            Confirm::DeleteSandbox(request) => ConfirmText::delete_sandbox(self.fleet.sandboxes.state.get(request)?),
             Confirm::RemoveAccount { key, name } => ConfirmText::remove_account(name, theme::provider_name(&key.provider), &self.machine_name(&key.host)),
             Confirm::SignOutAccount { key, name } => ConfirmText::sign_out_account(name, theme::provider_name(&key.provider), &self.machine_name(&key.host)),
             Confirm::SwitchAgent { agent, provider, .. } => {
@@ -680,7 +687,7 @@ impl Desktop {
             Confirm::DeleteCloudAccount(_) => self.cloud_ask(agents::cloud::Verb::DeleteAccount, cx),
             Confirm::CloudSignedOut { .. } => {}
             Confirm::RemoveHost { id, uninstall, .. } => self.remove_host(&id, uninstall, cx),
-            Confirm::DeleteBoatHost { id, .. } => self.delete_boat_host(&id),
+            Confirm::DeleteSandbox(request) => self.delete_sandbox(&request),
             Confirm::UpdateHost { id, .. } => self.install_host(&id, true, cx),
             Confirm::RemoveAccount { key, .. } => self.account_op(key.host.clone(), key.op("accounts.remove"), cx),
             Confirm::SignOutAccount { key, .. } => self.account_op(key.host.clone(), key.op("accounts.signout"), cx),

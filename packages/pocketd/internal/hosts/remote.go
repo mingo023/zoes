@@ -421,20 +421,30 @@ func (m *Manager) follow(id string, l Link) {
 	}
 }
 
+// awakened is connected for something the user asked of the host, which wakes a sandbox that is paused. What Zoes reads
+// on its own goes through connected, or no sandbox would stay paused.
+func (m *Manager) awakened(ctx context.Context, id string) (*remote, error) {
+	m.mu.Lock()
+	h, _ := m.hostLocked(id)
+	state := m.links[id].State
+	m.mu.Unlock()
+	if h.Sandbox != (Sandbox{}) && (state == StateAsleep || state == StateWaking || state == StateConnecting) {
+		if m.woken(ctx, id) == nil && ctx.Err() != nil {
+			return nil, ctx.Err()
+		}
+	}
+	return m.connected(ctx, id)
+}
+
 func (m *Manager) connected(ctx context.Context, id string) (*remote, error) {
 	m.mu.Lock()
 	h, ok := m.hostLocked(id)
-	r, state := m.remotes[id], m.links[id].State
+	r := m.remotes[id]
 	m.mu.Unlock()
 	if !ok {
 		return nil, ErrUnknown
 	}
 	offline := Offline{h.Name}
-	if r == nil && (state == StateAsleep || state == StateWaking) {
-		if r = m.woken(ctx, id); r == nil && ctx.Err() != nil {
-			return nil, ctx.Err()
-		}
-	}
 	if r == nil {
 		return nil, offline
 	}
@@ -456,7 +466,7 @@ func (m *Manager) LaunchMove(ctx context.Context, id string, spec proto.LaunchSp
 	return m.launch(ctx, id, spec, key, 11*time.Minute)
 }
 func (m *Manager) launch(ctx context.Context, id string, spec proto.LaunchSpec, key string, within time.Duration) (string, error) {
-	r, err := m.connected(ctx, id)
+	r, err := m.awakened(ctx, id)
 	if err != nil {
 		return "", err
 	}
@@ -494,7 +504,7 @@ func (m *Manager) launch(ctx context.Context, id string, spec proto.LaunchSpec, 
 }
 
 func (m *Manager) Send(ctx context.Context, id string, msg map[string]any) error {
-	r, err := m.connected(ctx, id)
+	r, err := m.awakened(ctx, id)
 	if err != nil {
 		return err
 	}
@@ -561,7 +571,7 @@ func (m *Manager) InspectWorktree(ctx context.Context, id, path string) (proto.W
 // subscribe the link to every project.list. A pocketd without worktrees.v1 is refused: it would delete without the
 // teardown.
 func (m *Manager) worktrees(ctx context.Context, id string) (*Client, error) {
-	if _, err := m.connected(ctx, id); err != nil {
+	if _, err := m.awakened(ctx, id); err != nil {
 		return nil, err
 	}
 	socket, token, _ := m.Endpoint(id)

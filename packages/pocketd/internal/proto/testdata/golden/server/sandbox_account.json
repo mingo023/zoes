@@ -1,0 +1,21 @@
+{
+  "type": "sandbox.account",
+  "id": "b1",
+  "connected": true,
+  "name": "mingo",
+  "claude": true,
+  "sizes": [
+    {
+      "vcpus": 2,
+      "memMiB": 4096,
+      "hourly": 0.017,
+      "chosen": false
+    },
+    {
+      "vcpus": 4,
+      "memMiB": 8192,
+      "hourly": 0.034,
+      "chosen": true
+    }
+  ]
+}
