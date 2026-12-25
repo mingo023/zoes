@@ -38,5 +38,6 @@ Each feature file has an H1 title and one paragraph of user-visible behavior, th
 | `palette` | [Command palette](./palette.md) | open-session sub-feature, 2026-11-13 |
 | `changes` | [Changes panel](./changes.md) | open-panel sub-feature, 2026-11-13 |
 | `settings` | [Settings](./settings.md) | open + toggle, 2026-11-13 |
+| `pull-requests` | [Pull requests](./pull-requests.md) | 2026-12-25, palette entry, every sub-feature; the rail only opened it |
 
 Not mapped yet: Board (`click` the sidebar's Board row, 12 seeded tickets), Automations (`cmd-shift-a`, 4 seeded automations and 8 runs), Inbox (sidebar bell, 3 needs-you), Explorer, terminal splits and tabs, phone pairing.

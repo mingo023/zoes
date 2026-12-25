@@ -65,6 +65,8 @@ const CONVENTIONAL: &str =
 const PLAIN: &str = "Write a git commit message for the diff on stdin: one plain sentence saying what changed, with no prefix. Reply with the message only.";
 const PR: &str = "Write a pull request title and description for the commits and diff on stdin. Reply with the title alone on the first line, a blank line, then the description in Markdown: what changed and why, briefly. Nothing else.";
 
+const FILTERS: &str = "Turn the question on the first line of stdin into filters for a list of pull requests. The lines after it name the repositories, labels and people in that list. Reply with the filters only, on one line, separated by spaces, using nothing but: is:open is:merged is:closed draft:true author:@me author:bot author:LOGIN review-requested:@me status:failure status:pending status:success review:none review:required review:approved review:changes_requested repo:OWNER/NAME org:OWNER label:NAME updated:<7d updated:>30d size:<100 size:>500 only:needs-me only:ready only:conflicts only:session title:WORDS. Put - before a filter that must not hold, and quotes around a value with spaces. Reply with nothing when no filter fits.";
+
 impl Git {
     /// What the agent is asked; an empty custom prompt falls back to the recent subjects.
     pub fn message_prompt(&self) -> &str {
@@ -84,6 +86,11 @@ impl Git {
     /// Like [`Self::message_argv`], for a PR's title and description from `git::pr_context`.
     pub fn pr_argv(&self, command: &str) -> Vec<String> {
         self.agent_argv(command, PR)
+    }
+
+    /// Like [`Self::message_argv`], for the filters a question about the pull requests asks for.
+    pub fn filter_argv(&self, command: &str) -> Vec<String> {
+        self.agent_argv(command, FILTERS)
     }
 
     fn agent_argv(&self, command: &str, prompt: &str) -> Vec<String> {

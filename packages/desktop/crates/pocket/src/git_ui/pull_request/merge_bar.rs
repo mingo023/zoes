@@ -7,7 +7,7 @@ use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::*;
 use theme::*;
 
-fn row_button(id: &'static str, label: &'static str, bg: Token, fg: Token) -> Stateful<Div> {
+pub(super) fn row_button(id: &'static str, label: &'static str, bg: Token, fg: Token) -> Stateful<Div> {
     div()
         .id(id)
         .flex_none()
@@ -112,7 +112,7 @@ impl PrSide {
         }
     }
 
-    fn fix_button(&self, action: FixAction, cx: &mut Context<Self>) -> Option<Stateful<Div>> {
+    pub(super) fn fix_button(&self, action: FixAction, cx: &mut Context<Self>) -> Option<Stateful<Div>> {
         let base = |id: &'static str, glyph: &'static str, label: String, primary: bool| {
             let (fill, ink) = if primary { (TEXT, ON_TEXT) } else { (FILL_2, TEXT) };
             div()
@@ -153,7 +153,7 @@ impl PrSide {
     }
 
     /// Merge with the chosen method, and the methods under it; `held` says why it can't yet. Filled once ready with nothing left to fix.
-    fn split(&self, ready: bool, busy: Option<&'static str>, held: Option<String>, nothing_to_fix: bool, cx: &mut Context<Self>) -> Div {
+    pub(super) fn split(&self, ready: bool, busy: Option<&'static str>, held: Option<String>, nothing_to_fix: bool, cx: &mut Context<Self>) -> Div {
         let method = self.track.method;
         let filled = (ready && nothing_to_fix) || busy.is_some();
         let tint = move |a: f32| if filled { Hsla::from(ON_TEXT).opacity(a) } else { Hsla::from(TEXT).opacity(a * 0.5) };

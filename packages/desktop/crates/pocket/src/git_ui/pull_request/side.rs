@@ -51,6 +51,10 @@ impl PrSide {
         if let Some(composer) = self.pr_composer(&repo, window, cx) {
             return panel.child(composer);
         }
+        if let (Some(page), Some((tree, pr)), PrView::Main) = (&self.frame.page, self.shown_pr(), self.track.view) {
+            let body = div().id("pr-main").flex_1().min_h_0().overflow_y_scroll().track_scroll(&self.main_scroll).px(px(20.)).pt(px(18.)).pb(px(24.));
+            return panel.child(body.child(self.pr_page(page, tree, pr, &repo, cx)));
+        }
         let Some((tree, pr)) = self.shown_pr() else {
             return panel
                 .child(view_top().child(div().flex_1().child("Pull request")).child(self.pr_actions(cx)))
@@ -70,7 +74,7 @@ impl PrSide {
                 .into_any_element(),
             PrView::Conversation => self.pr_conversation(tree, pr, cx).into_any_element(),
         };
-        panel.child(self.pr_tabs(pr, cx)).child(body)
+        panel.children(self.frame.page.is_none().then(|| self.pr_tabs(pr, cx))).child(body)
     }
 
     fn pr_tabs(&self, pr: &Pr, cx: &mut Context<Self>) -> Div {

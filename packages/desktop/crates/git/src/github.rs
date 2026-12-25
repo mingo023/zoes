@@ -1,6 +1,7 @@
 use serde_json::Value;
 use std::collections::HashMap;
 use std::collections::hash_map::Entry;
+use std::fmt::Display;
 use std::path::Path;
 use std::process::Command;
 use std::time::Duration;
@@ -18,6 +19,8 @@ pub struct Pr {
     /// Each reviewer's latest verdict.
     pub reviews: Vec<(String, Review)>,
     pub requested: Vec<String>,
+    /// A team is asked for a review, whose members GitHub doesn't name here.
+    pub team_requested: bool,
     pub mergeable: Mergeable,
     /// Branch protection holds the merge back.
     pub blocked: bool,
@@ -207,18 +210,18 @@ impl Method {
     }
 }
 
-/// Merges PR `number`, leaving its branch alone: the worktree that has it checked out goes separately.
-pub fn merge_argv(number: u32, method: Method) -> Vec<String> {
+/// Leaves the branch alone: the worktree that has it checked out goes separately.
+pub fn merge_argv(pr: impl Display, method: Method) -> Vec<String> {
     let flag = match method {
         Method::Squash => "--squash",
         Method::Merge => "--merge",
         Method::Rebase => "--rebase",
     };
-    vec!["gh".into(), "pr".into(), "merge".into(), number.to_string(), flag.into()]
+    vec!["gh".into(), "pr".into(), "merge".into(), pr.to_string(), flag.into()]
 }
 
-pub fn ready_argv(number: u32) -> Vec<String> {
-    vec!["gh".into(), "pr".into(), "ready".into(), number.to_string()]
+pub fn ready_argv(pr: impl Display) -> Vec<String> {
+    vec!["gh".into(), "pr".into(), "ready".into(), pr.to_string()]
 }
 
 const THREADS: &str = "query($owner:String!,$name:String!,$number:Int!){repository(owner:$owner,name:$name){pullRequest(number:$number){reviewThreads(first:100){nodes{id isResolved isOutdated path line originalLine startLine diffSide comments(first:50){nodes{id url author{login} body createdAt diffHunk pullRequestReview{id}}}}}}}}";
@@ -228,9 +231,38 @@ const UNRESOLVE: &str = "mutation($id:ID!){unresolveReviewThread(input:{threadId
 
 /// PR `number`'s review threads; `gh` fills in the owner and name of the repo it runs in.
 pub fn threads_argv(number: u32) -> Vec<String> {
+    threads_query("-F", "owner={owner}", "name={repo}", number)
+}
+
+/// The review threads of PR `number` in `repo`, an `owner/name`, wherever `gh` runs.
+pub fn threads_in_argv(repo: &str, number: u32) -> Vec<String> {
+    let (owner, name) = repo.split_once('/').unwrap_or(("", repo));
+    threads_query("-f", &format!("owner={owner}"), &format!("name={name}"), number)
+}
+
+/// `flag` is `-F` for `gh` to fill placeholders in, `-f` for text it leaves alone: `-F` would send a repo named `123` as a number.
+fn threads_query(flag: &str, owner: &str, name: &str, number: u32) -> Vec<String> {
     let number = format!("number={number}");
     let query = format!("query={THREADS}");
-    ["gh", "api", "graphql", "-F", "owner={owner}", "-F", "name={repo}", "-F", &number, "-f", &query].map(String::from).to_vec()
+    ["gh", "api", "graphql", flag, owner, flag, name, "-F", &number, "-f", &query].map(String::from).to_vec()
+}
+
+/// Everything shown about the PR at `url`, which [`view_result`] reads.
+pub fn view_argv(url: &str) -> Vec<String> {
+    ["gh", "pr", "view", url, "--json", VIEW_FIELDS].map(String::from).to_vec()
+}
+
+pub fn diff_argv(url: &str) -> Vec<String> {
+    ["gh", "pr", "diff", url, "--color", "never"].map(String::from).to_vec()
+}
+
+pub fn approve_argv(url: &str) -> Vec<String> {
+    ["gh", "pr", "review", url, "--approve"].map(String::from).to_vec()
+}
+
+/// Asks for changes on the PR at `url`, saying what in a body read from stdin.
+pub fn request_changes_argv(url: &str) -> Vec<String> {
+    ["gh", "pr", "review", url, "--request-changes", "--body-file", "-"].map(String::from).to_vec()
 }
 
 pub fn reply_argv(thread: &str, body: &str) -> Vec<String> {
@@ -238,9 +270,9 @@ pub fn reply_argv(thread: &str, body: &str) -> Vec<String> {
     ["gh", "api", "graphql", "-f", &id, "-f", &body, "-f", &query].map(String::from).to_vec()
 }
 
-/// Comments on PR `number`, the body read from stdin.
-pub fn comment_argv(number: u32) -> Vec<String> {
-    ["gh", "pr", "comment", &number.to_string(), "--body-file", "-"].map(String::from).to_vec()
+/// Comments on `pr`, the body read from stdin.
+pub fn comment_argv(pr: impl Display) -> Vec<String> {
+    ["gh", "pr", "comment", &pr.to_string(), "--body-file", "-"].map(String::from).to_vec()
 }
 
 /// Everyone the PR shows a face for: who opened it, reviewed it, commented on it or wrote a commit in it.
@@ -331,6 +363,13 @@ pub fn rerun_argv(id: u64) -> Vec<String> {
     ["gh", "run", "rerun", &id.to_string(), "--failed"].map(String::from).to_vec()
 }
 
+/// Re-runs what failed in run `id` of `repo`, an `owner/name`, wherever `gh` runs.
+pub fn rerun_in_argv(repo: &str, id: u64) -> Vec<String> {
+    let mut argv = rerun_argv(id);
+    argv.extend(["-R".into(), repo.into()]);
+    argv
+}
+
 /// Reads what [`threads_argv`] printed.
 pub fn threads_result(json: &str) -> Option<Vec<Thread>> {
     let v: Value = serde_json::from_str(json).ok()?;
@@ -380,20 +419,24 @@ pub enum Gate {
     Blocked,
 }
 
+pub(crate) fn gate(state: PrState, draft: bool, mergeable: Mergeable, checks: Checks, review: Review, blocked: bool) -> Gate {
+    match () {
+        _ if state != PrState::Open => Gate::Done,
+        _ if draft => Gate::Draft,
+        _ if mergeable == Mergeable::Conflicting => Gate::Conflicts,
+        _ if checks.failed > 0 => Gate::ChecksFailed,
+        _ if checks.pending > 0 => Gate::ChecksRunning,
+        _ if review == Review::ChangesRequested => Gate::ChangesRequested,
+        _ if review == Review::Required => Gate::ReviewRequired,
+        _ if mergeable == Mergeable::Unknown => Gate::Checking,
+        _ if blocked => Gate::Blocked,
+        _ => Gate::Ready,
+    }
+}
+
 impl Pr {
     pub fn gate(&self) -> Gate {
-        match () {
-            _ if self.state != PrState::Open => Gate::Done,
-            _ if self.draft => Gate::Draft,
-            _ if self.mergeable == Mergeable::Conflicting => Gate::Conflicts,
-            _ if self.checks.failed > 0 => Gate::ChecksFailed,
-            _ if self.checks.pending > 0 => Gate::ChecksRunning,
-            _ if self.review == Review::ChangesRequested => Gate::ChangesRequested,
-            _ if self.review == Review::Required => Gate::ReviewRequired,
-            _ if self.mergeable == Mergeable::Unknown => Gate::Checking,
-            _ if self.blocked => Gate::Blocked,
-            _ => Gate::Ready,
-        }
+        gate(self.state, self.draft, self.mergeable, self.checks, self.review, self.blocked)
     }
 
     pub fn unresolved(&self) -> impl Iterator<Item = &Thread> {
@@ -534,46 +577,26 @@ pub fn view_result(out: Result<String, String>) -> Result<Option<Pr>, GhProblem>
 
 fn parse(json: &str) -> Option<Pr> {
     let v: Value = serde_json::from_str(json).ok()?;
-    let state = match v["state"].as_str()? {
-        "MERGED" => PrState::Merged,
-        "CLOSED" => PrState::Closed,
-        _ => PrState::Open,
-    };
+    let state = state(v["state"].as_str()?);
     let runs = runs(&v["statusCheckRollup"]);
-    let verdict = |s: &str| match s {
-        "APPROVED" => Review::Approved,
-        "CHANGES_REQUESTED" => Review::ChangesRequested,
-        "REVIEW_REQUIRED" => Review::Required,
-        _ => Review::None,
-    };
     Some(Pr {
         number: u32::try_from(v["number"].as_u64()?).ok()?,
         title: v["title"].as_str()?.to_string(),
         url: v["url"].as_str()?.to_string(),
         state,
         draft: v["isDraft"].as_bool().unwrap_or(false),
-        checks: runs.iter().fold(Checks::default(), |mut c, r| {
-            match r.outcome {
-                Outcome::Failed => c.failed += 1,
-                Outcome::Pending => c.pending += 1,
-                Outcome::Passed | Outcome::Skipped => c.passed += 1,
-            }
-            c
-        }),
+        checks: tally(&runs),
         runs,
         review: verdict(v["reviewDecision"].as_str().unwrap_or("")),
         reviews: v["latestReviews"].as_array().into_iter().flatten().map(|r| (author(&r["author"]), verdict(r["state"].as_str().unwrap_or("")))).collect(),
+        team_requested: list(&v["reviewRequests"]).any(|r| r["__typename"].as_str() == Some("Team")),
         requested: v["reviewRequests"]
             .as_array()
             .into_iter()
             .flatten()
             .filter_map(|r| r["login"].as_str().or(r["slug"].as_str()).or(r["name"].as_str()).map(str::to_string))
             .collect(),
-        mergeable: match v["mergeable"].as_str() {
-            Some("MERGEABLE") => Mergeable::Clean,
-            Some("CONFLICTING") => Mergeable::Conflicting,
-            _ => Mergeable::Unknown,
-        },
+        mergeable: mergeable(&v["mergeable"]),
         blocked: v["mergeStateStatus"].as_str() == Some("BLOCKED"),
         base: str(&v["baseRefName"]),
         head: str(&v["headRefOid"]),
@@ -609,24 +632,60 @@ fn parse(json: &str) -> Option<Pr> {
     })
 }
 
-fn list(v: &Value) -> impl Iterator<Item = &Value> {
+pub(crate) fn state(s: &str) -> PrState {
+    match s {
+        "MERGED" => PrState::Merged,
+        "CLOSED" => PrState::Closed,
+        _ => PrState::Open,
+    }
+}
+
+pub(crate) fn verdict(s: &str) -> Review {
+    match s {
+        "APPROVED" => Review::Approved,
+        "CHANGES_REQUESTED" => Review::ChangesRequested,
+        "REVIEW_REQUIRED" => Review::Required,
+        _ => Review::None,
+    }
+}
+
+pub(crate) fn mergeable(v: &Value) -> Mergeable {
+    match v.as_str() {
+        Some("MERGEABLE") => Mergeable::Clean,
+        Some("CONFLICTING") => Mergeable::Conflicting,
+        _ => Mergeable::Unknown,
+    }
+}
+
+pub(crate) fn tally(runs: &[Check]) -> Checks {
+    runs.iter().fold(Checks::default(), |mut c, r| {
+        match r.outcome {
+            Outcome::Failed => c.failed += 1,
+            Outcome::Pending => c.pending += 1,
+            Outcome::Passed | Outcome::Skipped => c.passed += 1,
+        }
+        c
+    })
+}
+
+pub(crate) fn list(v: &Value) -> impl Iterator<Item = &Value> {
     v.as_array().into_iter().flatten()
 }
 
-fn count(v: &Value) -> u32 {
+pub(crate) fn count(v: &Value) -> u32 {
     v.as_u64().and_then(|n| u32::try_from(n).ok()).unwrap_or(0)
 }
 
-fn stamp(v: &Value) -> u64 {
+pub(crate) fn stamp(v: &Value) -> u64 {
     epoch_ms(v.as_str().unwrap_or("")).unwrap_or(0)
 }
 
-fn str(v: &Value) -> String {
+pub(crate) fn str(v: &Value) -> String {
     v.as_str().unwrap_or("").to_string()
 }
 
 /// An author's login; a deleted account has none.
-fn author(author: &Value) -> String {
+pub(crate) fn author(author: &Value) -> String {
     author["login"].as_str().unwrap_or("ghost").to_string()
 }
 
@@ -655,7 +714,7 @@ fn actions_ids(url: &str) -> Option<(u64, u64)> {
 }
 
 /// The latest run of each check: re-running one, as a label change does, adds a run on the same head and leaves the old one in the rollup.
-fn runs(rollup: &Value) -> Vec<Check> {
+pub(crate) fn runs(rollup: &Value) -> Vec<Check> {
     let mut runs = Vec::new();
     let mut latest: HashMap<(String, String), (usize, Arrival)> = HashMap::new();
     for check in rollup.as_array().into_iter().flatten() {
@@ -799,7 +858,7 @@ mod tests {
         let pr = view_result(Ok(CLI.into())).unwrap().unwrap();
         assert_eq!((pr.review, pr.mergeable, pr.blocked), (Review::Approved, Mergeable::Clean, false));
         assert_eq!(pr.reviews, [("babakks".to_string(), Review::Approved), ("andyfeller".to_string(), Review::ChangesRequested)]);
-        assert_eq!(pr.requested, ["williammartin", "cli"]);
+        assert_eq!((pr.requested, pr.team_requested), (vec!["williammartin".to_string(), "cli".to_string()], true));
         assert_eq!((pr.base.as_str(), pr.head.as_str()), ("bagtoad/artifact-skill-docs", "5f85ec828f6d2fe28d81ba71a61b8a2181edfb6a"));
     }
 
@@ -1010,6 +1069,9 @@ mod tests {
 
     #[test]
     fn thread_calls_pass_their_text_verbatim() {
+        assert_eq!(merge_argv("https://github.com/acme/app/pull/7", Method::Squash)[3], "https://github.com/acme/app/pull/7");
+        assert_eq!(threads_in_argv("acme/123", 57)[3..9], ["-f", "owner=acme", "-f", "name=123", "-F", "number=57"]);
+        assert_eq!(rerun_in_argv("acme/app", 42)[4..], ["--failed", "-R", "acme/app"]);
         let threads = threads_argv(57);
         assert_eq!(threads[..9], ["gh", "api", "graphql", "-F", "owner={owner}", "-F", "name={repo}", "-F", "number=57"]);
         assert!(threads[10].starts_with("query=query($owner"));

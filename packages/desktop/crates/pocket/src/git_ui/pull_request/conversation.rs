@@ -1,6 +1,7 @@
 use super::PrSide;
 use super::body::{Toggle, blocks, body_view};
 use super::comments::Shown;
+use super::page::READABLE;
 use super::timeline::{Entry, timeline};
 use super::{CLIP, Length, opening, record_height};
 use crate::chat::markdown;
@@ -225,20 +226,16 @@ impl PrSide {
         let entries: Vec<AnyElement> = timeline(pr).into_iter().enumerate().map(|(k, e)| self.pr_entry(k, e, &shown, cx)).collect();
         let quiet = entries.is_empty().then(|| div().pt(px(28.)).pb(px(4.)).text_center().text_size(px(12.5)).text_color(TEXT_2).child("Nothing said yet"));
         div().flex_1().min_h_0().flex().flex_col().child(
-            div()
-                .id("pr-conversation")
-                .flex_1()
-                .min_h_0()
-                .overflow_y_scroll()
-                .track_scroll(&self.conversation_scroll)
-                .px(px(15.))
-                .py(px(12.))
-                .flex()
-                .flex_col()
-                .gap(px(16.))
-                .children(entries)
-                .children(quiet)
-                .child(self.pr_comment_box(tree, cx)),
+            div().id("pr-conversation").flex_1().min_h_0().overflow_y_scroll().track_scroll(&self.conversation_scroll).px(px(15.)).py(px(12.)).child(
+                div()
+                    .when(self.frame.page.is_some(), |d| d.max_w(px(READABLE)).mx_auto())
+                    .flex()
+                    .flex_col()
+                    .gap(px(16.))
+                    .children(entries)
+                    .children(quiet)
+                    .child(self.pr_comment_box(tree, cx)),
+            ),
         )
     }
 
@@ -559,7 +556,8 @@ impl PrSide {
                     }))
             }),
         );
-        let header = div().mb(px(8.)).flex().items_center().child(tabs);
+        let asking = self.asking_changes.then(|| div().ml(px(10.)).text_size(px(12.5)).text_color(TEXT_2).child("Say what should change"));
+        let header = div().mb(px(8.)).flex().items_center().child(tabs).children(asking);
         let content = if preview {
             let text = self.comment.read(cx).value().to_string();
             div()
@@ -580,7 +578,7 @@ impl PrSide {
             div().min_h(px(75.)).child(Textarea::new(&self.comment).appearance(false))
         };
         let ready = !self.comment.read(cx).value().trim().is_empty();
-        let send = button("pr-comment-send", "Comment", true)
+        let send = button("pr-comment-send", if self.asking_changes { "Request changes" } else { "Comment" }, true)
             .when(!ready, |d| d.opacity(0.45).cursor_default())
             .when(ready, |d| d.on_click(cx.listener(|this, _: &ClickEvent, window, cx| this.send_comment(window, cx))));
         let error = self.comment_error.clone().map(|e| {
@@ -600,7 +598,7 @@ impl PrSide {
             .items_center()
             .justify_end()
             .gap(px(6.))
-            .child(key_hint("comment"))
+            .child(key_hint(if self.asking_changes { "request changes" } else { "comment" }))
             .child(button("pr-comment-cancel", "Cancel", false).on_click(cx.listener(|this, _: &ClickEvent, window, cx| this.cancel_comment(window, cx))))
             .child(send);
         fade_in(

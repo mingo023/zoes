@@ -272,6 +272,7 @@ impl Desktop {
         if listed.is_some() {
             let agents = &self.agents;
             self.pr.update(cx, |p, cx| p.settle(|id| agents.get(id).and_then(Status::of), cx));
+            self.settle_triage(cx);
         }
         for agent in listed.map(|before| gone(&before, &self.agents.list)).unwrap_or_default() {
             self.chat_closed(&agent, window, cx);

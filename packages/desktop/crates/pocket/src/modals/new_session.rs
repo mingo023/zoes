@@ -1232,6 +1232,13 @@ impl Desktop {
         });
     }
 
+    /// The New session page on the PR at `url`, with `prompt` written for the user to send.
+    pub(crate) fn new_session_on_pr(&mut self, project: String, url: &str, prompt: String, window: &mut Window, cx: &mut Context<Self>) {
+        self.new_session(Some(prompt), true, window, cx);
+        self.pick_repo(project, window, cx);
+        self.new_form.update(cx, |f, _| f.draft.link_pr(url));
+    }
+
     pub(crate) fn clear_new_form(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         self.new_form.update(cx, |f, cx| f.clear(window, cx));
     }
