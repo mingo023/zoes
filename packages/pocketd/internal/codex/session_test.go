@@ -29,7 +29,7 @@ func (s *sink) Apply(e timeline.Event) {
 	defer s.mu.Unlock()
 	line := e.Kind
 	switch e.Kind {
-	case "user", "assistant_text", "thinking":
+	case "user", "assistant_text", "thinking", "thinking_draft":
 		line += ":" + e.Text
 	case "tool_start":
 		line += ":" + e.Name
@@ -216,6 +216,15 @@ func TestLiveTurnStreamsOnce(t *testing.T) {
 	if snk.title != "Greeting" {
 		t.Fatal(snk.title)
 	}
+}
+
+func TestAThoughtStreamsUntilItIsWhole(t *testing.T) {
+	srv, _, snk, _ := open(t, emptyThread)
+	srv.Push("item/reasoning/summaryPartAdded", nil, `{"threadId":"th1","turnId":"t2","itemId":"r1","summaryIndex":0}`)
+	srv.Push("item/reasoning/summaryTextDelta", nil, `{"threadId":"th1","turnId":"t2","itemId":"r1","summaryIndex":0,"delta":"**Read"}`)
+	srv.Push("item/reasoning/summaryPartAdded", nil, `{"threadId":"th1","turnId":"t2","itemId":"r1","summaryIndex":1}`)
+	srv.Push("item/completed", nil, `{"threadId":"th1","turnId":"t2","item":{"type":"reasoning","id":"r1","summary":["**Read**","Fix"]}}`)
+	snk.wait(t, "thinking_draft:**Read", "thinking_draft:\n", "thinking:**Read**\nFix")
 }
 
 func TestALinkToASandboxFileNamesTheFile(t *testing.T) {

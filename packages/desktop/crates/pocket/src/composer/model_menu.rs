@@ -1,6 +1,7 @@
 use super::effort_menu::{Effort, choice_menu};
 use super::effort_slider::{self, effort_slider};
 use super::{Composer, ComposerEvent, Draft, Drafted, Held, Menu, launch};
+use crate::bots;
 use crate::desktop::Desktop;
 use crate::modals::new_session::picker::menu_input;
 use crate::models::{by_upstream, couldnt_list, effort_label, listed_agents, model_options, model_or_default, not_found};
@@ -496,7 +497,8 @@ impl EffortData {
 }
 
 impl Composer {
-    pub(crate) fn model_pill(&mut self, launch: &Launch, cx: &mut Context<Self>) -> Div {
+    /// The pill, with its panel hung by `hang`.
+    pub(crate) fn model_pill(&mut self, launch: &Launch, hang: impl FnOnce(AnyElement) -> Div, cx: &mut Context<Self>) -> Div {
         let open = self.draft.menu == Some(Menu::Model);
         let (provider, project) = (launch.pick.provider.clone(), launch.project.clone());
         let chip = ui::popover_trigger(
@@ -506,7 +508,7 @@ impl Composer {
         );
         let menu = launch.panel.as_ref().map(|data| {
             let menu = popup("composer-model-menu", self.model_panel(launch, data, cx), |this, cx| _ = this.shut_menu(cx), cx);
-            ui::dropdown(36., ui::menu_in("composer-model-menu-in", menu))
+            hang(ui::menu_in("composer-model-menu-in", menu).into_any_element())
         });
         div().relative().child(chip).children(menu)
     }
@@ -610,12 +612,20 @@ impl Desktop {
     /// The agent, model and effort a session starts with, and the panel that picks them.
     pub(crate) fn launch(&self, c: &Entity<Composer>, pick: &LaunchPick, project: Option<String>, cx: &App) -> Launch {
         let names = self.offered_models(&pick.provider);
-        let levels = self.launch_efforts(&pick.provider, &pick.model);
-        let (model, effort) = pill_label(&self.agent_name(&pick.provider), pick, &self.store.agents.provider(&pick.provider), &levels, names);
-        let detail: Vec<String> = effort.into_iter().chain(settings_shown(pick, self.launch_settings(&pick.provider, &pick.model))).collect();
+        let bot = c.read(cx).bot;
+        let app = self.launch_defaults(&pick.provider, bot);
+        let levels = self.efforts_on(&pick.provider, if pick.model.is_empty() { &app.model } else { &pick.model });
+        let (model, effort) = pill_label(&self.agent_name(&pick.provider), pick, &app, &levels, names);
+        let settings = if bot { &[] } else { self.launch_settings(&pick.provider, &pick.model) };
+        let detail: Vec<String> = effort.into_iter().chain(settings_shown(pick, settings)).collect();
         let open = c.read(cx).draft.menu == Some(Menu::Model);
         let panel = open.then(|| self.launch_panel(c, pick, project.as_deref(), cx));
         Launch { pick: pick.clone(), project, model, detail: (!detail.is_empty()).then(|| detail.join(" \u{b7} ")), panel }
+    }
+
+    /// What a launch of `provider` takes where nothing is picked: Settings' choices, which a `bot` doesn't run on.
+    fn launch_defaults(&self, provider: &str, bot: bool) -> Provider {
+        if bot { Provider::default() } else { self.store.agents.provider(provider) }
     }
 
     pub(crate) fn rail_tabs(&self, project: Option<&str>, current: &str) -> Vec<RailTab> {
@@ -629,13 +639,7 @@ impl Desktop {
             ComposerEvent::ModelsOpened { provider, project } => self.models_opened(&held, provider, project.as_deref(), cx),
             ComposerEvent::Viewed(entry) => self.view_models(&held, entry, cx),
             ComposerEvent::Picked { entry, selection, from, project } => {
-                let (provider, model) = (&entry.provider, &entry.value);
-                let base = from.switched(provider);
-                let levels = self.launch_efforts(provider, model);
-                let effort =
-                    self.picked_effort(entry, selection, &levels).or_else(|| levels.contains(&base.effort).then(|| base.effort.clone())).unwrap_or_default();
-                self.model_used(provider, model, cx);
-                let pick = LaunchPick { effort, ..base.on_model(model, self.launch_settings(provider, model)) };
+                let pick = self.model_picked(entry, selection, from, cx);
                 c.update(cx, |c, cx| {
                     if matches!(selection, Selection::Slider(_)) {
                         c.adjusted(project.clone(), pick, cx);
@@ -657,6 +661,16 @@ impl Desktop {
             }
             ComposerEvent::Unsaved(..) => {}
         }
+    }
+
+    /// `from` on the model picked, at the effort it runs there.
+    pub(crate) fn model_picked(&mut self, entry: &Entry, selection: &Selection, from: &LaunchPick, cx: &mut Context<Self>) -> LaunchPick {
+        let (provider, model) = (&entry.provider, &entry.value);
+        let base = from.switched(provider);
+        let levels = self.launch_efforts(provider, model);
+        let effort = self.picked_effort(entry, selection, &levels).or_else(|| levels.contains(&base.effort).then(|| base.effort.clone())).unwrap_or_default();
+        self.model_used(provider, model, cx);
+        LaunchPick { effort, ..base.on_model(model, self.launch_settings(provider, model)) }
     }
 
     pub(crate) fn picked_effort(&mut self, entry: &Entry, selection: &Selection, levels: &[String]) -> Option<String> {
@@ -715,7 +729,7 @@ impl Desktop {
     /// What `viewed` lists that holds `query`: an agent's models after `current`, one of its own the list lacks, each
     /// under who serves it where `viewed` names them; or the favorite and recent models of the agents `project` shows,
     /// under the names their agents give them.
-    pub(crate) fn model_lines(&self, viewed: &str, current: &str, query: &str, project: Option<&str>) -> Vec<Line<Entry>> {
+    pub(crate) fn model_lines(&self, viewed: &str, current: &str, query: &str, project: Option<&str>, bot: bool) -> Vec<Line<Entry>> {
         let found = |entries: Vec<Entry>| {
             matching(
                 entries
@@ -729,7 +743,8 @@ impl Desktop {
         if viewed != FAVORITES {
             return lines(viewed, found(entries(viewed, self.offered_models(viewed), current)));
         }
-        let shown = self.store.agents.favored(&self.agents, self.store.hidden(project));
+        let mut shown = self.store.agents.favored(&self.agents, self.store.hidden(project));
+        shown.retain(|p| !bot || bots::AGENTS.contains(p));
         let favorites = saved_entries(self.store.agents.favorites(), &shown, |p| self.offered_models(p));
         let recent = self.store.agents.recent.iter().map(|(p, m)| (p.as_str(), m.as_str(), ""));
         favorite_lines(found(favorites), found(saved_entries(recent, &shown, |p| self.offered_models(p))))
@@ -749,27 +764,30 @@ impl Desktop {
         let viewed = draft.viewing.unwrap_or(&pick.provider);
         let query = c.read(cx).search.read(cx).value();
         // With no pick, the session starts on Settings' model.
-        let app = self.store.agents.provider(&pick.provider);
+        let bot = c.read(cx).bot;
+        let app = self.launch_defaults(&pick.provider, bot);
         let settings = &app.model;
-        let levels = self.launch_efforts(&pick.provider, &pick.model);
+        let levels = self.efforts_on(&pick.provider, if pick.model.is_empty() { settings } else { &pick.model });
         let shown = effort_shown(pick, &app, &levels, self.offered_models(&pick.provider))
             .map(String::as_str)
             .or_else(|| (!pick.effort.is_empty() && levels.is_empty()).then_some(pick.effort.as_str()));
         let listed = draft.listed.get((viewed, &*query, &pick.provider, &pick.model, shown, settings, self.lines_from(project)), || {
-            let lines = self.model_lines(viewed, if viewed == pick.provider { &pick.model } else { "" }, &query, project);
+            let lines = self.model_lines(viewed, if viewed == pick.provider { &pick.model } else { "" }, &query, project, bot);
             Listed { on: launching_line(&lines, pick, settings, shown), lines }
         });
         let effort = listed.hovered(draft).and_then(|hover| {
             let entry = hover.entry;
             let levels = self.launch_efforts(&entry.provider, &entry.value);
             let preview = LaunchPick { model: entry.value.clone(), ..pick.switched(&entry.provider) };
-            let on = effort_shown(&preview, &self.store.agents.provider(&entry.provider), &levels, self.offered_models(&entry.provider)).cloned();
+            let on = effort_shown(&preview, &self.launch_defaults(&entry.provider, bot), &levels, self.offered_models(&entry.provider)).cloned();
             hover.effort_data(&self.store.agents, draft, levels, on)
         });
         let models = if listed.lines.is_empty() { Models::Nothing(self.no_models_note(viewed, &query)) } else { Models::Listed(listed) };
-        let own = viewed == pick.provider;
+        let own = viewed == pick.provider && !bot;
+        let mut tabs = self.rail_tabs(project, &pick.provider);
+        tabs.retain(|t| !bot || bots::AGENTS.contains(&t.id));
         let settings = if own { self.launch_settings(&pick.provider, &pick.model).to_vec() } else { Vec::new() };
-        PanelData { viewed: viewed.into(), tabs: self.rail_tabs(project, &pick.provider), models, effort, settings, note: self.models_note(viewed) }
+        PanelData { viewed: viewed.into(), tabs, models, effort, settings, note: self.models_note(viewed) }
     }
 }
 

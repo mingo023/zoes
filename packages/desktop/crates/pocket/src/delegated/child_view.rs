@@ -1,5 +1,6 @@
 use crate::automations::logic::clock;
 use crate::desktop::Desktop;
+use crate::desktop::chrome::Screen;
 use crate::status;
 use agents::Summary;
 use chrono::{Local, TimeZone};
@@ -102,8 +103,6 @@ impl Render for Crumb {
 
 impl Desktop {
     pub(crate) fn delegated_parent(&self, agent: &str) -> Option<&Summary> {
-        // A bot's thread was started by its main chat, but is no page inside it.
-        self.agents.get(agent).filter(|a| a.bot_id.is_empty())?;
         parent_of(&self.agents.list, agent)
     }
 
@@ -177,7 +176,7 @@ impl Desktop {
     }
 
     pub(crate) fn delegated_escape(&mut self, window: &mut Window, cx: &mut Context<Self>) -> bool {
-        let Some(agent) = self.session().filter(|_| self.chats_on_screen(cx) && self.overlay.is_none()) else {
+        let Some(agent) = self.session().filter(|_| self.screen == Screen::Sessions && self.overlay.is_none() && !self.new_form.read(cx).shown()) else {
             return false;
         };
         let asking = self.agents.pending.iter().any(|p| p.agent_id == agent);

@@ -196,8 +196,10 @@ type Registry struct {
 	History func(id string) (items []proto.Item, whole bool)
 	// Bot is the bot an agent works for, "" for none; nil knows none. Set it before adding agents.
 	Bot func(id string) string
-	// OnForgot hears each agent whose conversation lost messages it had, to a compaction or a rewind. It runs outside
-	// the agent's lock.
+	// OnThought hears what a bot's agent thinks as it streams, under the agent's lock, so it only queues.
+	OnThought func(id string, it proto.Item)
+	// OnForgot hears each agent whose conversation lost messages it had, to a compaction, a rewind or a /clear. It runs
+	// outside the agent's lock.
 	OnForgot func(id string)
 }
 
@@ -781,8 +783,9 @@ func (a *Agent) SetCwd(cwd string) {
 // SetConversation tracks the provider's conversation id. A switch to another
 // conversation (/clear, /resume, /new) starts the timeline and title over.
 func (a *Agent) SetConversation(id string) {
+	var another bool
 	a.update(false, func() {
-		if a.conversation != "" && a.conversation != id && !a.keepTimeline {
+		if another = a.conversation != "" && a.conversation != id && !a.keepTimeline; another {
 			a.Timeline.Clear()
 			a.recap, a.recapLate = proto.Recap{}, false
 			a.title, a.titled, a.kept = "", false, false
@@ -797,6 +800,9 @@ func (a *Agent) SetConversation(id string) {
 		}
 		a.conversation = id
 	})
+	if another {
+		a.reg.forgot(a.id)
+	}
 }
 
 // ClearTimeline starts the timeline over in the same conversation and tells clients.
@@ -1107,6 +1113,9 @@ func (a *Agent) flushDrafts() {
 	epoch, _ := a.Timeline.State()
 	for _, it := range items {
 		a.hub.PublishFor(a.id, proto.NewAgentStream(a.id, epoch, it))
+		if it.Kind == "thinking" && a.reg.OnThought != nil && a.reg.botOf(a.id) != "" {
+			a.reg.OnThought(a.id, it)
+		}
 	}
 }
 

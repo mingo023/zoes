@@ -390,11 +390,14 @@ fn surface(diagrams: &Entity<Diagrams>, key: u64, place: u64, tree: Arc<Tree>, p
     };
     // Sized outright: an image left a side to fill takes its raster's pixels, twice the diagram on a 2x display.
     let image = image.zip(placed).map(|(image, p)| {
-        let image = img(ImageSource::Render(image)).absolute().left(px(p.origin.0)).top(px(p.origin.1)).w(px(natural.0 * p.zoom)).h(px(natural.1 * p.zoom));
-        match fresh {
-            true => image.with_animation(("mermaid-in", place), Animation::new(FADE).with_easing(ease_out_quint()), |i, t| i.opacity(t)).into_any_element(),
-            false => image.into_any_element(),
+        let at = div().absolute().left(px(p.origin.0)).top(px(p.origin.1)).w(px(natural.0 * p.zoom)).h(px(natural.1 * p.zoom));
+        if !fresh {
+            return at.child(img(ImageSource::Render(image)).size_full());
         }
+        at.child(ui::own_view(SharedString::from(format!("mermaid-in-{place}-{key}")), move || {
+            let fade = Animation::new(FADE).with_easing(ease_out_quint());
+            img(ImageSource::Render(image.clone())).size_full().with_animation("fade", fade, |i, t| i.opacity(t)).into_any_element()
+        }))
     });
     let hud = hovered.then(|| {
         let d = diagrams.clone();

@@ -42,20 +42,22 @@ impl Row {
     fn new(d: &Desktop, bot: &Bot, now: i64) -> Self {
         let chat = d.agents.get(&bot.agent_id);
         let threads = d.bot_threads(bot);
-        let phases: Vec<Phase> = threads.iter().map(|(p, _)| *p).collect();
-        let waiting = threads.iter().find(|(p, _)| *p == Phase::Needs).map(|(_, a)| a.id.as_str());
-        let asking = chat.filter(|a| Status::of(a) == Some(Status::NeedsYou)).map(|a| a.id.as_str()).or(waiting);
+        let phases: Vec<Phase> = threads.iter().map(|t| t.phase).collect();
+        let waiting = threads.iter().find(|t| t.phase == Phase::Needs).map(|t| t.thread.agent_id.as_str());
+        let status = chat.and_then(Status::of);
+        let asking = chat.filter(|_| status == Some(Status::NeedsYou)).map(|a| a.id.as_str()).or(waiting);
         let ask = asking.and_then(|id| d.agents.pending.iter().find(|p| p.agent_id == id)).map(|p| match p.questions().first() {
             Some(q) => q.question.clone(),
             None => p.ask(),
         });
-        let line = line(d.bot_online(bot), bot.paused, chat, &phases, ask);
-        let latest = threads.iter().map(|(_, a)| a.updated_at).chain(chat.map(|a| a.updated_at)).max().unwrap_or_default();
+        let last = d.agents.bots.chat(&bot.id).and_then(|c| c.last_said());
+        let line = line(d.bot_online(bot), bot.paused, status, last, &phases, ask);
+        let latest = threads.iter().map(|t| t.moved_at()).chain(chat.map(|a| a.updated_at)).max().unwrap_or_default();
         Self {
             id: bot.id.clone(),
             name: bot.name.clone(),
             when: ago(latest, now),
-            unread: chat.and_then(Status::of) == Some(Status::Done),
+            unread: status == Some(Status::Done),
             wants_you: matches!(line, Line::Asks(_) | Line::Need(_)),
             line,
         }
@@ -75,6 +77,7 @@ fn says(row: &Row, host: impl Fn() -> String) -> Div {
         Line::Running(1) => marked(WORKING, i18n::t("1 thread working").into()),
         Line::Running(n) => marked(WORKING, i18n::tf("{} threads working", &[&n.to_string()])),
         Line::You(asked) => text(i18n::tf("You: {}", &[asked])),
+        Line::Said(said) if said.is_empty() => text(i18n::t("No messages yet").into()),
         Line::Said(said) => text(said.clone()),
     }
 }
@@ -349,8 +352,9 @@ impl Desktop {
             .items_center()
             .gap(px(13.))
             .rounded(px(12.))
-            .bg(CARD)
-            .shadow(vec![ui::ring(SEPARATOR_STRONG, 0.5)])
+            .bg(BOT_CARD)
+            .border(px(0.5))
+            .border_color(SEPARATOR_STRONG)
             .cursor_pointer()
             .hover(|s| s.bg(FILL_2))
             .child(face(44.))

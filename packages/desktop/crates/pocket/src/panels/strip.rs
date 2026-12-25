@@ -31,7 +31,7 @@ pub(super) fn slots(scroll: &ScrollHandle, n: usize) -> Vec<(f32, f32)> {
 }
 
 /// A hovered tab's close, over the end of its label, which fades out under it into the tab's `tint` on the pane's fill.
-fn close_over(button: impl IntoElement, tint: Token) -> Div {
+pub(crate) fn close_over(button: impl IntoElement, tint: Token) -> Div {
     let fade = |solid: Hsla| linear_gradient(90., linear_color_stop(solid.opacity(0.), 0.), linear_color_stop(solid, 0.45));
     let tint: Hsla = tint.into();
     let layer = || div().absolute().inset_0().rounded_r(px(7.));

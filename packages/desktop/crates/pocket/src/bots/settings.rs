@@ -33,10 +33,18 @@ impl Desktop {
         cx.notify();
     }
 
+    /// The model the bot runs, or its agent's name where none is picked.
+    pub(super) fn bot_model_name(&self, bot: &Bot) -> String {
+        if bot.model.is_empty() {
+            return self.agent_name(&bot.provider).to_string();
+        }
+        let listed = self.listed_model(&bot.provider, &bot.model).map(|m| m.name.clone()).filter(|n| !n.is_empty());
+        listed.unwrap_or_else(|| model_or_default(&bot.model))
+    }
+
     /// "Claude Code, Opus 5.5, High": the agent, and the model and effort where they are picked.
     fn bot_runs_on(&self, bot: &Bot) -> String {
-        let model = self.listed_model(&bot.provider, &bot.model).map(|m| m.name.clone()).filter(|n| !n.is_empty());
-        let model = (!bot.model.is_empty()).then(|| model.unwrap_or_else(|| model_or_default(&bot.model)));
+        let model = (!bot.model.is_empty()).then(|| self.bot_model_name(bot));
         let effort = (!bot.effort.is_empty()).then(|| effort_label(&bot.effort));
         [Some(self.agent_name(&bot.provider)), model, effort].into_iter().flatten().collect::<Vec<_>>().join(", ")
     }
@@ -73,7 +81,7 @@ impl Desktop {
         let (pause_id, delete_id) = (bot.id.clone(), bot.id.clone());
         let pause = small("bot-settings-pause", ui::Variant::Secondary, i18n::t(if bot.paused { "Resume" } else { "Pause" }))
             .on_click(cx.listener(move |this, _: &ClickEvent, _, cx| this.pause_bot(&pause_id, cx)));
-        let delete = small("bot-settings-delete", ui::Variant::Secondary, &i18n::tf("Delete {}", &[&bot.name]))
+        let delete = small("bot-settings-delete", ui::Variant::Secondary, i18n::t("Delete bot"))
             .text_color(FAILED_TEXT)
             .on_click(cx.listener(move |this, _: &ClickEvent, window, cx| this.open_bot_dialog(Dialog::Delete(delete_id.clone()), window, cx)));
         div()

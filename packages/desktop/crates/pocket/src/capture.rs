@@ -2650,6 +2650,9 @@ impl Capture {
         }
         if let Some(WindowBounds::Windowed(bounds)) = &mut opts.window_bounds {
             bounds.origin = point(px(-10000.), px(-10000.));
+            if let Some((w, h)) = window_size() {
+                bounds.size = size(px(w), px(h));
+            }
         }
         opts.show = false;
         opts.focus = false;
@@ -2783,6 +2786,13 @@ fn first_reply_end(d: &Desktop, cx: &App) -> Option<usize> {
 /// `CAPTURE_HOLD=1` keeps the window shown and the app running after the last screen.
 fn holding() -> bool {
     std::env::var_os("CAPTURE_HOLD").is_some()
+}
+
+/// `CAPTURE_SIZE=900x640` sets the window's size in points.
+fn window_size() -> Option<(f32, f32)> {
+    let size = std::env::var("CAPTURE_SIZE").ok()?;
+    let (w, h) = size.split_once('x')?;
+    Some((w.parse().ok()?, h.parse().ok()?))
 }
 
 fn reset(d: &mut Desktop, window: &mut Window, cx: &mut Context<Desktop>) {

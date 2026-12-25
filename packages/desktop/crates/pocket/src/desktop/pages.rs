@@ -101,7 +101,7 @@ impl Desktop {
             Screen::Activity => self.escape_activity(window, cx),
             Screen::Automations => self.escape_automations(cx),
             Screen::Board => self.escape_board(window, cx),
-            Screen::Bots => return self.escape_bots(cx),
+            Screen::Bots => return self.escape_bots(window, cx),
             Screen::Sessions => return false,
         }
         true
@@ -132,7 +132,7 @@ mod tests {
         assert_eq!(screens(&Agents::default()), [Screen::Sessions, Screen::Activity]);
         let mut a = Agents::default();
         a.apply(Event::Connected { scopes: vec![], caps: vec!["board.v1".into(), "automations.v1".into()], version: String::new() });
-        a.apply(Event::Bot(agents::bots::BotEvent::List { bots: vec![], done: vec![] }));
+        a.apply(Event::Bot(agents::bots::BotEvent::List { bots: vec![], threads: vec![] }));
         assert_eq!(screens(&a), [Screen::Sessions, Screen::Activity, Screen::Board, Screen::Automations, Screen::Bots]);
     }
 

@@ -16,9 +16,10 @@ To see one state: `?state=empty`, `?state=loading`, `?state=lost`, `?bot=specs` 
 |---|---|
 | List of bots | Folders with a color that fold up; each bot shows when it last did something and one line: what it needs, what is running, or the last thing said. Drag a bot into a folder. The grid button shows every bot at once |
 | New bot | Name, what it is for, computer, project, agent (Claude Code or Codex), access (Auto unless changed) |
-| Main chat | One per bot. It answers short things in place, adds to an open thread, or starts a new one |
-| Thread | Its own session: own branch and worktree, access starts as the bot’s. Only the bot starts one. Opens beside the chat or in a tab |
-| Side panel | Its own card beside the chat, like Sessions and Ports. Threads, Memory, Automations, Settings; an open thread takes its place |
+| Main chat | One per bot, and it reads like a messenger: bubbles on both sides, the time only after a pause. What the agent did sits behind the message it led to (hover, then “steps”); while it works, one line says what it is doing. Model at the top, access in Settings, so the box is one line. It answers short things in place, adds to an open thread, or starts a new one |
+| Thread | Its own session: own branch and worktree, access starts as the bot’s. Only the bot starts one. Opens in a tab of its own, and reads the same as the main chat |
+| Talking to each other | `?play` walks through it. The bot starts one thread per separate job, each with a brief that stands on its own; a follow-up goes to the open thread. What they write to each other is folded to a centred line in both places (“Answer from”, “Passed to”, “Scout asked”): press the line to read it there, press the name to open the thread. Three or more answers in a row become one. The bot always says a thread’s result in its own words under its line, so nothing is only in a folded one. Questions, commands to allow and errors are never folded. A question comes to the main chat and can be answered in either place. What you ask in a thread stays there |
+| Side panel | Its own card beside the chat, like Sessions and Ports. Threads, Memory, Automations, Settings. A thread clicked in the list opens in a tab; the list stays |
 | Tabs | Each bot has its own row. `+` opens Pull requests and Changes |
 | Pull requests, Changes | Only the ones from this bot’s threads |
 | Memory | Soul (who it is, how it works) and the lines it remembers, each with where it came from |
@@ -26,6 +27,24 @@ To see one state: `?state=empty`, `?state=loading`, `?state=lost`, `?bot=specs` 
 | Settings | Name, agent, access, project, notifications, pause, delete |
 
 A thread is not a Board ticket: it has no column, priority or owner. The two are not linked in this version.
+
+## What a message looks like
+
+`?bot=quill` (links, quotes, tasks), `?bot=patch` (diagram, code, table), `?bot=broom` (everything once). The same in the main chat, an opened line and a thread.
+
+| Part | Look | In the app |
+|---|---|---|
+| Bubble | Quieter fill and a thin edge. 600 wide for words; one with a diagram, code or a table takes the chat's width, at most 720 | Style |
+| Link | The words' own colour, a thin soft underline, led by a small icon: GitHub, a pull request, or a globe. A long bare address is cut to its site and its end; the whole one is in the tooltip | New code |
+| Pull request | Its icon has its state's colour when it is one of the bot's own; otherwise grey | New code |
+| Quote | Only a thin rule on the left, words a little dimmer | Style |
+| Your own bubble | Links, `code` and `>` quotes are drawn; the rest stays as typed | New code |
+| Lists | Small dots, hollow inside another list, dim numbers, checkboxes | Style, dots maybe new code |
+| Code | No border, language on top, wrap and copy on hover | Style, buttons new code |
+| Table | Lines between rows only; a wide one scrolls sideways | Style |
+| Mermaid | The session chat's own card, its error too. Fits the width; press to see it large | The app's `Mermaid` plugin |
+
+Not in it: replying to one message.
 
 ## States
 

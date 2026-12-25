@@ -21,7 +21,21 @@
       "paused": true
     }
   ],
-  "done": [
-    "a4"
+  "threads": [
+    {
+      "id": "bt1",
+      "botId": "b1",
+      "agentId": "a4",
+      "title": "Uploads stall at 99%",
+      "done": true,
+      "createdAt": 5
+    },
+    {
+      "id": "bt2",
+      "botId": "b1",
+      "error": "no git here",
+      "title": "Back skips the settings page",
+      "createdAt": 6
+    }
   ]
 }

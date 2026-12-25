@@ -34,6 +34,8 @@ pub(crate) struct ParsedDocument {
 #[derive(Default, Clone, Copy)]
 pub(crate) struct NodeRenderOptions {
     pub(crate) ix: usize,
+    /// Whether the block is in a list item.
+    pub(crate) in_list_item: bool,
 }
 
 /// Whether the block at `ix` is the first in its flow that shows anything.
@@ -301,8 +303,13 @@ pub(crate) fn render_in_page(
         body_font_size(node_cx, window),
         style.paragraph_gap().to_pixels(rem_size),
     );
-    let space = if block.drew_nothing() {
+    let space = if block.drew_nothing() || (place.first && style.even_blocks()) {
         Pixels::ZERO
+    } else if style.even_blocks() {
+        match block {
+            BlockNode::Heading { .. } => margin,
+            _ => style.paragraph_gap().to_pixels(rem_size),
+        }
     } else {
         space_above(
             margin,
@@ -329,7 +336,15 @@ pub(crate) fn render_in_page(
                 .when_some(style.content_max_width(), |this, width| {
                     this.max_w(width).mx_auto()
                 })
-                .child(block.render_block(NodeRenderOptions { ix: place.ix }, node_cx, window, cx)),
+                .child(block.render_block(
+                    NodeRenderOptions {
+                        ix: place.ix,
+                        in_list_item: false,
+                    },
+                    node_cx,
+                    window,
+                    cx,
+                )),
         )
         .into_any_element()
 }

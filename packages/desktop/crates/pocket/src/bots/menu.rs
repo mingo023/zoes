@@ -11,7 +11,7 @@ use std::rc::Rc;
 use theme::*;
 
 /// The agents a bot can run on.
-pub(super) const AGENTS: [&str; 2] = ["claude", "codex"];
+pub(crate) const AGENTS: [&str; 2] = ["claude", "codex"];
 
 /// The Bots page's menus, one open at a time.
 #[derive(Clone, Debug, PartialEq)]
@@ -193,28 +193,18 @@ impl Desktop {
     }
 
     fn thread_rows(&self, id: &str, cx: &mut Context<Self>) -> Vec<AnyElement> {
-        let done = self.agents.bots.done(id);
-        let tabbed = self.bot_shown().is_some_and(|b| self.bots.tabs.get(&b.id).is_some_and(|t| t.has(&Tab::Thread(id.into()))));
+        let done = self.agents.bots.thread(id).is_some_and(|t| t.done);
         let own = || id.to_string();
-        let (tab, rename, mark, delete) = (own(), own(), own(), own());
+        let (rename, mark, delete) = (own(), own(), own());
         let mut rows = Vec::new();
-        if !tabbed {
-            rows.push(acts(
-                ui::menu_row("thread-tab", "fullscreen", "Open in a tab", None),
-                move |this, window, cx| this.open_bot_tab(Tab::Thread(tab.clone()), window, cx),
-                cx,
-            ));
-        }
-        if self.agents.get(id).is_some_and(|a| self.thread_tree(a).is_some()) {
-            rows.push(acts(
-                ui::menu_row("thread-rename", "pencil", "Rename…", None),
-                move |this, window, cx| this.open_bot_dialog(Dialog::Rename(rename.clone()), window, cx),
-                cx,
-            ));
-        }
+        rows.push(acts(
+            ui::menu_row("thread-rename", "pencil", "Rename…", None),
+            move |this, window, cx| this.open_bot_dialog(Dialog::Rename(rename.clone()), window, cx),
+            cx,
+        ));
         rows.push(acts(
             ui::menu_row("thread-done", if done { "redo" } else { "check" }, if done { "Reopen" } else { "Mark done" }, None),
-            move |this, _, cx| this.ask_thread(Verb::ThreadDone { agent_id: mark.clone(), done: !done }, cx),
+            move |this, _, cx| this.ask_thread(Verb::ThreadDone { thread_id: mark.clone(), done: !done }, cx),
             cx,
         ));
         rows.push(ui::menu_divider().into_any_element());
@@ -302,8 +292,8 @@ impl Desktop {
 
     fn bot_changes_rows(&self, cx: &mut Context<Self>) -> Vec<AnyElement> {
         let Some(bot) = self.bot_shown().cloned() else { return Vec::new() };
-        let shown = self.changed_thread(&bot).map(|a| a.id.clone());
-        let threads: Vec<_> = self.code_threads(&bot).into_iter().map(|(p, a)| (p, a.id.clone(), self.thread_title(a))).collect();
+        let shown = self.changed_thread(&bot).map(|t| t.thread.id.clone());
+        let threads: Vec<_> = self.code_threads(&bot).into_iter().map(|t| (t.phase, t.thread.id.clone(), t.title())).collect();
         threads
             .into_iter()
             .enumerate()

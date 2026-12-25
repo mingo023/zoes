@@ -127,7 +127,7 @@ fn tag_bot(host: &str, ev: &mut agents::bots::BotEvent) {
         }
     };
     match ev {
-        List { bots, done } => {
+        List { bots, threads } => {
             for b in bots {
                 t(&mut b.id);
                 t(&mut b.agent_id);
@@ -135,7 +135,20 @@ fn tag_bot(host: &str, ev: &mut agents::bots::BotEvent) {
                     b.project = crate::place(host, &b.project);
                 }
             }
-            done.iter_mut().for_each(t);
+            for th in threads {
+                t(&mut th.id);
+                t(&mut th.bot_id);
+                t(&mut th.agent_id);
+            }
+        }
+        Chat { chat, messages, .. } => {
+            t(chat);
+            messages.iter_mut().for_each(|m| tag_message(host, m));
+        }
+        Doing { chat, .. } => t(chat),
+        Said { bot, message } => {
+            t(bot);
+            tag_message(host, message);
         }
         Created { bot, agent } => {
             t(bot);
@@ -146,7 +159,15 @@ fn tag_bot(host: &str, ev: &mut agents::bots::BotEvent) {
             t(bot);
             memory.lines.iter_mut().for_each(|l| t(&mut l.agent_id));
         }
-        Failed(_) => {}
+        Unsent { .. } | Steps { .. } | Failed(_) => {}
+    }
+}
+
+/// A message's own id stays: it is only sent back with its bot's.
+fn tag_message(host: &str, m: &mut agents::bot_chat::Message) {
+    let ask = m.ask.iter_mut().flat_map(|p| [&mut p.request_id, &mut p.agent_id]);
+    for id in m.thread_ids.iter_mut().chain([&mut m.thread_id]).chain(ask).filter(|id| !id.is_empty()) {
+        *id = tag(host, id);
     }
 }
 
@@ -329,14 +350,19 @@ impl Outboxes {
         self.to(untag(agent_id).0)
     }
 
-    /// Asks the pocketd holding `bot` for `verb`, whose session and project ids are this desktop's; false while its host isn't linked.
+    /// Asks the pocketd holding `bot` for `verb`, whose thread and project ids are this desktop's; false while its host isn't linked.
     pub fn bot(&self, bot: &str, mut verb: agents::bots::Verb) -> bool {
         use agents::bots::Verb::*;
         let project = |p: &mut String| *p = crate::split(p).1.to_string();
         match &mut verb {
             Create(b) => project(&mut b.project),
             Update(e) => e.project.iter_mut().for_each(project),
-            ThreadDone { agent_id, .. } | ThreadDelete { agent_id } => *agent_id = untag(agent_id).1.to_string(),
+            Chat { thread_id, .. }
+            | Send { thread_id, .. }
+            | Stop { thread_id }
+            | ThreadRename { thread_id, .. }
+            | ThreadDone { thread_id, .. }
+            | ThreadDelete { thread_id } => *thread_id = untag(thread_id).1.to_string(),
             _ => {}
         }
         let (host, id) = untag(bot);
@@ -964,6 +990,35 @@ mod tests {
         assert_eq!(sent[1]["contextText"], "edited");
         assert!(out.preview_context("offline/a1", "claude", "opus").is_none());
         assert!(here.try_iter().next().is_none());
+    }
+
+    #[test]
+    fn a_hosts_bot_threads_and_messages_are_tagged_and_a_reply_goes_there_untagged() {
+        use agents::bot_chat::Message;
+        use agents::bots::{BotEvent, Thread, Verb};
+        let thread = Thread { id: "t1".into(), bot_id: "b1".into(), agent_id: "a1".into(), ..Default::default() };
+        let mut list = Event::Bot(BotEvent::List { bots: Vec::new(), threads: vec![thread] });
+        assert!(tag_event("devbox", &mut list));
+        let Event::Bot(BotEvent::List { threads, .. }) = list else { unreachable!() };
+        assert_eq!((threads[0].id.as_str(), threads[0].bot_id.as_str(), threads[0].agent_id.as_str()), ("devbox/t1", "devbox/b1", "devbox/a1"));
+
+        let ask = agents::Permission { request_id: "q1".into(), agent_id: "a1".into(), ..Default::default() };
+        let asked = Message { id: "m1".into(), thread_id: "t1".into(), ask: Some(ask), ..Default::default() };
+        let mut said = Event::Bot(BotEvent::Said { bot: "b1".into(), message: Box::new(asked) });
+        assert!(tag_event("devbox", &mut said));
+        let Event::Bot(BotEvent::Said { bot, message }) = said else { unreachable!() };
+        assert_eq!((bot.as_str(), message.id.as_str(), message.thread_id.as_str()), ("devbox/b1", "m1", "devbox/t1"));
+        assert_eq!(message.ask.unwrap().request_id, "devbox/q1", "so its answer finds the host");
+
+        let mut main = Event::Bot(BotEvent::Said { bot: "b1".into(), message: Box::default() });
+        assert!(tag_event("devbox", &mut main));
+        assert!(matches!(main, Event::Bot(BotEvent::Said { message, .. }) if message.thread_id.is_empty()), "the main chat has no thread");
+
+        let (out, here, there) = outboxes();
+        assert!(out.bot("devbox/b1", Verb::Send { thread_id: "devbox/t1".into(), message_id: "m2".into(), text: "hi".into() }));
+        let sent = there.try_recv().unwrap();
+        assert_eq!((&sent["botId"], &sent["threadId"], &sent["messageId"]), (&json!("b1"), &json!("t1"), &json!("m2")));
+        assert!(here.try_recv().is_err());
     }
 
     #[test]

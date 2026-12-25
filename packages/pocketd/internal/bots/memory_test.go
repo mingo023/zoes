@@ -140,16 +140,13 @@ func TestASessionIsNotedOnceWhatChangedSinceItWasTold(t *testing.T) {
 		asked = agents
 		var out []Peer
 		for _, a := range agents {
-			out = append(out, Peer{ID: a, Title: "Fix login", State: "working", Branch: "fix-login", Files: []string{"a.go"}, Reply: "Looking\ninto it"})
+			out = append(out, Peer{Agent: a, State: "working", Branch: "fix-login", Files: []string{"a.go"}, Reply: "Looking\ninto it"})
 		}
 		return out
 	}
-	note := func(agent string) string {
-		text, told := b.Note(agent)
-		told()
-		return text
-	}
-	if got := note("a1"); !strings.Contains(got, `> "Fix login" (threadId a2), working, branch fix-login, editing a.go. Last said: "Looking into it"`) || strings.Contains(got, "memory") {
+	b.RenameThread(bot, "ta2", "Fix login")
+	note := func(agent string) string { return noted(b, agent) }
+	if got := note("a1"); !strings.Contains(got, "You are Scout.") || !strings.Contains(got, `> "Fix login" (thread ta2), working, branch fix-login, editing a.go. Last said: "Looking into it"`) {
 		t.Fatalf("%q", got)
 	}
 	if !slices.Equal(asked, []string{"a2"}) {
@@ -158,7 +155,7 @@ func TestASessionIsNotedOnceWhatChangedSinceItWasTold(t *testing.T) {
 	if got := note("a1"); got != "" {
 		t.Fatalf("told twice: %q", got)
 	}
-	if got := note("a2"); got != "" {
+	if got := note("a2"); strings.Contains(got, "Fix login") {
 		t.Fatalf("a thread is told of itself: %q", got)
 	}
 
@@ -178,10 +175,10 @@ func TestASessionIsNotedOnceWhatChangedSinceItWasTold(t *testing.T) {
 	}
 
 	b.Forgot("a1")
-	if again := note("a1"); !strings.Contains(again, "> Ship on Fridays") || !strings.Contains(again, "Fix login") {
+	if again := note("a1"); !strings.Contains(again, "You are Rover.") || !strings.Contains(again, "> Be brief") || !strings.Contains(again, "> - Ship on Fridays") || !strings.Contains(again, "Fix login") {
 		t.Fatalf("not told again what a compaction took: %q", again)
 	}
-	b.SetDone(bot, "a2", true)
+	b.SetDone(bot, "ta2", true)
 	if got := note("a1"); !strings.Contains(got, "None of your other threads is open now.") {
 		t.Fatalf("%q", got)
 	}
@@ -197,5 +194,13 @@ func TestAChangedMemoryIsAnnouncedToSubscribers(t *testing.T) {
 	Remember{Action: "add", Text: "one"}.by(t, b, "a1")
 	if got := string(<-msgs); got != `{"type":"bots.memory.changed","botId":"`+bot+`"}` {
 		t.Fatal(got)
+	}
+}
+
+func TestASessionToldBeforeItsInstructionsLostItsSoulIsToldAll(t *testing.T) {
+	b, bot := scoutOf(t)
+	b.db.Exec(`INSERT INTO zoes_bot_given (session, bot_id, given) VALUES ('a1', ?, '{"start":{"name":"Scout"},"now":{"name":"Scout"}}')`, bot)
+	if got := noted(b, "a1"); !strings.Contains(got, "You are Scout.") {
+		t.Fatalf("%q", got)
 	}
 }

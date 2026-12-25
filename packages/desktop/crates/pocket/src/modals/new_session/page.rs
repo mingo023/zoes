@@ -200,8 +200,14 @@ impl Render for NewForm {
         let textarea = Textarea::new(&self.prompt);
         let trailing = link.map(IntoElement::into_any_element).into_iter().collect();
         let cards = self.ticket_cards(cx);
-        let voice =
-            voice::control(&side.composer, &side.composer.read(cx).voice, voice::Target::Prompt(self.prompt.clone()), "form-mic".into(), cx.reduce_motion());
+        let voice = voice::control(
+            &side.composer,
+            &side.composer.read(cx).voice,
+            voice::Target::Prompt(self.prompt.clone()),
+            "form-mic".into(),
+            voice::MIC,
+            cx.reduce_motion(),
+        );
         let frame = Frame {
             project: f.repo.clone(),
             typing,

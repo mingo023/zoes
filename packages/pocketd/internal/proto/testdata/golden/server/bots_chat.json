@@ -1,0 +1,78 @@
+{
+  "type": "bots.chat",
+  "id": "ch",
+  "botId": "b1",
+  "messages": [
+    {
+      "id": "m1",
+      "seq": 4,
+      "from": "user",
+      "kind": "text",
+      "text": "Uploads stall at 99%",
+      "at": 5
+    },
+    {
+      "id": "m2",
+      "seq": 5,
+      "from": "bot",
+      "kind": "threads",
+      "at": 6,
+      "threadIds": [
+        "bt1"
+      ]
+    },
+    {
+      "id": "m3",
+      "seq": 6,
+      "from": "bot",
+      "kind": "passed",
+      "text": "Tablets too",
+      "at": 7,
+      "threadIds": [
+        "bt1"
+      ]
+    },
+    {
+      "id": "a2/7",
+      "seq": 7,
+      "threadId": "bt1",
+      "main": true,
+      "from": "bot",
+      "kind": "text",
+      "text": "Fixed.",
+      "at": 8,
+      "steps": 12,
+      "told": true
+    },
+    {
+      "id": "m5",
+      "seq": 8,
+      "threadId": "bt1",
+      "main": true,
+      "from": "bot",
+      "kind": "ended",
+      "at": 9,
+      "error": "out of tokens"
+    },
+    {
+      "id": "m6",
+      "seq": 9,
+      "from": "automation",
+      "kind": "text",
+      "title": "Morning digest",
+      "text": "read the new reports",
+      "at": 10
+    },
+    {
+      "id": "m7",
+      "seq": 10,
+      "from": "user",
+      "kind": "text",
+      "text": "hello?",
+      "at": 11,
+      "unsent": true,
+      "error": "It is still starting"
+    }
+  ],
+  "older": true
+}

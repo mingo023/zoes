@@ -53,6 +53,9 @@ func (c *conn) helloBots() {
 	var msgs <-chan []byte
 	msgs, c.stopBots = c.s.Bots.Subscribe()
 	c.send(proto.NewBotList(c.s.Bots.List()))
+	for _, d := range c.s.Bots.Doing() {
+		c.send(d)
+	}
 	go c.forward(msgs)
 }
 
@@ -97,7 +100,7 @@ func (c *conn) botVerb(m proto.ClientMessage) error {
 	case "bots.delete":
 		return later(func() error { return c.s.deleteBot(v.ID) })
 	case "bots.thread.delete":
-		return later(func() error { return c.s.deleteThread(v.ID, v.AgentID) })
+		return later(func() error { return c.s.deleteThread(v.ID, v.ThreadID) })
 	case "bots.memory.get":
 		soul, lines, err := bots.Memory(v.ID)
 		if err == nil {
@@ -113,7 +116,25 @@ func (c *conn) botVerb(m proto.ClientMessage) error {
 	case "bots.memory.undo":
 		err = bots.Undo(v.ID, v.LineID)
 	case "bots.thread.done":
-		err = bots.SetDone(v.ID, v.AgentID, v.Done)
+		err = bots.SetDone(v.ID, v.ThreadID, v.Done)
+	case "bots.thread.rename":
+		err = bots.RenameThread(v.ID, v.ThreadID, v.Title)
+	case "bots.chat.get":
+		messages, older, err := bots.Chat(v.ID, v.ThreadID, v.Before, v.Limit)
+		if err == nil {
+			c.send(proto.NewBotChat(m.ID, v.ID, v.ThreadID, messages, older))
+		}
+		return err
+	case "bots.steps.get":
+		items, err := bots.Steps(v.ID, v.MessageID)
+		if err == nil {
+			c.send(proto.NewBotSteps(m.ID, v.ID, v.MessageID, items))
+		}
+		return err
+	case "bots.send":
+		return later(func() error { return bots.Say(v.ID, v.ThreadID, v.MessageID, v.Text) })
+	case "bots.stop":
+		return later(func() error { return bots.StopTurn(v.ID, v.ThreadID) })
 	}
 	if err == nil {
 		c.send(proto.NewAck(m.ID))
@@ -249,7 +270,12 @@ func (s *Server) deleteBot(id string) error {
 		return nil
 	}
 	s.Bots.End(id)
-	sessions := append(s.Bots.Threads(id), b.AgentID)
+	sessions := []string{b.AgentID}
+	for _, t := range s.Bots.Threads(id) {
+		if t.AgentID != "" {
+			sessions = append(sessions, t.AgentID)
+		}
+	}
 	for _, x := range sessions {
 		if err := s.closeSession(x); err != nil {
 			log.Printf("bot %s: closing session %s: %v", id, x, err)
@@ -265,18 +291,21 @@ func (s *Server) deleteBot(id string) error {
 	return s.Automations.Reload()
 }
 
-func (s *Server) deleteThread(bot, agent string) error {
-	// It leaves the done ones as well.
-	if err := s.Bots.SetDone(bot, agent, false); err != nil {
+// deleteThread closes the thread's session and drops what was said in it. Its branch and uncommitted work stay.
+func (s *Server) deleteThread(bot, id string) error {
+	t, err := s.Bots.Thread(bot, id)
+	if err != nil {
 		return err
 	}
-	if err := s.closeSession(agent); err != nil {
-		return err
+	if t.AgentID != "" {
+		if err := s.closeSession(t.AgentID); err != nil {
+			return err
+		}
+		if !s.ended([]string{t.AgentID}) {
+			return fmt.Errorf("The thread is still ending")
+		}
 	}
-	if !s.ended([]string{agent}) {
-		return fmt.Errorf("The thread is still ending")
-	}
-	return nil
+	return s.Bots.DropThread(bot, id)
 }
 
 func (s *Server) closeSession(id string) error {

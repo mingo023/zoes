@@ -19,6 +19,7 @@ const V = {
       `${a ? btn(`autodel|${a.id}`, 'Delete', 'ghost') + btn(`runnow|${a.id}`, 'Run now', 'ghost', 'play') : ''}<span class="end">${cancel}${btn('autosave', a ? 'Save' : 'Turn on', 'primary' + (d.x.trim() ? '' : ' disabled'))}</span>`, 'nb');
   },
   folder: (d) => wrap(d.id ? 'Folder' : 'New folder', '', `${field('Name', name('Product', 'foldsave'))}<div class="face-colors fcs">${FCOLORS.map((c) => `<button class="face-c ${d.color === c ? 'on' : ''}" style="--c:${c}" data-a="dset|color|${c}" aria-label="Color ${c}"></button>`).join('')}</div>`, `<span class="end">${cancel}${btn('foldsave', d.id ? 'Save' : 'Create', 'primary' + (d.name.trim() ? '' : ' disabled'))}</span>`, 'sm'),
+  zoom: (d) => wrap('Diagram', '', d.svg, '', 'zoomed'),
   rename: (d) => wrap('Rename thread', '', name('', 'renamesave'), `<span class="end">${cancel}${btn('renamesave', 'Rename', 'primary')}</span>`, 'sm'),
   del: (d) => wrap(`Delete ${B(d.id).name}?`, `Its chat, threads, memory and automations go. Branches and pull requests stay.`, '', `<span class="end">${cancel}${btn('delbot|' + d.id, 'Delete', 'danger')}</span>`, 'sm bare'),
 };

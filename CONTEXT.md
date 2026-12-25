@@ -136,15 +136,15 @@ A teammate on the Bots page: a name, a Soul, a Memory, the agent and access it r
 _Avoid_: agent, assistant, persona
 
 **Main chat**:
-The one lasting session of a bot, where the user talks to it. It can't be closed; deleting the bot ends it.
+The one lasting chat with a bot. Its messages are the bot's own, not a session's transcript; a session only runs the agent behind it. It can't be closed; deleting the bot ends it.
 _Avoid_: conversation, home chat
 
 **Thread**:
-A session a bot starts for one piece of work, in a worktree of its own when the bot has a project. Only the bot starts one; the user can write in it, mark it done or delete it. It shows on the Bots page, never on the sidebar, and isn't a Ticket.
+One piece of a bot's work: its own messages, and a session that runs the agent, in a worktree of its own when the bot has a project. Only the bot starts one; the user can write in it, mark it done or delete it. It shows on the Bots page, never on the sidebar, and isn't a Ticket.
 _Avoid_: task, work item, sub-agent
 
 **Soul**:
-Who a bot is and how it works, in the user's words. Its main chat and every thread start by reading it.
+Who a bot is and how it works, in the user's words. Its main chat and every thread are given it with their first message.
 _Avoid_: system prompt, instructions
 
 **Memory**:

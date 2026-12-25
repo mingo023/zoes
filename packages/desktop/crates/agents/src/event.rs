@@ -31,6 +31,8 @@ pub(super) struct Frame {
     pub(super) scopes: Vec<String>,
     pub(super) caps: Vec<String>,
     pub(super) id: String,
+    /// An error's words; `bots.message` carries an object here.
+    #[serde(deserialize_with = "text_or_empty")]
     pub(super) message: String,
     pub(super) url: String,
     pub(super) code: String,

@@ -22,6 +22,8 @@ type Sink struct {
 	store *Store
 	// OnTurn hears each turn that started or ended, after its rows commit.
 	OnTurn func(TurnChange)
+	// OnItem hears each item written, new or changed.
+	OnItem func(session string, it proto.Item)
 	// OnWork hears each session that wrote a tool call or its task list, after it commits.
 	OnWork func(session string)
 	// Mirrored says a session id belongs to a host's pocketd; such a session may have finished while pocketd was down.
@@ -42,6 +44,9 @@ type pendingSummary struct {
 	n   uint64
 }
 
+// CutByRestart is the error of a turn that was under way when pocketd stopped.
+const CutByRestart = "pocketd restarted during the turn"
+
 // TurnChange is a session's turn starting (To = working) or ending.
 type TurnChange struct {
 	Session  string
@@ -58,6 +63,7 @@ type TurnChange struct {
 type sinkOp struct {
 	summary  *proto.AgentSummary
 	item     *proto.Item
+	thought  bool
 	released []string
 	session  string
 	epoch    int64
@@ -79,6 +85,11 @@ func (k *Sink) Summary(sum proto.AgentSummary) {
 // Item queues one timeline item; drafts never reach the store.
 func (k *Sink) Item(session string, epoch int64, it proto.Item) {
 	k.push(sinkOp{item: &it, session: session, epoch: epoch})
+}
+
+// Thought queues a thinking item under way for OnItem, in its order among the items; the store takes it once whole.
+func (k *Sink) Thought(session string, it proto.Item) {
+	k.push(sinkOp{item: &it, thought: true, session: session})
 }
 
 // Released drops the held rows of background tasks that ended, so an upgrade doesn't hold them again.
@@ -154,6 +165,7 @@ func (k *Sink) run() {
 					if c != nil {
 						changes = append(changes, *c)
 					}
+				case op.thought:
 				case op.item != nil:
 					if err := putItem(tx, op.session, op.epoch, *op.item); err != nil {
 						return err
@@ -191,6 +203,9 @@ func (k *Sink) tell(batch []sinkOp) {
 	for _, op := range batch {
 		if op.item == nil || op.item.ParentToolUseID != "" {
 			continue
+		}
+		if k.OnItem != nil {
+			k.OnItem(op.session, *op.item)
 		}
 		if kind := op.item.Kind; (kind == "tool" || kind == "tasks") && k.OnWork != nil {
 			k.OnWork(op.session)
@@ -280,7 +295,7 @@ func (k *Sink) putSummary(tx *Tx, s proto.AgentSummary) (*TurnChange, error) {
 	}
 	// A session stored mid-turn that comes back idle lost its turn to a cold restart, unless its host's agent kept running.
 	if !seen && working(from) && !working(s.Status) && s.Status != "closed" && !s.Failed && (k.Mirrored == nil || !k.Mirrored(s.ID)) {
-		s.Failed, s.Error = true, "pocketd restarted during the turn"
+		s.Failed, s.Error = true, CutByRestart
 	}
 	now := time.Now().UnixMilli()
 	closedAt := int64(0)

@@ -34,6 +34,8 @@ pub(crate) struct Composer {
     /// Narrows the model menu's list.
     pub(crate) search: Entity<InputState>,
     pub(crate) draft: Draft,
+    /// Whether it picks for a bot, which runs on `bots::AGENTS` alone, and takes nothing it isn't told from Settings.
+    pub(crate) bot: bool,
 }
 
 pub(crate) enum ComposerEvent {
@@ -50,7 +52,7 @@ impl EventEmitter<ComposerEvent> for Composer {}
 
 impl Composer {
     pub(crate) fn new(prompt: Entity<TextareaState>, search: Entity<InputState>) -> Self {
-        Self { prompt, search, draft: Draft::default() }
+        Self { prompt, search, draft: Draft::default(), bot: false }
     }
 
     pub(crate) fn toggle(&mut self, menu: Menu, cx: &mut Context<Self>) -> bool {
@@ -136,7 +138,7 @@ impl Composer {
         let bar = prompt_bar()
             .child(attach)
             .child(well::divider())
-            .child(self.model_pill(&chips.launch, cx))
+            .child(self.model_pill(&chips.launch, under_pill, cx))
             .child(div().flex_1())
             .child(self.access_chip(&pick, project, &chips.access, cx))
             .children(trailing)
@@ -811,6 +813,11 @@ pub(crate) fn menu_title(title: impl Into<SharedString>) -> Div {
 /// A setting in the prompt box's bar, as model or access.
 pub(crate) fn pill() -> Div {
     div().h(px(30.)).flex_none().flex().items_center().gap(px(6.)).pl(px(7.)).pr(px(6.)).rounded(px(9.)).text_size(px(12.5))
+}
+
+/// A pill's `menu`, hung under it.
+pub(crate) fn under_pill(menu: AnyElement) -> Div {
+    ui::dropdown(36., menu)
 }
 
 /// `pill` as a picker, shaded while its menu is open.

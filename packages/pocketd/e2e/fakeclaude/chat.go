@@ -301,12 +301,24 @@ func (c *chatter) run(model, id, cmd string) (failed bool) {
 	return false
 }
 
-// narrate streams and writes note as claude does a note to the user under the "updates" thinking display, then replies.
+// narrate streams and writes note as claude does what it thinks: a note to the user under the "updates" display, a
+// summary once its settings ask for one. Then it replies.
 func (c *chatter) narrate(model, note string) {
-	c.send(map[string]any{"type": "stream_event", "thinking_display": "updates", "session_id": c.s.id, "parent_tool_use_id": nil, "event": map[string]any{"type": "message_start", "message": map[string]any{}}})
-	c.send(map[string]any{"type": "stream_event", "thinking_display": "updates", "session_id": c.s.id, "parent_tool_use_id": nil, "event": map[string]any{"type": "content_block_delta", "index": 0, "delta": map[string]any{"type": "thinking_delta", "thinking": note}}})
+	display := "updates"
+	if slices.ContainsFunc(os.Args, func(a string) bool { return strings.Contains(a, `"showThinkingSummaries":true`) }) {
+		display = "summarized"
+	}
+	event := func(e map[string]any) {
+		c.send(map[string]any{"type": "stream_event", "thinking_display": display, "session_id": c.s.id, "parent_tool_use_id": nil, "event": e})
+	}
+	event(map[string]any{"type": "message_start", "message": map[string]any{}})
+	event(map[string]any{"type": "content_block_delta", "index": 0, "delta": map[string]any{"type": "thinking_delta", "thinking": note}})
+	if display == "summarized" {
+		// Long enough for a bot's chat to show it.
+		time.Sleep(300 * time.Millisecond)
+	}
 	a := assistant(map[string]any{"type": "thinking", "thinking": note, "signature": "x"})
-	a["thinkingDisplay"] = "updates"
+	a["thinkingDisplay"] = display
 	c.s.write(a)
 	c.reply(model, "done")
 }

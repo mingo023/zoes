@@ -1,0 +1,79 @@
+# The Bots page with the longest, shortest and oddest values: chats, asks, tabs, the panel's pages, dark.
+fixture sessions
+env FIXTURE_BOTS=worst
+click #nav-bots
+wait 1500
+shot worst-command
+scroll #talk-b1 0 700
+wait 300
+scroll #talk-b1 0 700
+wait 300
+shot worst-questions
+scroll #talk-b1 0 700
+wait 300
+shot worst-lines
+scroll #talk-b1 0 800
+wait 300
+shot worst-cards
+scroll #talk-b1 0 700
+wait 300
+scroll #talk-b1 0 500
+wait 300
+shot worst-table
+scroll #talk-b1 0 700
+wait 300
+scroll #talk-b1 0 700
+wait 300
+scroll #talk-b1 0 900
+wait 300
+shot worst-pasted
+click #chat-jump
+wait 600
+shot worst-back
+click #thread-wt-long
+wait 1000
+shot worst-long
+click #thread-wt-command
+wait 800
+click #fold-ask-wt-command-ask-w-command
+wait 500
+shot worst-unfolded
+click #thread-wt-questions
+wait 500
+click #thread-wt-failed
+wait 500
+click #thread-wt-idle
+wait 500
+click #thread-wt-lost
+wait 500
+click #thread-wt-blank
+wait 700
+shot worst-tabs
+click #Memory
+wait 700
+shot worst-memory
+click #Settings
+wait 500
+shot worst-settings
+click #bot-b2
+wait 900
+dark
+wait 500
+shot worst-short-dark
+click #bot-b1
+wait 500
+scroll #bot-tabs 2000 0
+wait 500
+click #bot-tab-0
+wait 700
+shot worst-dark
+scroll #talk-b1 0 700
+wait 300
+scroll #talk-b1 0 500
+wait 300
+shot worst-relay
+click #relay-open-answers-*
+wait 400
+click #relay-open-b1-*
+wait 400
+shot worst-answers

@@ -3015,7 +3015,8 @@ impl CodeBlock {
         cx: &mut App,
     ) -> AnyElement {
         let style = &node_cx.style;
-        let font_size = body_font_size(node_cx, window);
+        let compact = style.compact_code();
+        let font_size = compact.map_or_else(|| body_font_size(node_cx, window), |(size, _)| size);
         let wrap = window.use_keyed_state(
             block_element_id("code-wrap", self.span, options.ix),
             cx,
@@ -3048,10 +3049,14 @@ impl CodeBlock {
         .range_backgrounds(node_cx.range_backgrounds(leaf_key).to_vec())
         .reveal(node_cx.reveal_at(leaf_key, 0, self.code().len()));
         let body = div()
-            .pt(px(8.))
-            .px(px(16.))
-            .pb(px(16.))
-            .line_height(relative(1.3))
+            .map(|this| match compact {
+                Some((_, line)) => this.pt(px(3.)).px(px(12.)).pb(px(11.)).line_height(line),
+                None => this
+                    .pt(px(8.))
+                    .px(px(16.))
+                    .pb(px(16.))
+                    .line_height(relative(1.3)),
+            })
             .font_family(code_font(node_cx, cx))
             .text_size(font_size)
             .child(code);
@@ -3121,30 +3126,39 @@ impl CodeBlock {
 
         let muted = style.muted_foreground();
         let foreground = style.foreground();
+        let (side, glyph) = match compact {
+            Some(_) => (px(22.), px(14.)),
+            None => (px(28.), px(16.)),
+        };
+        let inset = (side - glyph) * 0.5;
         let button = |id: &'static str, icon: &str| {
             div()
                 .id(id)
                 .group(id)
                 .relative()
                 .flex_none()
-                .size(px(28.))
+                .size(side)
                 .rounded_full()
                 .cursor_pointer()
+                .when(compact.is_some(), |this| {
+                    this.invisible()
+                        .group_hover("code-block", |this| this.visible())
+                })
                 .hover(|this| this.bg(foreground.opacity(0.1)))
                 .on_mouse_down(MouseButton::Left, |_, _, cx| cx.stop_propagation())
                 .child(
                     img(code_icon(icon, muted))
                         .absolute()
-                        .top(px(6.))
-                        .left(px(6.))
-                        .size(px(16.)),
+                        .top(inset)
+                        .left(inset)
+                        .size(glyph),
                 )
                 .child(
                     img(code_icon(icon, foreground))
                         .absolute()
-                        .top(px(6.))
-                        .left(px(6.))
-                        .size(px(16.))
+                        .top(inset)
+                        .left(inset)
+                        .size(glyph)
                         .opacity(0.)
                         .group_hover(id, |this| this.opacity(1.)),
                 )
@@ -3153,10 +3167,10 @@ impl CodeBlock {
         let header = div()
             .flex()
             .items_center()
-            .gap(px(4.))
-            .pt(px(8.))
-            .pr(px(10.))
-            .pl(px(16.))
+            .map(|this| match compact {
+                Some(_) => this.gap(px(1.)).pt(px(4.)).pr(px(5.)).pl(px(12.)),
+                None => this.gap(px(4.)).pt(px(8.)).pr(px(10.)).pl(px(16.)),
+            })
             .child(
                 div()
                     .flex_1()
@@ -3217,6 +3231,7 @@ impl CodeBlock {
         // The id scopes the button and action ids per code block.
         div()
             .id(block_element_id("codeblock", self.span, options.ix))
+            .group("code-block")
             .w_full()
             .min_w_0()
             .bg(style.code_background())
@@ -3413,6 +3428,7 @@ pub(crate) fn mark_highlight(mark: &TextMark, node_cx: &NodeContext, cx: &App) -
         highlight.font_style = Some(FontStyle::Italic);
     }
     if mark.strikethrough {
+        highlight.color = node_cx.style.struck().or(highlight.color);
         highlight.strikethrough = Some(gpui::StrikethroughStyle {
             thickness: gpui::px(1.),
             ..Default::default()
@@ -3933,7 +3949,12 @@ fn render_column(
                 .w_full()
                 .min_w_0()
                 .mt(margin)
-                .child(child.render_block(NodeRenderOptions { ix }, node_cx, window, cx))
+                .child(child.render_block(
+                    NodeRenderOptions { ix, in_list_item },
+                    node_cx,
+                    window,
+                    cx,
+                ))
                 .into_any_element()
         })
         .collect()
@@ -3947,7 +3968,11 @@ struct ListMetrics {
     item_padding: Pixels,
     font_size: Pixels,
     line_height: Pixels,
+    hollow_dots: bool,
 }
+
+/// The side of a checkbox drawn by [`TextViewStyle::with_task_box`].
+const TASK_BOX: Pixels = px(15.);
 
 /// A list's items, with their markers in the indent: a dot, a number, or a
 /// task's checkbox.
@@ -3967,7 +3992,9 @@ fn render_list(
         item_padding,
         font_size,
         line_height,
+        hollow_dots,
     } = metrics;
+    let task_box = style.task_box();
     let items = items.iter().filter_map(|item| match item {
         BlockNode::ListItem {
             children,
@@ -3998,14 +4025,25 @@ fn render_list(
                     let marker = match checked {
                         Some(checked) => div()
                             .absolute()
-                            .left(-(font_size * 1.15))
-                            .top((line_height - font_size * 0.9) * 0.5)
-                            .size(font_size * 0.9)
-                            .rounded(font_size * 0.225)
-                            .border(px(1.5))
-                            .border_color(style.border())
+                            .map(|this| match (task_box, style.list_indent()) {
+                                (Some(task), Some(indent)) => this
+                                    .left(-indent)
+                                    .top((line_height - TASK_BOX) * 0.5)
+                                    .size(TASK_BOX)
+                                    .rounded(px(4.5))
+                                    .border(px(1.3))
+                                    .border_color(task.ring),
+                                _ => this
+                                    .left(-(font_size * 1.15))
+                                    .top((line_height - font_size * 0.9) * 0.5)
+                                    .size(font_size * 0.9)
+                                    .rounded(font_size * 0.225)
+                                    .border(px(1.5))
+                                    .border_color(style.border()),
+                            })
                             .when(checked, |this| {
-                                this.bg(style.link()).border_color(style.link()).child(
+                                let done = task_box.map_or(style.link(), |task| task.done);
+                                this.bg(done).border_color(done).child(
                                     img(Arc::new(Image::from_bytes(
                                         ImageFormat::Svg,
                                         TASK_CHECK_SVG.to_vec(),
@@ -4046,7 +4084,10 @@ fn render_list(
                                 .top((line_height - size) * 0.5)
                                 .size(size)
                                 .rounded_full()
-                                .bg(style.list_marker())
+                                .map(|this| match hollow_dots {
+                                    true => this.border(px(1.2)).border_color(style.list_marker()),
+                                    false => this.bg(style.list_marker()),
+                                })
                                 .refine_style(style.list_style())
                                 .into_any_element()
                         }
@@ -4055,10 +4096,14 @@ fn render_list(
                         .w_full()
                         .min_w_0()
                         .relative()
-                        .pl(item_padding)
+                        .pl(match checked.and(task_box) {
+                            Some(_) => item_padding + px(5.),
+                            None => item_padding,
+                        })
                         .when(n > 0, |this| this.mt(item_gap))
                         .when(checked == Some(true), |this| {
-                            this.text_color(style.muted_foreground()).line_through()
+                            this.text_color(style.muted_foreground())
+                                .when(task_box.is_none(), |this| this.line_through())
                         })
                         .child(marker)
                         .children(render_column(children, true, node_cx, window, cx))
@@ -4528,7 +4573,8 @@ impl BlockNode {
             .collect();
 
         // The scroll track is only as wide as its content, so its rows keep no slack.
-        let rows = Self::render_table_rows(table, &columns, !scroll, node_cx, window, cx);
+        let full = style.full_width_tables();
+        let rows = Self::render_table_rows(table, &columns, !scroll || full, node_cx, window, cx);
         let mut frame = StyleRefinement::default();
         if let Some(background) = style.table_background() {
             frame = frame.bg(background);
@@ -4556,7 +4602,7 @@ impl BlockNode {
             div()
                 .relative()
                 .w_full()
-                .max_w(px(max_total_w + frame_x))
+                .when(!full, |this| this.max_w(px(max_total_w + frame_x)))
                 .child(
                     // Scroll viewport owns the visible frame, including any
                     // caller-provided radius. Keeping the border here makes the
@@ -4579,7 +4625,7 @@ impl BlockNode {
                         // the viewport and scroll.
                         div()
                             .w_full()
-                            .max_w(px(max_total_w))
+                            .when(!full, |this| this.max_w(px(max_total_w)))
                             .min_w(px(min_total_w))
                             .children(rows),
                     ),
@@ -4975,6 +5021,7 @@ impl BlockNode {
                             item_padding: font_size * 0.12,
                             font_size,
                             line_height,
+                            hollow_dots: false,
                         },
                         node_cx,
                         window,
@@ -4999,6 +5046,7 @@ impl BlockNode {
                     item_padding: Pixels::ZERO,
                     font_size,
                     line_height: window.line_height(),
+                    hollow_dots: options.in_list_item && style.hollow_nested_dots(),
                 },
                 node_cx,
                 window,

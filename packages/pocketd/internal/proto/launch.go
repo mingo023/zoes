@@ -47,7 +47,7 @@ type LaunchSpec struct {
 	Chat bool `json:"chat,omitempty"`
 	// Bot is the bot whose main chat this starts, in the bot's folder; Checkout is empty then. No client can set it.
 	Bot string `json:"-"`
-	// BotThread is the bot this starts a thread for. No client can set it.
+	// BotThread is the id of the bot's thread this starts. No client can set it.
 	BotThread string `json:"-"`
 	// Title is the name the thread was given; no agent is asked for one then.
 	Title string `json:"-"`

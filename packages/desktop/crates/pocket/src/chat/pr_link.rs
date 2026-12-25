@@ -15,7 +15,7 @@ use theme::*;
 
 /// A GitHub pull request, as a URL names it.
 #[derive(Clone, Debug, PartialEq)]
-struct PrRef {
+pub(crate) struct PrRef {
     owner: String,
     repo: String,
     number: u32,
@@ -24,7 +24,7 @@ struct PrRef {
 impl PrRef {
     /// The PR a `http(s)://github.com/<owner>/<repo>/pull/<n>` URL points at, whatever follows the number. Without a
     /// scheme a link opens as a file, so it isn't one.
-    fn parse(url: &str) -> Option<Self> {
+    pub(crate) fn parse(url: &str) -> Option<Self> {
         let rest = url.strip_prefix("https://").or_else(|| url.strip_prefix("http://"))?;
         let mut parts = rest.trim_start_matches("www.").split(['/', '#', '?']);
         let (host, owner, repo, pull, n) = (parts.next()?, parts.next()?, parts.next()?, parts.next()?, parts.next()?);
@@ -37,7 +37,7 @@ impl PrRef {
     }
 
     /// GitHub names are case-insensitive.
-    fn same(&self, other: &Self) -> bool {
+    pub(crate) fn same(&self, other: &Self) -> bool {
         self.number == other.number && self.owner.eq_ignore_ascii_case(&other.owner) && self.repo.eq_ignore_ascii_case(&other.repo)
     }
 
@@ -48,7 +48,7 @@ impl PrRef {
     }
 
     /// What a chip calls a PR it knows nothing about: the link's own words, else `repo#n`.
-    fn label(&self, text: &str, url: &str) -> String {
+    pub(crate) fn label(&self, text: &str, url: &str) -> String {
         if !text.is_empty() && text != url { text.to_string() } else { format!("{}#{}", self.repo, self.number) }
     }
 }

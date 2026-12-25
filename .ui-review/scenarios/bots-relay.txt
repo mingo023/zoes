@@ -1,0 +1,29 @@
+# What the main chat and its threads say to each other: lines that open in place, and titles that open the thread.
+fixture sessions
+env FIXTURE_BOTS=1
+click #nav-bots
+wait 1500
+scroll #talk-b1 0 500
+wait 300
+shot relay-closed
+click #relay-open-b1-bm172
+wait 400
+shot relay-answer
+click #relay-open-b1-bm172
+wait 300
+click #relay-open-b1-bm175
+click #brief-bt-dark
+wait 400
+shot relay-brief
+click #relay-to-b1-bm175
+wait 1200
+shot relay-thread
+click #relay-open-bt-crash-*
+wait 400
+shot relay-asked
+dark
+wait 400
+shot relay-dark
+key cmd-{
+wait 500
+shot relay-back

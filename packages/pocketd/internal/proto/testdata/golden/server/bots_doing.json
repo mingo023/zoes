@@ -1,0 +1,21 @@
+{
+  "type": "bots.doing",
+  "botId": "b1",
+  "threadId": "bt1",
+  "item": {
+    "kind": "tool",
+    "id": "8",
+    "seq": 8,
+    "ts": 9,
+    "call": {
+      "toolUseId": "t1",
+      "name": "Bash",
+      "detail": {
+        "kind": "shell",
+        "command": "gh issue view 1020",
+        "description": "Read issue 1020"
+      },
+      "status": "running"
+    }
+  }
+}

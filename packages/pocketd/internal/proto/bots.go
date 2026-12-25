@@ -15,10 +15,12 @@ const (
 	// CodeBotChat is a main chat asked to close or move; it stays until bots.delete.
 	CodeBotChat   = "bot_chat"
 	CodeBotMemory = "bot_memory"
+	// CodeBotUnsent is a message its session didn't take.
+	CodeBotUnsent = "bot_unsent"
 )
 
 func AboutBots(code string) bool {
-	return slices.Contains([]string{CodeUnknownBot, CodeUnknownBotThread, CodeBotInvalid, CodeBotPaused, CodeBotChat, CodeBotMemory}, code)
+	return slices.Contains([]string{CodeUnknownBot, CodeUnknownBotThread, CodeBotInvalid, CodeBotPaused, CodeBotChat, CodeBotMemory, CodeBotUnsent}, code)
 }
 
 const (
@@ -67,9 +69,13 @@ type BotVerb struct {
 	Paused bool
 	// Text is the soul, or a memory line; an empty line forgets LineID.
 	Text, LineID string
-	// AgentID is the thread a bots.thread.* message is about.
-	AgentID string
-	Done    bool
+	// ThreadID is the thread a message is about; "" is the main chat.
+	ThreadID, Title string
+	Done            bool
+	// MessageID is chosen by the client in bots.send, so that a retry says nothing twice.
+	MessageID string
+	Before    int64
+	Limit     int
 }
 
 var botVerbs = map[string]verbDecoder{
@@ -98,9 +104,20 @@ var botVerbs = map[string]verbDecoder{
 	}),
 	"bots.memory.undo": botVerb(func(f fields, b *BotVerb) bool { return f.text("lineId", &b.LineID) }),
 	"bots.thread.done": botVerb(func(f fields, b *BotVerb) bool {
-		return f.text("agentId", &b.AgentID) && f.get("done", &b.Done)
+		return f.text("threadId", &b.ThreadID) && f.get("done", &b.Done)
 	}),
-	"bots.thread.delete": botVerb(func(f fields, b *BotVerb) bool { return f.text("agentId", &b.AgentID) }),
+	"bots.thread.rename": botVerb(func(f fields, b *BotVerb) bool {
+		return f.text("threadId", &b.ThreadID) && f.text("title", &b.Title)
+	}),
+	"bots.thread.delete": botVerb(func(f fields, b *BotVerb) bool { return f.text("threadId", &b.ThreadID) }),
+	"bots.chat.get": botVerb(func(f fields, b *BotVerb) bool {
+		return f.optionalString("threadId", &b.ThreadID) && (!f.has("before") || f.get("before", &b.Before)) && f.optionalInt("limit", &b.Limit, 1, 200)
+	}),
+	"bots.send": botVerb(func(f fields, b *BotVerb) bool {
+		return f.optionalString("threadId", &b.ThreadID) && f.get("messageId", &b.MessageID) && ValidLocalID(b.MessageID) && f.text("text", &b.Text)
+	}),
+	"bots.stop":      botVerb(func(f fields, b *BotVerb) bool { return f.optionalString("threadId", &b.ThreadID) }),
+	"bots.steps.get": botVerb(func(f fields, b *BotVerb) bool { return f.text("messageId", &b.MessageID) }),
 }
 
 func botVerb(decode func(fields, *BotVerb) bool) verbDecoder {
@@ -119,22 +136,150 @@ func (f fields) optionalText(key string, dst **string) bool {
 	return f.get(key, *dst)
 }
 
-// BotList is every bot, sent whole on hello and on each change.
-type BotList struct {
-	Type string `json:"type"`
-	Bots []Bot  `json:"bots"`
-	// Done are the threads marked done, by agent id.
-	Done []string `json:"done"`
+// BotThread is one piece of a bot's work, with its own chat, session and worktree.
+type BotThread struct {
+	ID    string `json:"id"`
+	BotID string `json:"botId"`
+	// AgentID is the session that runs it; "" until that has started.
+	AgentID string `json:"agentId,omitempty"`
+	// Error is why it never started; it has no session then.
+	Error     string `json:"error,omitempty"`
+	Title     string `json:"title"`
+	Done      bool   `json:"done,omitempty"`
+	CreatedAt int64  `json:"createdAt"` // unix ms
 }
 
-func NewBotList(bots []Bot, done []string) BotList {
+// BotList is every bot and thread, sent whole on hello and on each change.
+type BotList struct {
+	Type    string      `json:"type"`
+	Bots    []Bot       `json:"bots"`
+	Threads []BotThread `json:"threads"`
+}
+
+func NewBotList(bots []Bot, threads []BotThread) BotList {
 	if bots == nil {
 		bots = []Bot{}
 	}
-	if done == nil {
-		done = []string{}
+	if threads == nil {
+		threads = []BotThread{}
 	}
-	return BotList{"bots.list", bots, done}
+	return BotList{"bots.list", bots, threads}
+}
+
+// Who wrote a BotMessage.
+const (
+	FromUser = "user"
+	// FromBot is the agent of the chat the message is in.
+	FromBot = "bot"
+	// FromMain is the main chat, writing in a thread; FromThread another thread.
+	FromMain       = "main"
+	FromThread     = "thread"
+	FromAutomation = "automation"
+)
+
+// What a BotMessage is.
+const (
+	SaysText = "text"
+	// SaysThreads shows the threads ThreadIDs that the bot started in one turn.
+	SaysThreads = "threads"
+	// SaysPassed says the bot passed Text on to the thread in ThreadIDs.
+	SaysPassed = "passed"
+	SaysAsk    = "ask"
+	// SaysEnded says a thread's work ended without an answer, for the reason in Error.
+	SaysEnded = "ended"
+)
+
+// BotMessage is one message of a bot's main chat or of a thread. One added again with the same id changed.
+type BotMessage struct {
+	ID  string `json:"id"`
+	Seq int64  `json:"seq"`
+	// ThreadID is the thread it was said in; "" is the main chat.
+	ThreadID string `json:"threadId,omitempty"`
+	// Main is a thread's message that the main chat shows too: its brief, on its card, its answers, asks and end.
+	Main bool   `json:"main,omitempty"`
+	From string `json:"from"`
+	Kind string `json:"kind"`
+	// Title names the automation a message is from.
+	Title string `json:"title,omitempty"`
+	Text  string `json:"text,omitempty"`
+	At    int64  `json:"at"` // unix ms
+	// ThreadIDs are the threads it is about.
+	ThreadIDs []string `json:"threadIds,omitempty"`
+	// Steps is how many tool calls came before it, which bots.steps.get returns.
+	Steps int `json:"steps,omitempty"`
+	// Told is a thread's answer that the main chat was told of.
+	Told bool `json:"told,omitempty"`
+	// Unsent is a user's message the bot didn't get, for the reason in Error.
+	Unsent bool   `json:"unsent,omitempty"`
+	Error  string `json:"error,omitempty"`
+	// Ask is an ask's question or permission, open until Closed.
+	Ask    *PermissionRequest `json:"ask,omitempty"`
+	Closed bool               `json:"closed,omitempty"`
+	Answer *BotAnswer         `json:"answer,omitempty"`
+}
+
+// BotAnswer is how the user answered an ask; none on a closed one is an ask that went away.
+type BotAnswer struct {
+	Decision string            `json:"decision"`
+	Option   string            `json:"option,omitempty"`
+	Message  string            `json:"message,omitempty"`
+	Answers  map[string]string `json:"answers,omitempty"`
+}
+
+// BotChat answers bots.chat.get, oldest message first.
+type BotChat struct {
+	Type     string       `json:"type"`
+	ID       string       `json:"id"`
+	BotID    string       `json:"botId"`
+	ThreadID string       `json:"threadId,omitempty"`
+	Messages []BotMessage `json:"messages"`
+	// Older is whether there are messages before these.
+	Older bool `json:"older"`
+}
+
+func NewBotChat(id, bot, thread string, messages []BotMessage, older bool) BotChat {
+	if messages == nil {
+		messages = []BotMessage{}
+	}
+	return BotChat{"bots.chat", id, bot, thread, messages, older}
+}
+
+// BotSaid is a message added or changed.
+type BotSaid struct {
+	Type    string     `json:"type"`
+	BotID   string     `json:"botId"`
+	Message BotMessage `json:"message"`
+}
+
+func NewBotSaid(bot string, m BotMessage) BotSaid { return BotSaid{"bots.message", bot, m} }
+
+// BotDoing is what the bot's thread, or its main chat for "", does now: its latest thought, or the tool call it runs
+// without what that writes and prints. No item is nothing that has a name.
+type BotDoing struct {
+	Type     string `json:"type"`
+	BotID    string `json:"botId"`
+	ThreadID string `json:"threadId,omitempty"`
+	Item     *Item  `json:"item,omitempty"`
+}
+
+func NewBotDoing(bot, thread string, it *Item) BotDoing {
+	return BotDoing{"bots.doing", bot, thread, it}
+}
+
+// BotSteps answers bots.steps.get.
+type BotSteps struct {
+	Type      string `json:"type"`
+	ID        string `json:"id"`
+	BotID     string `json:"botId"`
+	MessageID string `json:"messageId"`
+	Items     []Item `json:"items"`
+}
+
+func NewBotSteps(id, bot, message string, items []Item) BotSteps {
+	if items == nil {
+		items = []Item{}
+	}
+	return BotSteps{"bots.steps", id, bot, message, items}
 }
 
 // BotCreated answers bots.create once the bot's main chat runs.

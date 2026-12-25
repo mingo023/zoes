@@ -19,6 +19,12 @@ pub struct TextViewStyle {
     list_marker: Option<Hsla>,
     list_indent: Option<Pixels>,
     list_item_gap: Option<Pixels>,
+    hollow_nested_dots: bool,
+    task_box: Option<TaskBox>,
+    compact_code: Option<(Pixels, Pixels)>,
+    even_blocks: bool,
+    struck: Option<Hsla>,
+    full_width_tables: bool,
     /// The color of the link under the pointer, or [`Self::link`] when `None`.
     link_hover: Option<Hsla>,
     selection: Hsla,
@@ -61,6 +67,13 @@ pub struct TextViewStyle {
     strong: HighlightStyle,
 }
 
+/// The colors of [`TextViewStyle::with_task_box`].
+#[derive(Clone, Copy, PartialEq)]
+pub(crate) struct TaskBox {
+    pub(crate) done: Hsla,
+    pub(crate) ring: Hsla,
+}
+
 impl PartialEq for TextViewStyle {
     fn eq(&self, other: &Self) -> bool {
         self.paragraph_gap == other.paragraph_gap
@@ -71,6 +84,12 @@ impl PartialEq for TextViewStyle {
             && self.list_marker == other.list_marker
             && self.list_indent == other.list_indent
             && self.list_item_gap == other.list_item_gap
+            && self.hollow_nested_dots == other.hollow_nested_dots
+            && self.task_box == other.task_box
+            && self.compact_code == other.compact_code
+            && self.even_blocks == other.even_blocks
+            && self.struck == other.struck
+            && self.full_width_tables == other.full_width_tables
             && self.link_hover == other.link_hover
             && self.selection == other.selection
             && self.code_background == other.code_background
@@ -139,6 +158,12 @@ impl TextViewStyle {
             list_marker: None,
             list_indent: None,
             list_item_gap: None,
+            hollow_nested_dots: false,
+            task_box: None,
+            compact_code: None,
+            even_blocks: false,
+            struck: None,
+            full_width_tables: false,
             link_hover: None,
             selection: colors.selection,
             code_background: colors.accent,
@@ -230,6 +255,45 @@ impl TextViewStyle {
     /// Sets the space between list items, in place of a quarter of the paragraph gap.
     pub fn with_list_item_gap(mut self, gap: Pixels) -> Self {
         self.list_item_gap = Some(gap);
+        self
+    }
+
+    /// Draws the dots of a list inside another as rings.
+    pub fn with_hollow_nested_dots(mut self) -> Self {
+        self.hollow_nested_dots = true;
+        self
+    }
+
+    /// Draws a task's checkbox filled with `done` once checked, its text then
+    /// muted but not struck through, and ringed with `ring` until then.
+    pub fn with_task_box(mut self, done: Hsla, ring: Hsla) -> Self {
+        self.task_box = Some(TaskBox { done, ring });
+        self
+    }
+
+    /// Draws code blocks with less room around the code, which is `size` text
+    /// on `line` lines, and their buttons only while the pointer is over them.
+    pub fn with_compact_code(mut self, size: Pixels, line: Pixels) -> Self {
+        self.compact_code = Some((size, line));
+        self
+    }
+
+    /// Spaces blocks by the paragraph gap, however many blank lines are
+    /// between them; headings keep their margin.
+    pub fn with_even_blocks(mut self) -> Self {
+        self.even_blocks = true;
+        self
+    }
+
+    /// Sets the color of struck (`~~text~~`) runs.
+    pub fn with_struck(mut self, color: Hsla) -> Self {
+        self.struck = Some(color);
+        self
+    }
+
+    /// Spreads a scrolling table narrower than the content column over all of it.
+    pub fn with_full_width_tables(mut self) -> Self {
+        self.full_width_tables = true;
         self
     }
 
@@ -512,6 +576,30 @@ impl TextViewStyle {
     /// The space between list items, when set in place of the paragraph-relative default.
     pub fn list_item_gap(&self) -> Option<Pixels> {
         self.list_item_gap
+    }
+
+    pub(crate) fn hollow_nested_dots(&self) -> bool {
+        self.hollow_nested_dots
+    }
+
+    pub(crate) fn task_box(&self) -> Option<TaskBox> {
+        self.task_box
+    }
+
+    pub(crate) fn even_blocks(&self) -> bool {
+        self.even_blocks
+    }
+
+    pub(crate) fn struck(&self) -> Option<Hsla> {
+        self.struck
+    }
+
+    pub(crate) fn full_width_tables(&self) -> bool {
+        self.full_width_tables
+    }
+
+    pub(crate) fn compact_code(&self) -> Option<(Pixels, Pixels)> {
+        self.compact_code
     }
 
     /// The color of the link under the pointer: the hover color when one is
@@ -828,6 +916,12 @@ mod tests {
         assert!(base != base.clone().with_table_row_hover(gpui::red()));
 
         assert!(base != base.clone().with_dark(true));
+        assert!(base != base.clone().with_hollow_nested_dots());
+        assert!(base != base.clone().with_task_box(gpui::red(), gpui::blue()));
+        assert!(base != base.clone().with_compact_code(px(12.), px(18.)));
+        assert!(base != base.clone().with_even_blocks());
+        assert!(base != base.clone().with_struck(gpui::red()));
+        assert!(base != base.clone().with_full_width_tables());
         assert!(
             base != base
                 .clone()

@@ -4,6 +4,7 @@ import (
 	"errors"
 	"pocketd/internal/machine"
 	"slices"
+	"strings"
 
 	"pocketd/internal/proto"
 	"pocketd/internal/providers"
@@ -30,6 +31,15 @@ const allowBypass = "--allow-dangerously-skip-permissions"
 // can switch to it whatever it launched or resumed at, and its text as it
 // streams, which the transcript holds only once a block is whole.
 var chatFlags = []string{"-p", "--input-format", "stream-json", "--output-format", "stream-json", "--verbose", "--include-partial-messages", "--permission-prompt-tool", "stdio", allowBypass}
+
+// thinksAloud has claude tell what it thinks, for a bot's chat to show; args are the user's own flags. Claude takes the
+// last --settings only, so one of theirs wins.
+func thinksAloud(provider string, args []string) []string {
+	if provider != providers.Claude.ID || slices.ContainsFunc(args, func(a string) bool { return a == "--settings" || strings.HasPrefix(a, "--settings=") }) {
+		return nil
+	}
+	return []string{"--settings", `{"showThinkingSummaries":true}`}
+}
 
 func (claude) switchEffort(effort string) error {
 	if !slices.Contains(providers.Claude.Efforts, effort) {

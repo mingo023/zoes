@@ -43,7 +43,7 @@ fn weekday<Tz: TimeZone>(ms: i64, tz: &Tz) -> &'static str {
     DAYS[local(ms, tz).weekday().num_days_from_sunday() as usize]
 }
 
-/// "Today 09:00", "Tomorrow 09:00", "Mon 09:00" within the week either way, otherwise "Mon 5 Oct 09:00".
+/// "Today 09:00", "Tomorrow 09:00", "Mon 09:00" within the week either way, otherwise "Mon 5 Oct 09:00", or "5 Oct 2025 09:00" in another year.
 pub fn stamp<Tz: TimeZone>(ms: i64, now: i64, tz: &Tz) -> String
 where
     Tz::Offset: Display,
@@ -57,7 +57,11 @@ where
         1 => format!("Yesterday {clock}"),
         -1 => format!("Tomorrow {clock}"),
         -6..=-2 | 2..=6 => format!("{} {clock}", weekday(ms, tz)),
-        _ => format!("{} {clock}", local(ms, tz).format("%a %-d %b")),
+        _ => {
+            let day = local(ms, tz);
+            let format = if day.year() == local(now, tz).year() { "%a %-d %b" } else { "%-d %b %Y" };
+            format!("{} {clock}", day.format(format))
+        }
     }
 }
 
@@ -307,6 +311,7 @@ mod tests {
         assert_eq!(at(NOW + DAY_MS + 21 * HOUR), "Fri 09:00");
         assert_eq!(at(NOW - 2 * DAY_MS), "Mon 12:00");
         assert_eq!(at(NOW - 9 * DAY_MS), "Mon 28 Sep 12:00");
+        assert_eq!(at(NOW - 365 * DAY_MS), "7 Oct 2025 12:00");
         assert_eq!(at(0), "");
     }
 

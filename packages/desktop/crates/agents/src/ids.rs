@@ -32,6 +32,8 @@ pub(super) const DELETE: &str = "wtdelete-";
 pub(super) const PORT_STOP: &str = "portstop-";
 pub(super) const BOT: &str = "bot-";
 pub(super) const BOT_CREATE: &str = "botcreate-";
+pub(super) const BOT_SEND: &str = "botsend-";
+pub(super) const BOT_OLDER: &str = "bot-older-";
 
 pub(super) static NEXT: AtomicU64 = AtomicU64::new(0);
 

@@ -1275,3 +1275,19 @@ func TestAnAnswerReadAfterItsTurnEndedIsInTheRecap(t *testing.T) {
 		t.Fatalf("said %q", got)
 	}
 }
+
+func TestAConversationThatGivesWayToAnotherIsForgotten(t *testing.T) {
+	r := NewRegistry(hub.New())
+	var forgot []string
+	r.OnForgot = func(id string) { forgot = append(forgot, id) }
+	a := r.Add("a1", "/w", "claude", fakeDriver{})
+	a.SetConversation("c1")
+	a.SetConversation("c1")
+	if len(forgot) != 0 {
+		t.Fatalf("forgot %q", forgot)
+	}
+	a.SetConversation("c2")
+	if !slices.Equal(forgot, []string{"a1"}) {
+		t.Fatalf("forgot %q", forgot)
+	}
+}

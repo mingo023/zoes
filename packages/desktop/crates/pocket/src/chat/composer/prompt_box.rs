@@ -92,7 +92,16 @@ impl ComposerState {
             None
         };
         let voice = (!view_only)
-            .then(|| voice::control(&cx.entity(), &self.voice, voice::Target::Chat(agent.id.clone()), id(format!("chat-mic:{terminal}")), cx.reduce_motion()))
+            .then(|| {
+                voice::control(
+                    &cx.entity(),
+                    &self.voice,
+                    voice::Target::Chat(agent.id.clone()),
+                    id(format!("chat-mic:{terminal}")),
+                    voice::MIC,
+                    cx.reduce_motion(),
+                )
+            })
             .flatten();
         let attach = (!view_only).then(|| {
             attachments::attach_button(

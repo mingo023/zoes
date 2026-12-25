@@ -1,0 +1,40 @@
+/* A message's own look: links, quotes, lists, code, tables and diagrams, the same in a bubble, an opened line and a thread. */
+:root{--theirs:rgba(235,235,235,.06);--rim:rgba(235,235,235,.07);--rule:rgba(235,235,235,.26);--uline:rgba(235,235,235,.32);--chip:rgba(235,235,235,.09);--dia:#1b1b1b}
+[data-theme=light]{--theirs:#f0f0f2;--rim:transparent;--rule:rgba(17,17,19,.2);--uline:rgba(17,17,19,.28);--chip:rgba(17,17,19,.06);--dia:#fbfbfb}
+.m.it2 .bubble,.sp .card{box-shadow:inset 0 0 0 1px var(--rim)}.m.it2 .bubble{min-width:0;max-width:min(86%,600px);padding:9px 15px;line-height:21px;color:var(--text);user-select:text}
+.m.it2 .line{align-items:flex-end}.m.it2 .ma{padding-bottom:6px}
+.m.it2 .bubble:has(.tw,.cb,.mmd){flex:1;max-width:min(100%,720px)}.m.it2 .line:has(.tw,.cb,.mmd){position:relative}
+
+.tx>:first-child{margin-top:0}.tx.tx.tx>:last-child{margin-bottom:0}.tx p{margin:0 0 9px}.tx p+ul,.tx p+ol{margin-top:-4px}
+.tx h1,.tx h2,.tx h3{margin:16px 0 5px;font-weight:650;color:var(--text);letter-spacing:-.005em}.tx h1{font-size:17px;line-height:24px}.tx h2{font-size:15px;line-height:22px}.tx h3{font-size:14px;line-height:21px}.tx h1+h2,.tx h2+h3{margin-top:8px}
+.tx s{color:var(--text-3)}
+
+.lnk{color:inherit;cursor:pointer;text-decoration:underline 1px var(--uline);text-underline-offset:3.5px;overflow-wrap:anywhere;transition:text-decoration-color .12s}.lnk .nb{white-space:nowrap}.lnk .ico{display:inline-block;margin-right:4px;vertical-align:-2px;color:var(--text-3)}.lnk .ico.st-merged{color:var(--merged)}.lnk .ico.st-done{color:var(--success-text)}
+.lnk:focus-visible{outline:2px solid var(--accent-ring);outline-offset:2px;border-radius:3px}
+
+.tx blockquote,.me blockquote{position:relative;margin:0 0 9px;padding:0 0 0 13px;color:var(--text-2)}.tx blockquote::before,.me blockquote::before{content:"";position:absolute;left:0;top:2px;bottom:2px;width:2.5px;border-radius:2px;background:var(--rule)}.tx blockquote p{margin:0 0 4px}.tx blockquote p:last-child{margin:0}
+
+.tx ul,.tx ol,.bubble.tx ul{margin:0 0 9px;padding:0;list-style:none}.tx li{position:relative;padding-left:19px;margin-top:4px}.tx li:first-child{margin-top:0}.tx li>ul,.tx li>ol,.bubble.tx li>ul{margin:4px 0 0}
+.tx ul>li::before{content:"";position:absolute;left:5px;top:8px;width:5px;height:5px;border-radius:50%;background:var(--text-3)}.tx ul ul>li::before{background:none;box-shadow:inset 0 0 0 1.2px var(--text-3)}
+.tx ol{counter-reset:n}.tx ol>li{counter-increment:n;padding-left:24px}.tx ol>li::before{content:counter(n) ".";position:absolute;left:0;width:17px;text-align:right;color:var(--text-3);font-variant-numeric:tabular-nums}
+.tx .tasks>li{display:flex;gap:9px;padding:0}.tx .tasks>li::before{display:none}.tasks i{flex:none;display:grid;place-items:center;width:15px;height:15px;margin-top:3px;border-radius:4.5px;box-shadow:inset 0 0 0 1.3px var(--text-4)}.tasks .on i{background:var(--mine);box-shadow:none;color:#fff}.tasks .on span{color:var(--text-2)}
+
+.tx code,.me .bubble code{padding:1px 5px;border-radius:5px;background:var(--chip);font:12.5px/1 var(--mono);color:inherit;white-space:normal;overflow-wrap:anywhere;-webkit-box-decoration-break:clone;box-decoration-break:clone}
+.cb,.tw,.mmd{margin:3px 0 11px}
+.cb{border-radius:10px;background:var(--chip);overflow:hidden}.cb-h{display:flex;align-items:center;gap:1px;height:28px;padding:3px 4px 0 12px;font-size:11.5px;color:var(--text-3)}.cb-h span{flex:1}.cb-h .ib{opacity:0;color:var(--text-3)}.cb:hover .ib,.cb .ib:focus-visible{opacity:1}
+.cb pre{margin:0;padding:3px 12px 11px;overflow-x:auto;font:12.5px/19px var(--mono);color:var(--text);tab-size:2}.cb.wrap pre{white-space:pre-wrap;overflow-wrap:anywhere}.cb i{font-style:normal}.cb .kw{color:var(--command)}.cb .s{color:var(--success-text)}.cb .c{color:var(--text-3)}.cb .n{color:var(--waiting-text)}
+
+.tw{overflow-x:auto}.tw table{min-width:100%;border-collapse:collapse;font-size:13px;line-height:19px}.tw th,.tw td{padding:7px 18px 7px 0;text-align:left;vertical-align:top;white-space:nowrap}.tw :is(th,td):last-child{padding-right:0}.tw th{font-size:12px;font-weight:500;color:var(--text-3)}.tw td{border-top:1px solid var(--sep)}.tw .num{text-align:right;font-variant-numeric:tabular-nums}.tw tr:last-child td{padding-bottom:1px}
+
+.mmd{position:relative;border-radius:13px;background:var(--dia);box-shadow:inset 0 0 0 .5px var(--sep-strong)}.mmd-b{display:grid;place-items:center;width:100%;padding:18px 16px;border-radius:13px;cursor:zoom-in}.mmd-b:focus-visible{outline:2px solid var(--accent-ring)}
+.dia{display:block;max-width:100%;height:auto}.dia rect{fill:var(--fill-3);stroke:var(--text-5);stroke-width:.8}.dia text{font:13px var(--sans);fill:var(--text);text-anchor:middle}.dia .arr~text{paint-order:stroke;stroke:var(--dia);stroke-width:4px}.dia path{fill:none;stroke:var(--text-3);stroke-width:1}.dia .life{stroke:var(--text-5);stroke-width:.8}.dia .dash{stroke-dasharray:4 3}.dia .tip{fill:var(--text-3);stroke:none}
+.mmd-t{position:absolute;top:6px;right:6px;display:flex;padding:2px;border-radius:9px;background:var(--popover-solid);box-shadow:0 0 0 .5px var(--sep-strong);opacity:0;transition:opacity .12s}.mmd:hover .mmd-t,.mmd-t:focus-within{opacity:1}
+.mmd.bad{padding:11px 14px;font-size:12.5px}.mmd.bad b{font-weight:500;color:var(--failed-text)}.mmd.bad pre{margin:4px 0 0;font:12px/18px var(--mono);color:var(--text-2)}
+.dialog.zoomed{width:min(1100px,100%);padding:0}.zoomed .dialog-b{padding:12px 28px 32px}.zoomed .dia{width:100%;max-height:70vh}
+
+.m.me .bubble{white-space:pre-wrap;overflow-wrap:anywhere;--uline:rgba(255,255,255,.5);--rule:rgba(255,255,255,.55);--chip:rgba(255,255,255,.18);user-select:text}.me .lnk .ico{color:inherit;opacity:.85}.me blockquote{margin-bottom:4px;color:rgba(255,255,255,.82)}
+.rb.tx{--dia:var(--window-solid)}
+@media(hover:hover){.lnk:hover{text-decoration-color:currentColor}}
+@container(max-width:560px){.m.it2 .bubble:has(.tw,.cb,.mmd),.m.it2 .bubble{max-width:100%}.m.it2:not(:hover) .ma{display:none}}
+.tw td code{white-space:nowrap}
+[data-theme=light] .cb{background:rgba(17,17,19,.04)}

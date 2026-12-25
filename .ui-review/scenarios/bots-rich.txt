@@ -1,0 +1,30 @@
+# What a message can hold: links, quotes and tasks, then a diagram, code and a table, then everything, light and dark. Broom has no threads.
+fixture sessions
+env FIXTURE_BOTS=rich
+click #nav-bots
+wait 3000
+shot rich-notes
+click #bot-b2
+wait 1500
+move 700 600
+wait 700
+shot rich-twice
+scroll #talk-b2 0 420
+wait 700
+shot rich-code
+click #bot-b3
+wait 1200
+shot rich-all
+dark
+wait 700
+shot rich-all-dark
+click #bot-b2
+wait 1500
+shot rich-code-dark
+click #bot-b1
+wait 1000
+shot rich-notes-dark
+
+click #brief-bt-dark
+wait 500
+shot rich-brief

@@ -12,6 +12,7 @@ import (
 	"os"
 	"path/filepath"
 	"slices"
+	"strings"
 	"sync"
 	"time"
 
@@ -30,6 +31,7 @@ var (
 	ErrChat     = &orch.Failure{Code: proto.CodeBotChat, Message: "A bot's main chat stays open until the bot is deleted"}
 	ErrMove     = &orch.Failure{Code: proto.CodeBotChat, Message: "A bot's sessions stay on the computer the bot is on"}
 	ErrThread   = &orch.Failure{Code: proto.CodeUnknownBotThread, Message: "This isn't one of the bot's threads"}
+	ErrSession  = &orch.Failure{Code: proto.CodeBotChat, Message: "Write to a bot in its own chat"}
 )
 
 type Bots struct {
@@ -39,30 +41,27 @@ type Bots struct {
 	hub   *hub.Hub
 	// Peers describes the threads that are running of agents, at most MaxPeers. Set it before a session starts.
 	Peers func(agents []string) []Peer
+	// Sessions run the bots' chats. Set it before a session starts.
+	Sessions Sessions
 
 	mu       sync.Mutex
 	bots     []proto.Bot
-	threads  map[string]thread // by agent id
-	starting map[string]member // by the terminal its agent is about to show up in
-	ending   map[string]bool   // bots being deleted: their main chats may close
+	threads  map[string]*thread // by id
+	starting map[string]member  // by the terminal its agent is about to show up in
+	ending   map[string]bool    // bots being deleted: their main chats may close
 
 	// writing serialises what changes a bot's folder.
 	writing sync.Mutex
+
+	chats chats
 }
 
-type thread struct {
-	bot  string
-	done bool
-}
-
-type member struct {
-	bot    string
-	thread bool
-}
+// member is what a session is of: thread is "" for the main chat.
+type member struct{ bot, thread string }
 
 // Open reads the bots from db. Their folders are under home, pocketd's own.
 func Open(db *sql.DB, home string, files func() registry.File) (*Bots, error) {
-	b := &Bots{db: db, home: home, files: files, hub: hub.New(), threads: map[string]thread{}, starting: map[string]member{}, ending: map[string]bool{}}
+	b := &Bots{db: db, home: home, files: files, hub: hub.New(), threads: map[string]*thread{}, starting: map[string]member{}, ending: map[string]bool{}, chats: newChats()}
 	var err error
 	if b.bots, err = load(db); err == nil {
 		err = b.loadThreads()
@@ -91,23 +90,6 @@ func load(db *sql.DB) ([]proto.Bot, error) {
 	return out, rows.Err()
 }
 
-func (b *Bots) loadThreads() error {
-	rows, err := b.db.Query(`SELECT session, bot_id, done FROM zoes_bot_threads`)
-	if err != nil {
-		return err
-	}
-	defer rows.Close()
-	for rows.Next() {
-		var id string
-		var t thread
-		if err := rows.Scan(&id, &t.bot, &t.done); err != nil {
-			return err
-		}
-		b.threads[id] = t
-	}
-	return rows.Err()
-}
-
 // Reload takes the bots the database holds, which differ after a project's removal, and tells subscribers when they did.
 func (b *Bots) Reload() error {
 	b.mu.Lock()
@@ -125,26 +107,15 @@ func (b *Bots) reload() error {
 	return nil
 }
 
-func (b *Bots) publish() { b.hub.Publish(proto.NewBotList(b.bots, b.done())) }
-
-func (b *Bots) done() []string {
-	var out []string
-	for id, t := range b.threads {
-		if t.done {
-			out = append(out, id)
-		}
-	}
-	slices.Sort(out)
-	return out
-}
+func (b *Bots) publish() { b.hub.Publish(proto.NewBotList(b.bots, b.listed())) }
 
 func (b *Bots) Subscribe() (<-chan []byte, func()) { return b.hub.Subscribe() }
 
-// List is every bot, and the threads marked done.
-func (b *Bots) List() ([]proto.Bot, []string) {
+// List is every bot and thread.
+func (b *Bots) List() ([]proto.Bot, []proto.BotThread) {
 	b.mu.Lock()
 	defer b.mu.Unlock()
-	return slices.Clone(b.bots), b.done()
+	return slices.Clone(b.bots), b.listed()
 }
 
 func (b *Bots) Get(id string) (proto.Bot, bool) {
@@ -170,13 +141,23 @@ func (b *Bots) ID(agent string) string {
 }
 
 func (b *Bots) id(agent string) string {
-	if t, ok := b.threads[agent]; ok {
-		return t.bot
+	m, _ := b.member(agent)
+	return m.bot
+}
+
+func (b *Bots) member(agent string) (member, bool) {
+	if agent == "" {
+		return member{}, false
 	}
-	if i := slices.IndexFunc(b.bots, func(x proto.Bot) bool { return agent != "" && x.AgentID == agent }); i >= 0 {
-		return b.bots[i].ID
+	for _, t := range b.threads {
+		if t.AgentID == agent {
+			return member{t.BotID, t.ID}, true
+		}
 	}
-	return ""
+	if i := slices.IndexFunc(b.bots, func(x proto.Bot) bool { return x.AgentID == agent }); i >= 0 {
+		return member{bot: b.bots[i].ID}, true
+	}
+	return member{}, false
 }
 
 // Lasts is whether agent is a main chat that must not end: its bot isn't being deleted.
@@ -185,20 +166,6 @@ func (b *Bots) Lasts(agent string) bool {
 	b.mu.Lock()
 	defer b.mu.Unlock()
 	return ok && !b.ending[x.ID]
-}
-
-// Threads are the agent ids of the bot's threads.
-func (b *Bots) Threads(bot string) []string {
-	b.mu.Lock()
-	defer b.mu.Unlock()
-	var out []string
-	for id, t := range b.threads {
-		if t.bot == bot {
-			out = append(out, id)
-		}
-	}
-	slices.Sort(out)
-	return out
 }
 
 func (b *Bots) find(is func(proto.Bot) bool) (proto.Bot, bool) {
@@ -252,33 +219,31 @@ func (b *Bots) project(path string) (any, error) {
 	return f.Repos[path].ID, nil
 }
 
-// Starting says the agent about to show up in terminal is bot's, so its first summary already says so.
-func (b *Bots) Starting(terminal, bot string, thread bool) {
+// Starting says the agent about to show up in terminal is bot's, for thread or "" for its main chat, so its first
+// summary already says so.
+func (b *Bots) Starting(terminal, bot, thread string) {
 	b.mu.Lock()
 	defer b.mu.Unlock()
 	b.starting[terminal] = member{bot, thread}
 }
 
-// StartingIn is the bot whose agent is about to show up in terminal, or "".
-func (b *Bots) StartingIn(terminal string) string {
+// StartingIn is the bot whose agent is about to show up in terminal, or "", and whether that is its main chat.
+func (b *Bots) StartingIn(terminal string) (bot string, main bool) {
 	b.mu.Lock()
 	defer b.mu.Unlock()
-	return b.starting[terminal].bot
+	m := b.starting[terminal]
+	return m.bot, m.bot != "" && m.thread == ""
 }
 
 // HasTerminal is whether terminal, in cwd, is a bot's whose agent hasn't shown up yet or has just left.
 func (b *Bots) HasTerminal(terminal, cwd string) bool {
 	in, err := filepath.Rel(filepath.Join(b.home, "bots"), cwd)
-	return err == nil && filepath.IsLocal(in) || b.StartingIn(terminal) != ""
+	bot, _ := b.StartingIn(terminal)
+	return err == nil && filepath.IsLocal(in) || bot != ""
 }
 
 // Arrived takes agent, new in terminal, as the bot's it was started for.
 func (b *Bots) Arrived(agent, terminal string) {
-	b.arrived(agent, terminal)
-	b.Told(agent)
-}
-
-func (b *Bots) arrived(agent, terminal string) {
 	b.mu.Lock()
 	defer b.mu.Unlock()
 	m, ok := b.starting[terminal]
@@ -287,10 +252,13 @@ func (b *Bots) arrived(agent, terminal string) {
 	}
 	delete(b.starting, terminal)
 	var err error
-	if m.thread {
-		if _, err = b.db.Exec(`INSERT INTO zoes_bot_threads (session, bot_id) VALUES (?, ?)`, agent, m.bot); err == nil {
-			b.threads[agent] = thread{bot: m.bot}
+	if t := b.threads[m.thread]; t != nil {
+		t.AgentID = agent
+		if err = b.save(t); err == nil {
+			b.publish()
 		}
+	} else if m.thread != "" {
+		return
 	} else if _, err = b.db.Exec(`UPDATE zoes_bots SET session = ? WHERE id = ?`, agent, m.bot); err == nil {
 		err = b.reload()
 	}
@@ -368,34 +336,10 @@ func (b *Bots) change(query string, args ...any) error {
 	return b.reload()
 }
 
-// SetDone marks one of the bot's threads done, or open again.
-func (b *Bots) SetDone(bot, agent string, done bool) error {
-	b.mu.Lock()
-	defer b.mu.Unlock()
-	t, ok := b.threads[agent]
-	if !ok || t.bot != bot {
-		return ErrThread
-	}
-	if t.done == done {
-		return nil
-	}
-	if _, err := b.db.Exec(`UPDATE zoes_bot_threads SET done = ? WHERE session = ?`, done, agent); err != nil {
-		return err
-	}
-	t.done = done
-	b.threads[agent] = t
-	b.publish()
-	return nil
-}
+// said marks the commands that carry a message of a bot's chat; no other prompt may reach its sessions.
+const said = "bot:"
 
-// Reopen takes the done mark off a thread that got a new message.
-func (b *Bots) Reopen(agent string) {
-	if err := b.SetDone(b.ID(agent), agent, false); err != nil && !errors.Is(err, ErrThread) {
-		log.Printf("bots: reopening thread %s: %v", agent, err)
-	}
-}
-
-// Refuse is why cmd can't run on a bot's session; nil lets it, and opens a thread it messages again.
+// Refuse is why cmd can't run on a bot's session; nil lets it.
 func (b *Bots) Refuse(cmd orch.Command) error {
 	x, ok := b.Of(cmd.Session)
 	if !ok {
@@ -414,13 +358,15 @@ func (b *Bots) Refuse(cmd orch.Command) error {
 		var p orch.SendPayload
 		json.Unmarshal(cmd.Payload, &p)
 		// A report of work under way still arrives, or it would be lost.
-		if x.Paused && (p.Origin == "" || p.Origin == orch.OriginUser) {
+		if p.Origin != "" && p.Origin != orch.OriginUser {
+			return nil
+		}
+		if x.Paused {
 			return ErrPaused
 		}
-		if p.Handoff != nil && !Runs(p.Handoff.Provider) {
-			return ErrProvider
+		if !strings.HasPrefix(cmd.ID, said) {
+			return ErrSession
 		}
-		b.Reopen(cmd.Session)
 	}
 	return nil
 }
@@ -446,9 +392,9 @@ func (b *Bots) Delete(id string) error {
 	if n, _ := r.RowsAffected(); n == 0 {
 		return nil
 	}
-	for agent, t := range b.threads {
-		if t.bot == id {
-			delete(b.threads, agent)
+	for at, t := range b.threads {
+		if t.BotID == id {
+			delete(b.threads, at)
 		}
 	}
 	return errors.Join(b.reload(), os.RemoveAll(b.Dir(id)), remove(b.instructions(id, false)), remove(b.instructions(id, true)))

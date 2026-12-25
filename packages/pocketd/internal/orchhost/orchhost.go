@@ -399,14 +399,6 @@ func (h *Host) launch(e orch.Effect, p orch.LaunchPayload) (map[string]any, erro
 		}
 		spec.Fork = src.Summary().ProviderSessionID
 	}
-	base := func() string { return h.head(cmp.Or(p.Cwd, project)) }
-	if h.Bots != nil && p.TaskID != "" {
-		if b, ok := h.Bots.OfSession(p.Parent); ok {
-			spec.BotThread, spec.Title = b.ID, p.Title
-			// The project's default branch, whatever the user has checked out.
-			base = func() string { return "" }
-		}
-	}
 	switch p.Checkout {
 	case "worktree":
 		name := launch.Slug(cmp.Or(p.Title, p.Prompt))
@@ -414,7 +406,7 @@ func (h *Host) launch(e orch.Effect, p orch.LaunchPayload) (map[string]any, erro
 			name = "task"
 		}
 		// A task that names its project has no cwd: its worktree starts from that project's HEAD.
-		spec.Checkout = proto.Checkout{New: &proto.NewWorktree{Name: name, Base: base(), AutoName: true, ForAgent: true}}
+		spec.Checkout = proto.Checkout{New: &proto.NewWorktree{Name: name, Base: h.head(cmp.Or(p.Cwd, project)), AutoName: true, ForAgent: true}}
 	case "existing_worktree":
 		spec.Checkout = proto.Checkout{Worktree: p.Worktree}
 	case "root":

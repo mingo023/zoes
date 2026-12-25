@@ -38,8 +38,8 @@ type Answer struct {
 type Broker struct {
 	// OnAsk runs after each new request is shown, outside the lock. Set it before the first Ask.
 	OnAsk func(proto.PermissionRequest)
-	// OnClose runs after a request closes, outside the lock. Set it before the first Ask.
-	OnClose func(proto.PermissionRequest)
+	// OnClose runs after a request closes, with its answer, outside the lock. Set it before the first Ask.
+	OnClose func(proto.PermissionRequest, Answer)
 
 	mu   sync.Mutex
 	hub  *hub.Hub
@@ -88,29 +88,29 @@ func (b *Broker) Ask(ctx context.Context, req proto.PermissionRequest, key strin
 
 // giveUp denies p unless an answer already won the race to close it.
 func (b *Broker) giveUp(p *pending, decision string) Answer {
-	if _, ok := b.finish(p.req.RequestID, "deny"); !ok {
+	if _, ok := b.finish(p.req.RequestID, Answer{Decision: "deny", Gone: true}); !ok {
 		return <-p.answer
 	}
 	return Answer{Decision: decision, Gone: true}
 }
 
 // finish closes the request for every phone; false if it was already closed.
-func (b *Broker) finish(requestID, decision string) (*pending, bool) {
+func (b *Broker) finish(requestID string, a Answer) (*pending, bool) {
 	b.mu.Lock()
 	p, ok := b.open[requestID]
 	delete(b.open, requestID)
 	b.mu.Unlock()
 	if ok {
-		b.hub.PublishFor(p.req.AgentID, proto.NewPermissionResolved(requestID, decision))
+		b.hub.PublishFor(p.req.AgentID, proto.NewPermissionResolved(requestID, a.Decision))
 		if b.OnClose != nil {
-			b.OnClose(p.req)
+			b.OnClose(p.req, a)
 		}
 	}
 	return p, ok
 }
 
 func (b *Broker) Resolve(requestID string, a Answer) bool {
-	p, ok := b.finish(requestID, a.Decision)
+	p, ok := b.finish(requestID, a)
 	if ok {
 		p.answer <- a
 	}
@@ -121,7 +121,7 @@ func (b *Broker) Resolve(requestID string, a Answer) bool {
 // already answered; its Ask returns "".
 func (b *Broker) Dismiss(key, decision string) {
 	for _, id := range b.match(func(p *pending) bool { return p.key == key }) {
-		if p, ok := b.finish(id, decision); ok {
+		if p, ok := b.finish(id, Answer{Decision: decision}); ok {
 			p.answer <- Answer{}
 			return
 		}
@@ -131,7 +131,7 @@ func (b *Broker) Dismiss(key, decision string) {
 // DenyAll denies every open request agentID asked, as the session ends.
 func (b *Broker) DenyAll(agentID string) {
 	for _, id := range b.match(func(p *pending) bool { return p.req.AgentID == agentID }) {
-		if p, ok := b.finish(id, "deny"); ok {
+		if p, ok := b.finish(id, Answer{Decision: "deny", Gone: true}); ok {
 			p.answer <- Answer{Decision: "deny", Gone: true}
 		}
 	}

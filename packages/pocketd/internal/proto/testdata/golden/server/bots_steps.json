@@ -1,0 +1,15 @@
+{
+  "type": "bots.steps",
+  "id": "st",
+  "botId": "b1",
+  "messageId": "a2/7",
+  "items": [
+    {
+      "kind": "thinking",
+      "id": "6",
+      "seq": 6,
+      "ts": 7,
+      "text": "The ack comes late"
+    }
+  ]
+}

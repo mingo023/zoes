@@ -11,7 +11,7 @@ mod find_bar;
 mod fold;
 mod host_link;
 pub(crate) mod images;
-mod jump;
+pub(crate) mod jump;
 mod locate;
 pub(crate) mod markdown;
 pub(crate) mod mention;
@@ -20,7 +20,7 @@ pub(crate) mod pages;
 mod permission;
 mod phase;
 mod pin;
-mod pr_link;
+pub(crate) mod pr_link;
 #[cfg(any(feature = "cef", target_os = "windows", target_os = "macos"))]
 mod private;
 pub(crate) mod question;
@@ -166,8 +166,7 @@ impl ChatState {
 impl Desktop {
     /// Whether `terminal`'s pane shows its agent's chat, which it does only while its agent runs.
     pub(crate) fn chat_shown(&self, terminal: &str) -> bool {
-        let agent = self.summary(terminal);
-        agent.is_some_and(|a| !a.bot_id.is_empty()) || can_chat(self.store.chats.contains(terminal), agent)
+        can_chat(self.store.chats.contains(terminal), self.summary(terminal))
     }
 
     /// How text reaches the agent in `terminal`.
@@ -196,14 +195,12 @@ impl Desktop {
 
     /// Whether a chat on screen previews an image; one left open in a chat no longer drawn can't take its Esc.
     pub(crate) fn chat_previewing_image(&self, cx: &App) -> bool {
-        let previewing = |t: &str| self.summary(t).and_then(|a| self.chats.views.get(&a.id)).is_some_and(|v| v.read(cx).images.lightbox.is_some());
-        if self.screen == Screen::Bots {
-            return self.bots_terms().iter().any(|t| previewing(t));
-        }
         let Some(w) = self.session_tree(cx).and_then(|t| self.workspaces.read(cx).get(&t)) else { return false };
         self.screen == Screen::Sessions
             && w.shown().into_iter().any(|(_, tab)| match tab {
-                Tab::Term(t) => previewing(&self.delegated_term(t)),
+                Tab::Term(t) => {
+                    self.summary(&self.delegated_term(t)).and_then(|a| self.chats.views.get(&a.id)).is_some_and(|v| v.read(cx).images.lightbox.is_some())
+                }
                 _ => false,
             })
     }
@@ -517,7 +514,7 @@ impl Desktop {
     }
 
     /// Opens a page in the browser the settings pick, or a file in the preview.
-    pub(super) fn chat_open(&mut self, agent: &str, link: &str, cwd: &str, window: &mut Window, cx: &mut Context<Self>) {
+    pub(crate) fn chat_open(&mut self, agent: &str, link: &str, cwd: &str, window: &mut Window, cx: &mut Context<Self>) {
         match markdown::target(link, cwd, &self.host_agents.home_of(cwd)) {
             markdown::Target::Web(url) if self.store.terminal.system_browser => cx.open_url(&url),
             markdown::Target::Web(url) => self.open_browser(Some(url), window, cx),

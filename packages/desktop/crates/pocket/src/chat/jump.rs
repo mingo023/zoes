@@ -76,7 +76,7 @@ pub(super) fn lead_in(top: usize, target: usize, viewport: f32, height: impl Fn(
 
 /// Once offered, the pill stays until the end is within 2px; one 320px threshold dropped it halfway through a scroll down.
 /// While the agent works it isn't offered: a reply streaming in moves the end away from whoever scrolled up to read.
-pub(super) fn jump_visibility(was_shown: bool, distance: f32, busy: bool) -> bool {
+pub(crate) fn jump_visibility(was_shown: bool, distance: f32, busy: bool) -> bool {
     !busy && distance > if was_shown { 2. } else { 320. }
 }
 
@@ -84,7 +84,7 @@ pub(super) fn jump_visibility(was_shown: bool, distance: f32, busy: bool) -> boo
 pub(super) const PILL_BAND: f32 = 44.;
 
 /// "↓ Scroll to bottom", floating just above the composer.
-pub(super) fn pill(on_click: impl Fn(&ClickEvent, &mut Window, &mut App) + 'static) -> Div {
+pub(crate) fn pill(on_click: impl Fn(&ClickEvent, &mut Window, &mut App) + 'static) -> Div {
     let face = div()
         .id("chat-jump")
         .h(px(30.))
@@ -102,6 +102,8 @@ pub(super) fn pill(on_click: impl Fn(&ClickEvent, &mut Window, &mut App) + 'stat
         .shadow(vec![ui::shadow(SHADOW, 4., 12.)])
         .text_size(px(13.))
         .cursor_pointer()
+        // Else the click also presses the link or path it lies over.
+        .occlude()
         .child(div().text_color(TEXT_2).child("↓"))
         .child(div().text_color(TEXT).child("Scroll to bottom"))
         .on_click(on_click)

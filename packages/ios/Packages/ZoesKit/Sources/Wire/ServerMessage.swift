@@ -48,6 +48,10 @@ public enum ServerMessage: Codable, Hashable, Sendable {
     case portList(PortList)
     case portStopped(PortStopped)
     case botList(BotList)
+    case botChat(BotChat)
+    case botSaid(BotSaid)
+    case botDoing(BotDoing)
+    case botSteps(BotSteps)
     case botCreated(BotCreated)
     case botMemory(BotMemory)
     case botMemoryChanged(BotRef)
@@ -144,6 +148,10 @@ public enum ServerMessage: Codable, Hashable, Sendable {
         case "ports.list": self = .portList(try PortList(from: decoder))
         case "port.stopped": self = .portStopped(try PortStopped(from: decoder))
         case "bots.list": self = .botList(try BotList(from: decoder))
+        case "bots.chat": self = .botChat(try BotChat(from: decoder))
+        case "bots.message": self = .botSaid(try BotSaid(from: decoder))
+        case "bots.doing": self = .botDoing(try BotDoing(from: decoder))
+        case "bots.steps": self = .botSteps(try BotSteps(from: decoder))
         case "bots.created": self = .botCreated(try BotCreated(from: decoder))
         case "bots.memory": self = .botMemory(try BotMemory(from: decoder))
         case "bots.memory.changed": self = .botMemoryChanged(try BotRef(from: decoder))
@@ -243,6 +251,10 @@ public enum ServerMessage: Codable, Hashable, Sendable {
         case .portList(let m): try m.encode(to: encoder)
         case .portStopped(let m): try m.encode(to: encoder)
         case .botList(let m): try m.encode(to: encoder)
+        case .botChat(let m): try m.encode(to: encoder)
+        case .botSaid(let m): try m.encode(to: encoder)
+        case .botDoing(let m): try m.encode(to: encoder)
+        case .botSteps(let m): try m.encode(to: encoder)
         case .botCreated(let m): try m.encode(to: encoder)
         case .botMemory(let m): try m.encode(to: encoder)
         case .botMemoryChanged(let m): try m.encode(to: encoder)
@@ -339,6 +351,10 @@ public enum ServerMessage: Codable, Hashable, Sendable {
         case .portList: "ports.list"
         case .portStopped: "port.stopped"
         case .botList: "bots.list"
+        case .botChat: "bots.chat"
+        case .botSaid: "bots.message"
+        case .botDoing: "bots.doing"
+        case .botSteps: "bots.steps"
         case .botCreated: "bots.created"
         case .botMemory: "bots.memory"
         case .botMemoryChanged: "bots.memory.changed"

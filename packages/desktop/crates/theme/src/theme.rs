@@ -371,6 +371,16 @@ themed! {
     /// A chat's work rail: the line a reply's phases and steps hang from.
     pub RAIL "chat.rail" = Token::new(0xdcdcdeff, 0x323237ff);
     pub BUBBLE "chat.bubble" = Token::new(0xf1f1f2ff, 0x2c2c30ff).glass(0x1a);
+    /// The user's bubble in a bot's chat, blue unless the user picked an accent, and the text on it.
+    pub MINE "chat.mine" = Token::new(0x2f6fedff, 0x2f6fedff).accent(Accent::Fill(0xff));
+    pub ON_MINE "chat.mine.on" = WHITE.accent(Accent::On);
+    /// A bot's own bubble.
+    pub THEIRS "chat.theirs" = Token::new(0x1111130c, 0xebebeb0d);
+    /// A box of a bot's settings, soul and memory: #1f1f1f on Graphite's dark window.
+    pub BOT_CARD "bot.card" = Token::new(0xffffffff, 0xebebeb0f);
+    /// The line under a link in a bot's message, and the one beside a quote.
+    pub LINK_RULE "chat.link.rule" = Token::new(0x11111347, 0xebebeb52);
+    pub QUOTE_RULE "chat.quote.rule" = Token::new(0x11111333, 0xebebeb42);
     pub MENTION "chat.mention" = Token::new(0x0284c7ff, 0x5bb8f0ff);
     /// A prompt's opening `/command`.
     pub COMMAND "chat.command" = Token::new(0x5b5bd6ff, 0xb1a9ffff);

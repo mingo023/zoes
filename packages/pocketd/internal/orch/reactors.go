@@ -211,7 +211,7 @@ func (e *Engine) FailOrphans() {
 	}
 	for _, t := range ts {
 		if _, ok := e.Live(t.ChildID); !ok {
-			e.dispatch(NewCommand("", CmdDelegateSettle, t.ParentID, TaskPayload{TaskID: t.TaskID, Status: TaskFailed, Error: "pocketd restarted during the turn"}))
+			e.dispatch(NewCommand("", CmdDelegateSettle, t.ParentID, TaskPayload{TaskID: t.TaskID, Status: TaskFailed, Error: CutByRestart}))
 		}
 	}
 }
@@ -296,6 +296,11 @@ func (s *Store) LatestReply(session string) string { return s.reply(session, 0) 
 // reply is the newest assistant text outside sub-agents of the session's turn (0 for its last): after the result that
 // ended the turn before it, and up to the one that ended it.
 func (s *Store) reply(session string, turn int64) string {
+	_, text := s.replyItem(session, turn)
+	return text
+}
+
+func (s *Store) replyItem(session string, turn int64) (item, text string) {
 	id, before := s.turn(session, turn)
 	result := func(n int) (seq int64, ok bool) {
 		err := s.db.QueryRow(`SELECT seq FROM items WHERE session_id = ? AND kind = 'result' AND parent_tool = '' ORDER BY seq LIMIT 1 OFFSET ?`, session, n-1).Scan(&seq)
@@ -312,9 +317,8 @@ func (s *Store) reply(session string, turn int64) string {
 			until = seq
 		}
 	}
-	var text string
-	s.db.QueryRow(`SELECT text FROM items WHERE session_id = ? AND kind = 'assistant' AND parent_tool = '' AND seq > ? AND seq < ? ORDER BY seq DESC LIMIT 1`, session, after, until).Scan(&text)
-	return text
+	s.db.QueryRow(`SELECT item_id, text FROM items WHERE session_id = ? AND kind = 'assistant' AND parent_tool = '' AND seq > ? AND seq < ? ORDER BY seq DESC LIMIT 1`, session, after, until).Scan(&item, &text)
+	return item, text
 }
 
 func (e *Engine) dispatch(cmd Command) {

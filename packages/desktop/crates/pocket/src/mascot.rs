@@ -68,9 +68,14 @@ fn eyes_icon(happy: bool) -> &'static str {
     if happy { "eyes-happy" } else { "eyes" }
 }
 
-/// The mascot at rest without its glow, whose blur doesn't shrink with it.
+/// The mascot at rest without its glow, whose blur doesn't shrink with it; on a dark page its body is lighter than the page.
 pub(crate) fn face(side: f32) -> Div {
     drawn(STILL, side, false)
+}
+
+/// `face`, in `look`.
+pub(crate) fn plain(look: Look, side: f32) -> Div {
+    drawn(look, side, false)
 }
 
 /// The mascot in `look`, `side` px square.
@@ -115,7 +120,7 @@ fn drawn(look: Look, side: f32, glows: bool) -> Div {
         })
         .children(rings)
         .when(look.lit, |d| d.child(layer("halo", shade(LIGHT_ON, 0.35))))
-        .child(layer("body", rgb(BODY).into()))
+        .child(layer("body", if glows { rgb(BODY).into() } else { Hsla::from(rgb(BODY)).blend(theme::ink(0.18)) }))
         .child(layer("sheen", shade(0xffffff, 0.08)))
         .child(layer("light", rgb(if look.lit { LIGHT_ON } else { LIGHT_OFF }).into()))
         .child(layer(eyes_icon(look.happy), rgb(EYES).into()).with_transformation(eyes))

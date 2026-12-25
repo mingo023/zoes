@@ -8,7 +8,7 @@ mod layouts;
 mod mirror_tab;
 mod panel_tabs;
 mod shortcuts;
-mod strip;
+pub(crate) mod strip;
 mod tab_actions;
 pub(crate) mod tab_face;
 mod tab_menu;
@@ -629,7 +629,7 @@ fn growing(sizes: &[f32], born: usize, t: f32) -> Vec<f32> {
 }
 
 /// The narrowest a chat's pane may get: below it the composer's controls overlap and its text wraps a few words a line.
-const CHAT_MIN_W: f32 = 400.;
+pub(crate) const CHAT_MIN_W: f32 = 400.;
 
 /// The narrowest pane `p` may get: wider when it is in `chats` or a chat comes into it.
 pub(crate) fn min_w(chats: &HashSet<PaneId>, p: PaneId, chat_in: bool) -> f32 {

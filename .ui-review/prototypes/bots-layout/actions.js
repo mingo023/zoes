@@ -2,6 +2,7 @@
 import * as D from './data.js';
 import { S, B, T, BOTS, FOLDERS, THREADS, CHATS, AUTOS, HOSTS, AGENTS, STARTERS, tabsOf, tabAt, threadsOf, prsHere, changesHere, permOf, offline, shut, stIcon, agentIcon } from './parts.js';
 import { esc, menu, toast } from './kit.js';
+import { step } from './play.js';
 import { WHEN, FCOLORS } from './dialogs.js';
 
 let draw = () => {}; export const onDraw = (f) => { draw = f; };
@@ -19,7 +20,7 @@ function goBot(id) { S.screen = 'bots'; S.all = false; B(id).unread = false; if 
 function post(b, ...m) { CHATS[b.id].push(...m); b.when = 'now'; if (S.bot !== b.id || S.all || S.screen !== 'bots') b.unread = true; }
 function goThread(n) {
   const t = T(n); goBot(t.bot); t.fresh = false;
-  if (tabsOf().includes('t:' + t.n)) { S.item = null; openTab('t:' + t.n); } else { S.item = t.n; S.side = true; }
+  S.item = null; openTab('t:' + t.n);
 }
 
 /* A thread is a session of its own. Its card goes in the bot's main chat. */
@@ -29,7 +30,7 @@ function thread(b, o, at) {
 }
 const slug = (x) => x.toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '').slice(0, 24) || 'work';
 function take(b, x, at, o = {}) {
-  const t = thread(b, { t: short(x), msgs: [{ t: 'me', x }], ...o }, at); begin(t, x); return t;
+  const t = thread(b, { t: short(x), msgs: [{ t: 'brief', x: esc(x) }], ...o }, at); begin(t, x); return t;
 }
 function begin(t, x) {
   const b = B(t.bot); t.branch ||= 'work/' + slug(x);
@@ -37,7 +38,7 @@ function begin(t, x) {
 }
 function finish(t) {
   const run = t.run = ++uid;
-  after(5000, () => { if (t.run !== run || t.st !== 'working' || !T(t.n)) return; const b = B(t.bot); t.st = 'done'; t.msgs.push({ t: 'bot', x: 'Done. Tell me here if you want it changed.' }); post(b, { t: 'bot', x: `Finished: <b>${t.t}</b>. The details are in its thread.` }); });
+  after(5000, () => { if (t.run !== run || t.st !== 'working' || !T(t.n)) return; const b = B(t.bot); t.st = 'done'; const x = 'Done. Tell me if you want it changed.'; t.msgs.push({ t: 'bot', x }); if (t.own) { t.own = false; return; } t.msgs.push({ t: 'sent' }); post(b, { t: 'relay', n: t.n, w: now(), x }); think(b.id, 900, () => post(b, { t: 'bot', x: `“${t.t}” is done.` })); });
 }
 /* An open thread this message belongs to: one whose title shares two words with it. */
 function openFor(b, x) {
@@ -55,7 +56,7 @@ function answerMain(b, x) {
     if (/\b(every|each)\b/i.test(x)) return c.push({ t: 'bot', x: 'I can do that by myself from now on. Check this and turn it on:' }, { t: 'autocard', id: 'c' + ++uid, name: x.length > 34 ? x.slice(0, 32) + '…' : x, w: /hour/i.test(x) ? 'Every hour' : 'Every day at 09:00', x });
     if (/\?\s*$/.test(x)) return c.push({ t: 'bot', x: 'Nothing is stuck except what is marked “Needs you”.' });
     const old = openFor(b, x);
-    if (old) { old.msgs.push({ t: 'me', x }, { t: 'bot', x: 'Noted. I will work that in.' }); c.push({ t: 'bot', x: 'I already have a thread open for that.' }, { t: 'routed', n: old.n, x }); return; }
+    if (old) { old.msgs.push({ t: 'brief', more: 1, x: esc(x) }, { t: 'bot', x: 'Noted. I will work that in.' }); c.push({ t: 'relay', out: 1, n: old.n, w: now(), x: esc(x) }); return; }
     c.push({ t: 'bot', x: 'On it, in its own thread. I will report back here.' }); take(b, x);
   });
 }
@@ -66,14 +67,20 @@ function sayMain(x) {
   post(b, { t: 'me', x: x.trim() }); answerMain(b, x.trim());
 }
 function answer(t, x) {
-  t.ask.a = x; t.st = 'working'; t.fresh = false; t.msgs.push({ t: 'me', x }); think('t' + t.n, 900, () => t.msgs.push({ t: 'bot', x: 'Got it. I will take it from here.' }));
+  t.ask.a = x; t.st = 'working'; t.fresh = false; think('t' + t.n, 900, () => t.msgs.push({ t: 'bot', x: 'Got it. I will take it from here.' }));
 }
 
 export const A = {
-  noop() { return false; }, fold(k, v) { S.fold[k] = v === '1'; }, shut() { S.dialog = null; },
+  noop() { return false; }, fold(k, v) { S.fold[k] = v === '1'; },
+  /* Opens in place without a redraw, so the row pressed stays under the pointer. */
+  relay(k, _, el) {
+    const r = el.closest('.rl'), o = S.fold[k] = !S.fold[k]; r.classList.toggle('open', o); r.classList.toggle('in', o); el.setAttribute('aria-expanded', o); el.setAttribute('aria-label', el.dataset[o ? 'hide' : 'show']);
+    if (o) r.scrollIntoView({ block: 'nearest' }); return false;
+  }, shut() { S.dialog = null; },
+  copied() { toast('Copied'); return false; }, wrap(_, __, el) { el.closest('.cb').classList.toggle('wrap'); return false; }, zoom(_, __, el) { S.dialog = { k: 'zoom', svg: el.closest('.mmd').querySelector('.dia').outerHTML }; },
   screen(k) { S.screen = k; }, today(x) { toast(`${x} stays as it is today`); return false; }, ses(n) { S.ses = n; },
   retry() { S.lost = false; toast('Connected'); }, ext(x) { toast(`Opens ${x}`); return false; }, attach() { toast('Opens the file picker'); return false; },
-  bot: goBot, thread: goThread, back() { S.item = null; }, side() { S.side = !S.side; }, page(p) { S.page = p; S.item = null; S.side = true; S.editSoul = false; },
+  bot: goBot, thread: goThread, tochat() { openTab('chat'); S.item = null; }, play(i) { step(+i); }, back() { S.item = null; }, side() { S.side = !S.side; }, page(p) { S.page = p; S.item = null; S.side = true; S.editSoul = false; },
 
   tab: openTab, totab(n) { S.item = null; T(n).fresh = false; openTab('t:' + n); },
   shuttab(t) { const l = S.tabs[S.bot], i = l.indexOf(t); if (tabAt() === t) S.at[S.bot] = l[i - 1]; l.splice(i, 1); },
@@ -93,13 +100,12 @@ export const A = {
     const t = T(n), b = B(t.bot), key = 't' + n, x = (S.drafts[key] || '').trim(); if (!x || shut(b) || S.typing[key]) return; S.drafts[key] = '';
     if (t.ask && !t.ask.a) return answer(t, x);
     t.msgs.push({ t: 'me', x });
-    const idle = ['done', 'stopped', 'planned', 'failed'].includes(t.st); if (idle) { t.st = 'working'; t.time = 'now'; }
+    const idle = ['done', 'stopped', 'planned', 'failed'].includes(t.st); /* what you ask in a thread is answered there, not in the main chat */ if (idle) { t.own = true; t.st = 'working'; t.time = 'now'; }
     think(key, 1200, () => { t.msgs.push({ t: 'bot', x: 'Noted. I will work that in.' }); if (idle) finish(t); });
   },
   answer(n, i) { answer(T(n), T(n).ask.opts[i]); }, unanswer(n) { const t = T(n); delete t.ask.a; t.st = 'needs'; }, write(n) { goThread(n); S.focus = 't' + n; },
   perm(n, v) { const t = T(n); S.done[permOf(t).id] = v; t.st = 'working'; t.fresh = false; think('t' + n, 1200, () => t.msgs.push({ t: 'bot', x: v === 'no' ? 'Understood, I will not run it. I will check the timers by reading the code.' : 'Running the tests now.' })); },
   stopt(n) { T(n).st = 'stopped'; toast('Stopped. What it changed is kept'); }, resume(n) { const t = T(n), again = t.st === 'failed'; t.st = 'working'; if (again) t.time = 'now'; if (again || t.run) finish(t); },
-  tperm(n, _, el) { const t = T(n), at = t.perm || B(t.bot).perm; return pickMenu(el, Object.entries(D.PERMS).map(([k, [x, s]]) => ({ t: x, s, on: at === k, a: `tpermset|${n}|${k}` }))); }, tpermset(n, k) { T(n).perm = k; },
   threadmenu(n, _, el) { const t = T(n); return pickMenu(el, [!tabsOf().includes('t:' + n) && { t: 'Open in a tab', i: 'fullscreen', a: `totab|${n}` }, { t: 'Rename…', i: 'pencil', a: `dlg|rename|${n}` }, t.st === 'done' ? { t: 'Reopen', i: 'redo', a: `mark|${n}|stopped` } : { t: 'Mark done', i: 'check', a: `mark|${n}|done` }, '-', { t: 'Delete', i: 'trash', danger: 1, a: `delthread|${n}` }]); },
   mark(n, st) { const t = T(n), was = t.st; t.st = st; t.fresh = false; toast(st === 'done' ? 'Marked done' : 'Reopened', () => { t.st = was; draw(); }); },
   renamesave() { const d = S.dialog; if (d.name.trim()) { T(d.id).t = esc(d.name.trim()); } S.dialog = null; },

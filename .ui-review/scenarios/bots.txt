@@ -1,8 +1,33 @@
-# A bot is made, then another bot's thread opens in a tab.
+# Scout's chat, then two of its threads as tabs beside it: an answer, a menu, a message in the chat. A bot is made last.
 fixture sessions
 env FIXTURE_BOTS=1
 click #nav-bots
+wait 1500
+shot bots-chat
+click #thread-bt-stall
+wait 1000
+shot bots-thread
+click #pick-ask-stall-0-0
+wait 600
+shot bots-answered
+click #thread-bt-dark
 wait 1200
+shot bots-tabs
+right-click #thread-bt-dark
+wait 400
+shot bots-threadmenu
+key escape
+key cmd-{
+wait 300
+key cmd-{
+wait 500
+type Ship it behind the flag
+key enter
+wait 1500
+shot bots-sent
+click #bot-b3
+wait 1000
+shot bots-paused
 click #bots-new
 wait 600
 type Echo
@@ -14,19 +39,3 @@ shot bots-ready
 click #bot-dialog-go
 wait 1500
 shot bots-made
-click #bot-b1
-wait 800
-right-click #thread-dark-flicker
-wait 400
-shot bots-threadmenu
-click #thread-tab
-wait 1200
-shot bots-tab
-key cmd-{
-wait 500
-key cmd-}
-wait 300
-shot bots-tab2
-click #bot-b3
-wait 1000
-shot bots-paused

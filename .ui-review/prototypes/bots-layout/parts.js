@@ -1,5 +1,6 @@
 // Every surface of a bot, drawn from state. shells.js decides where each one goes.
 import * as D from './data.js';
+import { mine, body } from './rich.js';
 import { ic, esc, face, btn, ib, sw, row, group } from './kit.js';
 
 export const S = {
@@ -28,10 +29,11 @@ export const agentIcon = (a, s = 14) => ic(a === 'codex' ? 'openai' : a, s, 'ag-
 
 export const ST = { needs: ['Needs you', 'status-needs'], failed: ['Stopped by an error', 'circle-x'], working: ['Working', 'status-half'], away: ['Waiting for its computer', 'clock'], stopped: ['Stopped', 'status-paused'], planned: ['Not started', 'status-todo'], done: ['Done', 'circle-check'] };
 export const stIcon = (st, s = 15) => st === 'working' ? ic('spinner', s, 'spin st-working') : ic(ST[st][1], s, 'st-' + st);
+export const modelChip = (b) => `<button class="cbtn" data-a="agentmenu|${b.id}">${agentIcon(b.agent, 14)}${b.model === 'Default' ? AGENTS[b.agent] : b.model}<span class="faint">${b.effort}</span>${ic('chevron-down', 12, 'faint')}</button>`;
 export const stText = (t) => t.st === 'away' ? `Waiting for ${HOSTS[B(t.bot).host]}` : ST[t.st][0];
 
 const plural = (n, one, many) => n === 1 ? `1 ${one}` : `${n} ${many}`;
-const plain = (x) => esc(new DOMParser().parseFromString(x, 'text/html').body.textContent);
+const plain = (x) => { const d = new DOMParser().parseFromString(x, 'text/html').body; d.querySelectorAll('.mmd,.cb,.tw,blockquote').forEach((e) => e.remove()); d.querySelectorAll('p,li,h1,h2,h3').forEach((e) => e.append(' ')); return esc(d.textContent.trim()); };
 /* What a bot says about itself in one line: what blocks it, then what runs, then the last thing said. */
 export function botLine(b) {
   if (offline(b)) return `${HOSTS[b.host]} is offline`;
@@ -46,15 +48,15 @@ export function botLine(b) {
 }
 
 /* ── questions and approvals ─────────────────────────────── */
+const letter = (i, c = '') => `<i class="lt ${c}">${String.fromCharCode(65 + i)}</i>`;
 function askCard(t, head) {
-  const k = t.ask;
-  if (k.a) return `<div class="card done-ask"><div class="card-h">${ic('circle-check', 15, 'st-done')}<span>You answered</span><b>${esc(k.a)}</b><span class="grow"></span>${btn(`unanswer|${t.n}`, 'Change', 'ghost sm')}</div></div>`;
-  return `<div class="card ask">${head ? `<button class="card-h lk" data-a="thread|${t.n}">${stIcon('needs')}<b>${t.t}</b></button>` : ''}
-    <div class="q">${k.q}</div><div class="meta">${k.why}</div>
-    <div class="actions">${k.opts.map((x, i) => btn(`answer|${t.n}|${i}`, x + (i === k.rec ? '<span class="rec">Suggested</span>' : ''), (i === k.rec ? 'primary' : 'secondary') + ' sm')).join('')}${head ? btn(`write|${t.n}`, 'Write an answer', 'ghost sm', 'pencil') : ''}</div></div>`;
+  const k = t.ask, at = k.opts.indexOf(k.a), title = head ? `<button class="card-h lk" data-a="thread|${t.n}">${k.a ? '' : stIcon('needs', 14)}<span>${t.t}</span>${ic('chevron-right', 12)}</button>` : '';
+  if (k.a) return `<div class="card q-done">${title}<div class="q">${k.q}</div><div class="ans">${at < 0 ? ic('pencil', 13) : letter(at, 'on')}<span>${esc(k.a)}</span><span class="grow"></span>${btn(`unanswer|${t.n}`, 'Change', 'ghost sm')}</div></div>`;
+  return `<div class="card">${title}<div class="q">${k.q}</div><div class="meta">${k.why}</div>
+    <div class="opts">${k.opts.map((x, i) => `<button data-a="answer|${t.n}|${i}">${letter(i)}<span>${x}</span>${i === k.rec ? '<span class="rec">Suggested</span>' : ''}</button>`).join('')}${head ? `<button data-a="write|${t.n}"><i class="lt">${ic('pencil', 12)}</i><span>Write an answer</span></button>` : ''}</div></div>`;
 }
-const permCard = (m, n) => S.done[m.id] ? `<div class="act">${ic(S.done[m.id] === 'no' ? 'circle-x' : 'circle-check', 14)}<span>You ${S.done[m.id] === 'no' ? 'refused' : 'allowed'} <code>${m.x}</code></span></div>`
-  : `<div class="card ask"><div class="card-h">${ic('shield', 15)}<b>${m.tool}</b></div><pre class="cmd">${m.x}</pre><div class="actions">${btn(`perm|${n}|yes`, 'Allow', 'primary sm')}${btn(`perm|${n}|always`, 'Allow in this thread')}${btn(`perm|${n}|no`, 'Refuse', 'ghost sm')}</div></div>`;
+const permCard = (m, n, head) => S.done[m.id] ? `<div class="act">${ic(S.done[m.id] === 'no' ? 'circle-x' : 'circle-check', 14)}<span>You ${S.done[m.id] === 'no' ? 'refused' : 'allowed'} <code>${m.x}</code></span></div>`
+  : `<div class="card">${head ? `<button class="card-h lk" data-a="thread|${n}">${stIcon('needs', 14)}<span>${head.t}</span>${ic('chevron-right', 12)}</button>` : ''}<div class="card-h">${ic('shield', 15)}<b>${m.tool}</b></div><pre class="cmd">${m.x}</pre><div class="actions">${btn(`perm|${n}|yes`, 'Allow', 'primary sm')}${btn(`perm|${n}|always`, 'Allow in this thread')}${btn(`perm|${n}|no`, 'Refuse', 'ghost sm')}</div></div>`;
 export const permOf = (t) => t.msgs.find((m) => m.t === 'perm' && !S.done[m.id]);
 
 /* ── threads ─────────────────────────────────────────────── */
@@ -71,56 +73,90 @@ function codeLine(t) {
   const k = codeOf(t.n), run = t.st === 'working', idle = ['stopped', 'failed'].includes(t.st);
   const err = t.st === 'failed' ? `<div class="banner bad">${ic('circle-x', 15)}<span><b>${t.err[0]}</b>${t.err[1]}</span>${btn(`resume|${t.n}`, 'Try again', 'secondary sm')}</div>` : '';
   if (!k.pr && !k.add && !run && t.st !== 'stopped') return err;
-  const lead = run ? `${ic('spinner', 14, 'spin st-working')}<b>Working${t.time ? ` · ${t.time}` : ''}</b>` : t.st === 'stopped' ? `${ic('status-paused', 14, 'faint')}<b>Stopped</b>` : k.pr ? ic(...prIcon(k.pr)) : ic('branch', 14, 'faint');
-  const inner = `${lead}${k.pr ? `<span class="id">${k.pr.id}</span>` : ''}${k.add ? diff(k.add, k.del) : ''}<span class="grow"></span>${k.pr && !run && !idle ? `<span class="say ${k.pr.say[1]}">${k.pr.say[0]}</span>` : ''}`;
+  const lead = t.st === 'stopped' ? `${ic('status-paused', 14, 'faint')}<b>Stopped</b>` : k.pr ? ic(...prIcon(k.pr)) : ic('branch', 14, 'faint');
+  const inner = `${lead}${k.pr ? `<span class="id">${k.pr.id}</span>` : ''}${t.branch ? `<span class="br">${t.branch}</span>` : ''}${k.add ? diff(k.add, k.del) : ''}<span class="grow"></span>${k.pr && !run && !idle ? `<span class="say ${k.pr.say[1]}">${k.pr.say[0]}</span>` : ''}`;
   return `${err}<div class="code">${D.CHANGES[t.n] ? `<button class="hit" data-a="changes|${t.n}" data-tip="See the changes">${inner}${ic('chevron-right', 14, 'faint')}</button>` : `<div class="hit">${inner}</div>`}${run ? btn(`stopt|${t.n}`, 'Stop', 'secondary sm', 'stop') : t.st === 'stopped' ? btn(`resume|${t.n}`, 'Carry on', 'secondary sm') : ''}</div>`;
 }
 export function threadView(n, tab) {
-  const t = T(n), b = B(t.bot), key = 't' + n, open = S.fold['d' + n], perm = t.perm || b.perm;
+  const t = T(n), b = B(t.bot), key = 't' + n;
   return `<header class="iv-h">
     <div class="iv-top">${tab ? '' : btn('back', 'Threads', 'ghost sm', 'arrow-left')}<span class="grow"></span>${tab ? '' : ib(`totab|${n}`, 'fullscreen', 'Open in a tab', 'sm', 15)}${ib(`threadmenu|${n}`, 'more', 'More', 'sm', 15)}${tab ? '' : ib('side', 'x', 'Close panel', 'sm', 14)}</div>
     <h2 class="iv-t">${t.t}</h2>
-    <div class="iv-bar"><span class="chip flat">${stIcon(t.st, 14)}${stText(t)}</span><button class="chip ${open ? 'on' : ''}" data-a="fold|d${n}|${open ? 0 : 1}" aria-expanded="${!!open}">Details${ic('chevron-down', 12)}</button></div>
-    ${codeLine(t)}${open ? `<dl class="facts"><dt>Started from</dt><dd>${t.from}</dd><dt>Agent</dt><dd class="fl">${agentIcon(b.agent)}${AGENTS[b.agent]}${b.model === 'Default' ? '' : `, ${b.model}`}</dd><dt>Computer</dt><dd>${HOSTS[b.host]}</dd>${b.project ? `<dt>Project</dt><dd>${b.project}</dd>` : ''}${t.branch ? `<dt>Branch</dt><dd><code>${t.branch}</code>, in its own worktree</dd>` : ''}</dl>` : ''}
-  </header><div class="iv" data-scroll="iv-${n}" data-bottom>${t.msgs.map((m) => m.t === 'ask' ? askCard(t) : msg(m, b, t)).join('')}${S.typing[key] ? typing(b) : ''}</div>
-  <div class="ivc"><div class="cbox sm"><textarea rows="1" placeholder="${t.ask && !t.ask.a ? 'Write your answer' : 'Reply in this thread'}" data-draft="${key}" data-focus="${key}" data-send="comment|${n}">${esc(S.drafts[key] || '')}</textarea><div class="crow">${ib('attach', 'plus', 'Add files', 'sm', 15)}<button class="cbtn" data-a="tperm|${n}" data-tip="Access in this thread">${ic('shield', 13)}${D.PERMS[perm][0]}</button><span class="grow"></span>${S.typing[key] ? `<button class="send" data-a="stop|${key}" aria-label="Stop">${ic('stop', 13)}</button>` : `<button class="send ${shut(b) ? 'off' : ''}" data-a="comment|${n}" aria-label="Send">${ic('arrow-up', 15)}</button>`}</div></div></div>`;
+    <div class="iv-bar"><span class="chip flat">${stIcon(t.st, 14)}${stText(t)}${t.st === 'working' && t.time ? ` · ${t.time}` : ''}</span></div>
+    ${codeLine(t)}
+  </header><div class="iv" data-scroll="iv-${n}" data-bottom>${stream(t.msgs, b, t)}${S.typing[key] || t.st === 'working' ? typing(b, t.now) : ''}</div>
+  <div class="ivc"><div class="cbox pill">${ib('attach', 'plus', 'Add files')}<textarea rows="1" placeholder="${t.ask && !t.ask.a ? 'Write your answer' : 'Reply in this thread'}" data-draft="${key}" data-focus="${key}" data-send="comment|${n}">${esc(S.drafts[key] || '')}</textarea>${S.typing[key] ? `<button class="send" data-a="stop|${key}" aria-label="Stop">${ic('stop', 13)}</button>` : `<button class="send ${shut(b) ? 'off' : ''}" data-a="comment|${n}" aria-label="Send">${ic('arrow-up', 15)}</button>`}</div></div>`;
 }
-function threadCard(n) {
-  const t = T(n); if (!t) return '';
-  const k = codeOf(n), open = S.item === n;
-  if (t.ask && !t.ask.a && !open) return askCard(t, true);
-  const p = !open && permOf(t), sub = t.st === 'failed' ? `<em class="bad">${t.err[0]}</em>` : t.ask?.a && t.st === 'working' ? `You answered: ${esc(t.ask.a)}` : stText(t);
-  return `<button class="wk th ${open ? 'on' : ''}" data-a="thread|${n}">${stIcon(t.st, 16)}<span class="two"><b>${t.t}</b><span>${sub}</span></span>${k.add ? diff(k.add, k.del) : ''}<time>${t.age}</time>${ic('chevron-right', 14, 'faint')}</button>${p ? permCard(p, n) : ''}`;
+/* Threads started together share a card. It stays where they were started and shows how each is going. */
+function threadCards(ns) {
+  const line = (t) => { const k = codeOf(t.n), sub = t.st === 'failed' ? `<em class="bad">${t.err[0]}</em>` : stText(t);
+    const ask = t.msgs.find((m) => m.t === 'brief'), key = `c${t.n}`, o = !!S.fold[key];
+    return `<div class="rl trw ${o ? 'open' : ''}"><div class="trh"><button class="tr" data-a="thread|${t.n}">${stIcon(t.st, 15)}<span class="two"><b>${t.t}</b><span>${sub}${t.st === 'done' ? '' : ` · ${t.age}`}</span></span>${k.add ? diff(k.add, k.del) : ''}</button>${ask ? `<button class="rtog" data-a="relay|${key}" data-tip="What it was asked" data-show="Show what it was asked" data-hide="Hide what it was asked" aria-label="${o ? 'Hide' : 'Show'} what it was asked" aria-expanded="${o}">${ic('chevron-down', 13)}</button>` : ''}</div>${ask ? `<div class="rb tx">${body(ask.x)}</div>` : ''}</div>`; };
+  const l = ns.map(T).filter(Boolean);
+  return l.length ? `<div class="card trs">${l.map(line).join('')}</div>` : '';
+}
+/* What a thread needs from you comes to the chat as a message of its own, and can be answered here or in the thread. */
+function threadNeeds(n) {
+  const t = T(n), p = t?.msgs.find((m) => m.t === 'perm');
+  return !t ? '' : t.ask ? askCard(t, true) : p ? permCard(p, n, t) : '';
 }
 
 /* ── chat ────────────────────────────────────────────────── */
-const typing = (b) => `<div class="m tx typing2">${face(b, 24, { live: 1, state: 'think' })}<span class="faint">Working on it…</span></div>`;
-const chip = (n) => { const t = T(n); return t ? `<button class="ichip" data-a="thread|${n}">${stIcon(t.st, 13)}<span>${t.t}</span></button>` : ''; };
+const typing = (b, now = 'Working on it…') => `<div class="now">${face(b, 22, { live: 1, state: 'think' })}<span class="shine">${now}</span></div>`;
+/* What the bot and its threads write to each other: one row, and the message itself when you open it. The name goes to the thread. */
+function relay(key, { glyph, label, n, x, w }) {
+  const t = n && T(n), o = !!S.fold[key], say = `${label}${t ? ` ${t.t}` : ''}`;
+  return `<div class="rl ${o ? 'open' : ''}"><div class="rh">${glyph}<span class="rk">${label}</span>${t ? `<button class="rn" data-a="thread|${n}" data-tip="Open the thread">${t.t}</button>` : ''}<span class="rp">${plain(x)}</span>${w ? `<time>${w}</time>` : ''}<button class="rtog" data-a="relay|${key}" data-show="Show: ${esc(say)}" data-hide="Hide: ${esc(say)}" aria-label="${o ? 'Hide' : 'Show'}: ${esc(say)}" aria-expanded="${o}">${ic('chevron-down', 13)}</button></div><div class="rb tx">${body(x)}</div></div>`;
+}
+const passed = (m, at) => relay(`r${S.bot}-${at}`, { glyph: ic(m.out ? 'corner-down-right' : 'reply', 14), label: m.out ? 'Passed to' : 'Answer from', n: m.n, x: m.x, w: m.w });
+/* Three or more in a row become one. */
+function answers(l) {
+  const key = `g${S.bot}-${l[0].at}`, o = !!S.fold[key], what = `${l.length} answers from threads`;
+  return `<div class="rl many ${o ? 'open' : ''}"><div class="rh">${ic('reply', 14)}<span class="rk">${what}</span><span class="rp">${l.map((m) => T(m.n)?.t).filter(Boolean).join(', ')}</span><time>${l.at(-1).w}</time><button class="rtog" data-a="relay|${key}" data-show="Show ${what}" data-hide="Hide ${what}" aria-label="${o ? 'Hide' : 'Show'} ${what}" aria-expanded="${o}">${ic('chevron-down', 13)}</button></div><div class="rb">${l.map((m) => passed(m, m.at)).join('')}</div></div>`;
+}
 /* `at` is the message's place in the main chat; a thread has none. */
 function msg(m, b, t, at) {
   switch (m.t) {
     case 'day': return `<div class="day">${m.x}</div>`;
-    case 'me': return `<div class="m me"><div class="bubble">${esc(m.x)}</div></div>`;
-    case 'bot': return `<div class="m tx">${m.x}</div>`;
+    case 'me': return `<div class="m me"><div class="bubble">${mine(m.x)}</div></div>`;
+    case 'bot': { const k = `w${t ? t.n : b.id}-${at}`, o = S.fold[k];
+      return `<div class="m it2"><div class="line"><div class="bubble tx">${body(m.x)}</div><span class="ma">${ib('copy', 'copy', 'Copy', 'sm', 14)}${m.steps ? `<button class="btn ghost sm" data-a="fold|${k}|${o ? 0 : 1}" aria-expanded="${!!o}">${m.steps.length} steps</button>` : ''}</span></div>${m.steps && o ? `<ul class="steps"><li class="faint">${m.took}</li>${m.steps.map((s) => `<li>${ic('check', 12)}${s}</li>`).join('')}</ul>` : ''}</div>`; }
     case 'src': return `<div class="act">${ic(m.i, 14)}<span>${m.x}</span><time>${m.w}</time></div>`;
-    case 'thread': return threadCard(m.n);
-    case 'routed': return T(m.n) ? `<div class="act">${ic('conversation', 14)}<span>Added to</span>${chip(m.n)}</div>` : '';
+    case 'thread': return threadCards(m.ns);
+    case 'needs': return threadNeeds(m.n);
+    case 'brief': return relay(`b${t.n}-${at}`, { glyph: face(b, 16), label: `${b.name} ${m.more ? 'added' : 'asked'}`, x: m.x, w: m.w });
+    case 'sent': return `<div class="act">${ic('arrow-up', 13)}<button class="lkb" data-a="tochat">Sent to the main chat</button></div>`;
+    case 'relay': return m.all ? answers(m.all) : T(m.n) ? passed(m, at) : '';
     case 'saved': return `<div class="act">${ic('bulb', 14)}<span>Remembered: ${esc(m.x)}</span>${b.mem.some((y) => y.x === m.x) ? btn(`unsave|${at}`, 'Undo', 'ghost sm') : '<span class="faint">Undone</span>'}</div>`;
-    case 'work': { const k = 'w' + t.n + m.x, o = S.fold[k]; return `<div class="wf"><button data-a="fold|${k}|${o ? 0 : 1}" aria-expanded="${!!o}">${m.x}${ic('chevron-right', 13, o ? 'open' : '')}</button>${o ? `<ul>${m.steps.map((s) => `<li>${ic('check', 12)}${s}</li>`).join('')}</ul>` : ''}</div>`; }
     case 'perm': return permCard(m, t.n);
     case 'autocard': return `<div class="card"><div class="card-h">${ic('bolt', 15)}<b>${esc(m.name)}</b>${S.done[m.id] ? '<span class="tag ok">On</span>' : ''}</div><dl class="facts"><dt>When</dt><dd>${m.w}</dd><dt>Do</dt><dd>${esc(m.x)}</dd></dl>${S.done[m.id] ? '' : `<div class="actions">${btn(`cardon|${at}`, 'Turn on', 'primary sm')}${btn(`cardedit|${at}`, 'Edit first')}</div>`}</div>`;
   } return '';
+}
+/* What the agent did sits behind the message it led to, and neighbours by one speaker close up. */
+const HERS = ['bot', 'thread', 'needs', 'ask', 'perm', 'autocard'];
+function stream(msgs, b, t) {
+  const out = []; let work = null;
+  msgs.forEach((m, at) => {
+    const last = out.at(-1);
+    if (m.t === 'work') { work = m; return; }
+    if (m.t === 'thread' && last?.t === 'thread') { last.ns.push(m.n); return; }
+    if (m.t === 'relay' && !m.out && last?.t === 'relay' && !last.out) (last.run ||= [{ ...last }]).push({ ...m, at });
+    else out.push({ ...m, at, ...(m.t === 'thread' && { ns: [m.n] }), ...(m.t === 'bot' && work && { steps: work.steps, took: work.x }) }); work = null;
+  });
+  for (let i = out.length; i--;) if (out[i].run) out.splice(i, 1, ...(out[i].run.length > 2 ? [{ t: 'relay', all: out[i].run }] : out[i].run));
+  const who = (m) => m && (m.t === 'me' ? 'me' : HERS.includes(m.t) ? 'bot' : null);
+  return out.map((m, i) => `<div class="sp ${out[i - 1]?.t === 'relay' && !out[i - 1].out && ['bot', 'relay'].includes(m.t) ? 'after' : ''} ${who(m) && who(m) === who(out[i - 1]) ? 'near' : ''}">${m.t === 'ask' ? askCard(t) : msg(m, b, t, m.at)}</div>`).join('');
 }
 export const STARTERS = ['Each morning, tell me what changed overnight', 'Look through my open pull requests', 'Find the flakiest test and fix it'];
 function composer(b) {
   const d = S.drafts[b.id] || '', sl = /^\/(\w*)$/.exec(d);
   const cmds = sl ? [['remember', 'Save something to memory', `slash|Remember that `], ['automate', 'Set something up to repeat', `auto|`]].filter((x) => x[0].startsWith(sl[1])) : [];
   return `<div class="composer2">${S.starters[b.id] ? `<div class="suggest">${STARTERS.map((x, i) => `<button class="chip" data-a="starter|${i}">${x}</button>`).join('')}</div>` : ''}${cmds.length ? `<div class="pop"><div class="ph">Commands</div>${cmds.map((x) => `<button data-a="${x[2]}">${ic('prompt', 15)}<span>/${x[0]}</span><span>${x[1]}</span></button>`).join('')}</div>` : ''}
-  <div class="cbox"><textarea rows="1" placeholder="Message ${b.name}" data-draft="${b.id}" data-focus="${b.id}" data-send="send">${esc(d)}</textarea><div class="crow">${ib('attach', 'plus', 'Add files')}<button class="cbtn" data-a="agentmenu|${b.id}">${agentIcon(b.agent, 14)}${b.model === 'Default' ? AGENTS[b.agent] : b.model}<span class="faint">${b.effort}</span></button><button class="cbtn" data-a="permmenu|${b.id}">${ic('shield', 13)}${D.PERMS[b.perm][0]}</button><span class="grow"></span>${S.typing[b.id] ? `<button class="send" data-a="stop|${b.id}" aria-label="Stop">${ic('stop', 13)}</button>` : `<button class="send ${shut(b) ? 'off' : ''}" data-a="send" aria-label="Send">${ic('arrow-up', 15)}</button>`}</div></div></div>`;
+  <div class="cbox pill">${ib('attach', 'plus', 'Add files')}<textarea rows="1" placeholder="Message ${b.name}" data-draft="${b.id}" data-focus="${b.id}" data-send="send">${esc(d)}</textarea>${S.typing[b.id] ? `<button class="send" data-a="stop|${b.id}" aria-label="Stop">${ic('stop', 13)}</button>` : `<button class="send ${shut(b) ? 'off' : ''}" data-a="send" aria-label="Send">${ic('arrow-up', 15)}</button>`}</div></div>`;
 }
 export function chatView(b) {
   const note = offline(b) ? `<div class="banner">${ic('laptop', 15)}<span>${HOSTS[b.host]} is offline. You can write to ${b.name} when it is back.</span></div>` : b.paused ? `<div class="banner">${ic('status-paused', 15)}<span>${b.name} is paused. Its automations wait.</span>${btn(`pause|${b.id}`, 'Resume', 'secondary sm')}</div>` : '';
-  return `${note}<div class="scroll" data-scroll="chat-${b.id}" data-bottom><div class="thread">${b.fresh ? `<div class="hello">${face(b, 96, { live: 1, state: 'hello' })}<h2>${b.name}</h2><p>Runs ${AGENTS[b.agent]} on ${HOSTS[b.host]}</p></div>` : ''}${CHATS[b.id].map((m, i) => msg(m, b, null, i)).join('')}${S.typing[b.id] ? typing(b) : ''}</div></div>${composer(b)}`;
+  return `${note}<div class="scroll" data-scroll="chat-${b.id}" data-bottom><div class="thread">${b.fresh ? `<div class="hello">${face(b, 96, { live: 1, state: 'hello' })}<h2>${b.name}</h2><p>Runs ${AGENTS[b.agent]} on ${HOSTS[b.host]}</p></div>` : ''}${stream(CHATS[b.id], b)}${S.typing[b.id] ? typing(b) : ''}</div></div>${composer(b)}`;
 }
 
 /* ── pull requests and changes ───────────────────────────── */

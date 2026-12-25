@@ -161,6 +161,9 @@ func openOrchestrator(home string, settings *config.Settings, reg *agent.Registr
 				o.checkpoints.End(context.Background(), c.Session)
 			}
 			e.OnTurn(c)
+			if o.host.Bots != nil {
+				o.host.Bots.OnTurn(c)
+			}
 		}
 	}()
 	o.sink.OnTurn = func(c orch.TurnChange) { turns <- c }
@@ -236,12 +239,20 @@ func (o *orchestrator) ask(req proto.PermissionRequest) {
 	o.engine.AskOpened(req.AgentID, req.RequestID, "permission", payload)
 }
 
-func (o *orchestrator) run(ctx context.Context) {
+// run starts what waited for the restore. asks are the ones open now.
+func (o *orchestrator) run(ctx context.Context, asks []proto.PermissionRequest) {
 	o.engine.FailOrphans()
 	if err := o.engine.Recover(); err != nil {
 		log.Printf("orch: recover: %v", err)
 	}
 	o.engine.Resume()
+	if b := o.host.Bots; b != nil {
+		var asking []string
+		for _, req := range asks {
+			asking = append(asking, req.RequestID)
+		}
+		go b.Recover(asking)
+	}
 	if o.ln != nil {
 		go func() {
 			if err := o.server.Serve(ctx, o.ln); err != nil {
@@ -492,11 +503,19 @@ func (o *orchestrator) closeAbsent(reg *agent.Registry) {
 func (o *orchestrator) handover() {
 	o.engine.Drain(5 * time.Second)
 	o.sink.Flush()
+	o.flushBots()
 }
 
 func (o *orchestrator) close() {
 	o.engine.Close()
 	o.sink.Close()
+	o.flushBots()
+}
+
+func (o *orchestrator) flushBots() {
+	if o.host.Bots != nil {
+		o.host.Bots.Flush()
+	}
 }
 
 // postBound is automation.Scheduler.Post: it sends an automation's prompt to the open session it is bound to,
@@ -546,11 +565,14 @@ func postBot(reg *agent.Registry, e *orch.Engine, store *bots.Bots) func(proto.A
 					mode = "queue"
 				}
 				var r orch.Receipt
-				r, err = e.Dispatch(orch.NewCommand("", orch.CmdMessageSend, b.AgentID, orch.SendPayload{Text: a.Prompt, Mode: mode, Origin: orch.OriginUser}))
+				r, err = e.Dispatch(orch.NewCommand(bots.PostID(), orch.CmdMessageSend, b.AgentID, orch.SendPayload{Text: a.Prompt, Mode: mode, Origin: orch.OriginUser}))
 				if err == nil {
 					err = e.Wait(r.Effects, botChatTakes)
 				}
 				if err == nil {
+					if err := store.Posted(b.ID, a.Name, a.Prompt); err != nil {
+						log.Printf("bot %s: showing automation %s: %v", b.ID, a.ID, err)
+					}
 					var sent struct{ EntryID string }
 					json.Unmarshal(r.Result, &sent)
 					return automation.Posted{Result: launch.Result{AgentID: b.AgentID, TerminalID: chat.Summary().TerminalID}, After: after, Entry: sent.EntryID, Access: b.Access}

@@ -1,6 +1,6 @@
 // The window: the rail, then either today's sessions screen (Home) or the bots module.
 import { SESSIONS } from './data.js';
-import { S, B, T, BOTS, FOLDERS, PAGES, needs, botLine, tabsOf, tabAt, chatView, prsView, changesView, threadView, stIcon } from './parts.js';
+import { S, B, T, BOTS, FOLDERS, PAGES, needs, botLine, tabsOf, tabAt, chatView, prsView, changesView, threadView, stIcon, modelChip } from './parts.js';
 import { ic, esc, face, btn, ib } from './kit.js';
 
 const lights = '<div class="lights"><i></i><i></i><i></i></div>';
@@ -41,6 +41,6 @@ function bots() {
   const main = at === 'prs' ? prsView(b) : at === 'changes' ? changesView() : at === 'chat' ? chatView(b) : `<div class="tv">${threadView(+at.slice(2), true)}</div>`;
   const panel = S.item ? threadView(S.item)
     : `<header class="pnh">${Object.entries(PAGES).map(([k, [t]]) => `<button class="${S.page === k ? 'on' : ''}" data-a="page|${k}">${t}</button>`).join('')}<span class="grow"></span>${ib('side', 'x', 'Close panel', 'sm', 14)}</header><div class="pb" data-scroll="p-${b.id}-${S.page}">${PAGES[S.page][1](b)}</div>`;
-  return `${side}<main class="mc"><div class="tbar"><div class="tbs">${tabs}</div><span class="grow"></span>${ib('side', 'sidebar', S.side ? 'Hide panel' : 'Show panel', S.side ? 'on flip' : 'flip')}</div>${lost()}<section class="cc">${main}</section></main>${S.side ? `<aside class="pn ${S.item ? 'wide' : ''}">${panel}</aside>` : ''}`;
+  return `${side}<main class="mc"><div class="tbar"><div class="tbs">${tabs}</div><span class="grow"></span>${at === 'chat' ? modelChip(b) : ''}${ib('side', 'sidebar', S.side ? 'Hide panel' : 'Show panel', S.side ? 'on flip' : 'flip')}</div>${lost()}<section class="cc">${main}</section></main>${S.side ? `<aside class="pn ${S.item ? 'wide' : ''}">${panel}</aside>` : ''}`;
 }
 export const shell = () => `<div class="window w1">${lights}${rail()}${S.screen === 'home' ? home() : bots()}</div>`;

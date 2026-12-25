@@ -13,7 +13,7 @@ use std::ops::Range;
 use std::sync::Arc;
 use theme::*;
 
-pub(super) type Styles = Arc<Vec<(Range<usize>, HighlightStyle)>>;
+pub(crate) type Styles = Arc<Vec<(Range<usize>, HighlightStyle)>>;
 
 /// A code block's colours and the highlighter that hands them over, made once per run: a code block takes a new
 /// highlighter `Arc` as a reflow, which keeps its old selection over a drag.
@@ -80,7 +80,7 @@ pub(crate) struct Docs {
 impl Docs {
     /// `key`'s document holding `text`, and the `view` drawing it; a `live` one fades in what streams onto its end.
     /// The view's extensions go in before the text, or drawing the view would parse the text again.
-    pub(super) fn get(
+    pub(crate) fn get(
         &mut self,
         key: &str,
         text: &str,
@@ -88,7 +88,7 @@ impl Docs {
         cx: &mut App,
         view: impl FnOnce(&Entity<TextViewState>) -> TextView,
     ) -> (Entity<TextViewState>, TextView) {
-        let doc = held(&mut self.text, key, "", cx);
+        let doc = self.doc(key, cx);
         let view = view(&doc);
         doc.update(cx, |d, cx| {
             if live {
@@ -98,6 +98,11 @@ impl Docs {
             d.set_text(text, cx);
         });
         (doc, view)
+    }
+
+    /// `key`'s document, for what has to know it before `get` gives it its text.
+    pub(crate) fn doc(&mut self, key: &str, cx: &mut App) -> Entity<TextViewState> {
+        held(&mut self.text, key, "", cx)
     }
 
     /// `key`'s document, holding `code` fenced as `lang`.
@@ -162,7 +167,7 @@ fn kept(styles: &Styles, code: &str) -> Styles {
 }
 
 /// Runs off the UI thread: tree-sitter parsing a long block takes milliseconds.
-pub(super) fn highlight(lang: &str, code: &str, dark: bool) -> Styles {
+pub(crate) fn highlight(lang: &str, code: &str, dark: bool) -> Styles {
     let mut hl = SyntaxHighlighter::new(crate::syntax::grammar(&lang.to_lowercase()));
     hl.update(None, &Rope::from(code), None);
     Arc::new(hl.styles(&(0..code.len()), &*markdown_highlight_theme(dark)))
@@ -183,7 +188,7 @@ pub(crate) enum Press {
     Menu,
 }
 
-pub(super) fn press(event: &ClickEvent) -> Press {
+pub(crate) fn press(event: &ClickEvent) -> Press {
     match event {
         ClickEvent::Mouse(m) if m.up.button == MouseButton::Right => Press::Menu,
         _ => Press::Follow,

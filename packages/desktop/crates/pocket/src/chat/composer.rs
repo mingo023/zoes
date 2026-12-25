@@ -697,7 +697,7 @@ fn hang<V: 'static>(id: &'static str, menu: impl IntoElement, close: fn(&mut V, 
     above(ui::menu_in(SharedString::from(format!("{id}-in")), menu))
 }
 
-fn above(menu: impl IntoElement) -> Div {
+pub(crate) fn above(menu: impl IntoElement) -> Div {
     div()
         .absolute()
         .top(px(-6.))
@@ -878,9 +878,6 @@ impl Desktop {
     fn chat_mode(&self, terminal: &str, cx: &App) -> Mode {
         #[cfg(any(feature = "cef", target_os = "windows", target_os = "macos"))]
         if self.summary(terminal).is_some_and(|a| self.chats.private.contains_key(&a.id)) {
-            return Mode::ViewOnly;
-        }
-        if self.bot_of(terminal).is_some_and(|b| b.paused) {
             return Mode::ViewOnly;
         }
         // A prompt sent once a handoff began would miss the code and conversation the host gets.
@@ -1210,8 +1207,7 @@ impl Desktop {
         let composer = self.chats.composer.clone();
         let asked = matches!((mode, &ask), (Mode::Permission { .. } | Mode::Question { .. }, Some(_)));
         let face = (!asked).then(|| {
-            let paused = self.bot_of(terminal).is_some_and(|b| b.paused);
-            let locked = (mode == Mode::ViewOnly).then_some(mark.as_ref().map_or(if paused { "Paused" } else { "View only" }, crate::handoff::Mark::composer));
+            let locked = (mode == Mode::ViewOnly).then_some(mark.as_ref().map_or("View only", crate::handoff::Mark::composer));
             self.prompt_face(terminal, agent, locked, cx)
         });
         let held = self.chats.views.get(&agent.id).map(|v| {

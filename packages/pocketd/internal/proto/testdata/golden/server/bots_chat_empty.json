@@ -1,0 +1,8 @@
+{
+  "type": "bots.chat",
+  "id": "ch",
+  "botId": "b1",
+  "threadId": "bt1",
+  "messages": [],
+  "older": false
+}

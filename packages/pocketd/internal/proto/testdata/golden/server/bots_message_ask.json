@@ -1,0 +1,44 @@
+{
+  "type": "bots.message",
+  "botId": "b1",
+  "message": {
+    "id": "ask_r1",
+    "seq": 11,
+    "threadId": "bt1",
+    "main": true,
+    "from": "bot",
+    "kind": "ask",
+    "at": 12,
+    "ask": {
+      "requestId": "r1",
+      "agentId": "a2",
+      "toolName": "AskUserQuestion",
+      "detail": {
+        "kind": "other",
+        "name": "AskUserQuestion",
+        "input": {
+          "questions": [
+            {
+              "question": "Behind a flag?",
+              "options": [
+                {
+                  "label": "Yes"
+                },
+                {
+                  "label": "No"
+                }
+              ]
+            }
+          ]
+        }
+      }
+    },
+    "closed": true,
+    "answer": {
+      "decision": "allow",
+      "answers": {
+        "Behind a flag?": "Yes"
+      }
+    }
+  }
+}

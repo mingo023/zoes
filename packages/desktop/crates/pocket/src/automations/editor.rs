@@ -5,7 +5,7 @@ use super::starters::STARTERS;
 use super::{Automations, AutomationsEvent, Menu};
 use crate::chat::composer::{INPUT_LINE_HEIGHT, INPUT_TEXT_SIZE, frame};
 use crate::composer::launch::access_row;
-use crate::composer::{Composer, ComposerEvent};
+use crate::composer::{Composer, ComposerEvent, under_pill};
 use crate::desktop::chrome::pill;
 use crate::modals::new_session::listed_branches;
 use crate::modals::new_session::picker::{menu_input, pick_head};
@@ -259,7 +259,7 @@ impl Automations {
             .pb(px(7.))
             .children(self.chips.as_ref().map(|chips| c.update(cx, |c, cx| c.access_chip(&pick, project.clone(), &chips.access, cx))))
             .child(div().flex_1())
-            .children(self.chips.as_ref().map(|chips| c.update(cx, |c, cx| c.model_pill(&chips.launch, cx))));
+            .children(self.chips.as_ref().map(|chips| c.update(cx, |c, cx| c.model_pill(&chips.launch, under_pill, cx))));
         frame(!v.prompt.trim().is_empty())
             .on_mouse_down(MouseButton::Left, move |_, window, cx| prompt.update(cx, |s, cx| s.focus(window, cx)))
             .child(div().pt(px(5.)).px(px(5.)).child(textarea))

@@ -58,7 +58,7 @@ pub(crate) enum Dialog {
 
 impl Desktop {
     pub(super) fn open_bot_dialog(&mut self, dialog: Dialog, window: &mut Window, cx: &mut Context<Self>) {
-        let title = |d: &Self, id: &str| d.agents.get(id).map(|a| d.thread_title(a)).unwrap_or_default();
+        let title = |d: &Self, id: &str| d.thread_now(id).map(|t| t.title()).unwrap_or_default();
         let (name, text, hints) = match &dialog {
             Dialog::New(_) => (String::new(), String::new(), ["Scout", "Take bug reports, find the cause and fix them"]),
             Dialog::Automation { was, .. } => {
@@ -133,15 +133,11 @@ impl Desktop {
                 self.store.save();
             }
             Dialog::Rename(id) => {
-                if let Some(tree) = self.agents.get(&id).map(|a| a.tree.clone()) {
-                    self.outbox.rename(&tree, &name);
-                    self.agents.set_name(&tree, &name);
-                }
+                self.ask_thread(Verb::ThreadRename { thread_id: id, title: name }, cx);
             }
             Dialog::Delete(bot) => self.delete_bot(&bot, cx),
             Dialog::DeleteThread(id) => {
-                self.bots.thread.take_if(|t| *t == id);
-                self.ask_thread(Verb::ThreadDelete { agent_id: id }, cx);
+                self.ask_thread(Verb::ThreadDelete { thread_id: id }, cx);
             }
         }
         self.close_overlay(window, cx);

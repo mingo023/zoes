@@ -1,10 +1,10 @@
 use super::logic::{Phase, Tab, Tabs};
 use super::menu::Menu;
-use super::panel::empty;
 use super::threads::mark;
 use crate::desktop::chrome::drag_area;
 use crate::desktop::{Desktop, caption};
 use crate::mascot::{STILL, face, mascot};
+use crate::panels::strip::close_over;
 use agents::bots::Bot;
 use gpui_kit::component::tooltip::Tooltip;
 use gpui_kit::prelude::FluentBuilder as _;
@@ -12,11 +12,12 @@ use gpui_kit::*;
 use theme::*;
 
 const TAB_MAX: f32 = 240.;
+/// A thread's tab narrows down to this before the row scrolls.
+const TAB_MIN: f32 = 128.;
 
 impl Desktop {
     /// The Bots page: one bot's tabs and chat, with its panel beside them.
     pub(crate) fn bots_page(&mut self, window: &mut Window, cx: &mut Context<Self>) -> Div {
-        self.land_bot(window, cx);
         self.name_bot_field(window, cx);
         let bot = self.bot_shown().cloned();
         let (strip, body, panel) = match bot {
@@ -43,6 +44,8 @@ impl Desktop {
             .flex()
             .items_center()
             .gap(px(2.))
+            .border_b_1()
+            .border_color(SEPARATOR)
             .children(toggle)
             .children(title.map(|t| div().px(px(10.)).text_size(px(13.)).font_weight(FontWeight::MEDIUM).child(i18n::t(t))))
             .child(caption::drag_space(div().flex_1().self_stretch()));
@@ -76,14 +79,14 @@ impl Desktop {
     }
 
     fn bot_strip(&self, bot: &Bot, tabs: &Tabs, cx: &mut Context<Self>) -> Div {
-        let (pad, toggle) = self.bar_start(6., cx);
+        let (pad, toggle) = self.bar_start(12., cx);
         let items: Vec<AnyElement> = tabs.iter().enumerate().map(|(i, t)| self.bot_tab(i, t, t == tabs.at(), bot, cx).into_any_element()).collect();
         let open = self.bots.menu == Some(Menu::NewTab);
         let plus = ui::icon_button_sized("bot-new-tab", "plus", 24., TEXT_2)
             .when(open, |d| d.bg(FILL_3))
             .when(!open, |d| d.tooltip(|window, cx| Tooltip::new(i18n::t("Open a tab")).build(window, cx)));
         let plus = self.hang_bot_menu(Menu::NewTab, plus, 30., false, cx).flex_none();
-        let side = !self.store.bots.side_shut;
+        let side = self.bot_panel_open();
         let toggle_side = ui::icon_button_sized("bot-panel-toggle", "sidebar-right", 24., if side { TEXT } else { TEXT_2 })
             .when(side, |d| d.bg(FILL_2))
             .tooltip(move |window, cx| Tooltip::new(i18n::t(if side { "Hide panel" } else { "Show panel" })).build(window, cx))
@@ -96,53 +99,57 @@ impl Desktop {
             .flex()
             .items_center()
             .gap(px(2.))
+            .border_b_1()
+            .border_color(SEPARATOR)
             .children(toggle)
-            .children(items)
-            .child(plus)
+            .child(div().id("bot-tabs").min_w_0().flex().items_center().gap(px(2.)).overflow_x_scroll().track_scroll(&self.bots.strip).children(items))
+            .child(plus.ml(px(2.)))
             .child(caption::drag_space(div().flex_1().self_stretch()))
             .child(toggle_side);
         with_caption(bar)
     }
 
     fn bot_tab(&self, i: usize, tab: &Tab, on: bool, bot: &Bot, cx: &mut Context<Self>) -> Stateful<Div> {
-        let (lead, label) = match tab {
-            Tab::Chat => (face(18.).into_any_element(), bot.name.clone()),
-            Tab::Prs => (icon("pull-request", 14., TEXT_2).into_any_element(), i18n::t("Pull requests").to_string()),
-            Tab::Changes => (icon("branch", 14., TEXT_2).into_any_element(), i18n::t("Changes").to_string()),
+        let ink = if on { TEXT } else { TEXT_2 };
+        let glyph = |name: &str| icon(name, 14., ink).into_any_element();
+        let (lead, label, state) = match tab {
+            Tab::Chat => (face(16.).into_any_element(), bot.name.clone(), None),
+            Tab::Prs => (glyph("pull-request"), i18n::t("Pull requests").to_string(), None),
+            Tab::Changes => (glyph("branch"), i18n::t("Changes").to_string(), None),
             Tab::Thread(id) => {
-                let a = self.agents.get(id);
-                let phase = a.map_or(Phase::Idle, |a| Phase::of(a, self.agents.bots.done(id), self.bot_online(bot)));
-                (mark(("bot-tab-mark", i), phase, 14.), a.map(|a| self.thread_title(a)).unwrap_or_default())
+                let now = self.thread_now(id);
+                let phase = now.map(|t| t.phase).filter(|p| !matches!(p, Phase::Idle | Phase::Done));
+                (glyph("conversation"), now.map(|t| t.title()).unwrap_or_default(), phase.map(|p| mark(("bot-tab-mark", i), p, 14.)))
             }
         };
         let (open, close, middle) = (tab.clone(), tab.clone(), tab.clone());
         let shuts = *tab != Tab::Chat;
         let shut = shuts.then(|| {
-            ui::control(div().id(("bot-tab-close", i)))
+            let button = ui::control(div().id(("bot-tab-close", i)))
                 .size(px(18.))
                 .flex()
                 .flex_none()
                 .items_center()
                 .justify_center()
                 .rounded(px(5.))
-                .when(!on, |d| d.invisible().group_hover("bot-tab", |s| s.visible()))
                 .hover(|s| s.bg(FILL_3))
                 .child(icon("x", 11., TEXT_3))
                 .on_click(cx.listener(move |this, _: &ClickEvent, window, cx| {
                     cx.stop_propagation();
                     this.close_bot_tab(&close, window, cx);
-                }))
+                }));
+            close_over(button, if on { FILL_3 } else { FILL_1 }).invisible().group_hover("bot-tab", |s| s.visible())
         });
         ui::control(div().id(("bot-tab", i)))
             .group("bot-tab")
+            .relative()
             .h(px(28.))
-            .min_w_0()
+            .map(|d| if matches!(tab, Tab::Thread(_)) { d.min_w(px(TAB_MIN)) } else { d.flex_none() })
             .max_w(px(TAB_MAX))
-            .pl(px(8.))
-            .pr(px(if shuts { 5. } else { 9. }))
+            .px(px(8.))
             .flex()
             .items_center()
-            .gap(px(7.))
+            .gap(px(6.))
             .rounded(px(7.))
             .cursor_pointer()
             .text_size(px(13.))
@@ -150,7 +157,8 @@ impl Desktop {
             .when(on, |d| d.bg(FILL_3).text_color(TEXT))
             .when(!on, |d| d.text_color(TEXT_2).hover(|s| s.bg(FILL_1).text_color(TEXT_BODY)))
             .child(lead)
-            .child(div().min_w_0().truncate().child(label))
+            .child(div().flex_1().min_w_0().truncate().child(label))
+            .children(state)
             .children(shut)
             .on_click(cx.listener(move |this, _: &ClickEvent, window, cx| this.open_bot_tab(open.clone(), window, cx)))
             .on_mouse_down(MouseButton::Middle, cx.listener(move |this, _: &MouseDownEvent, window, cx| this.close_bot_tab(&middle, window, cx)))
@@ -159,10 +167,7 @@ impl Desktop {
     fn bot_body(&mut self, bot: &Bot, tab: &Tab, window: &mut Window, cx: &mut Context<Self>) -> AnyElement {
         match tab {
             Tab::Chat => self.bot_main_chat(bot, window, cx),
-            Tab::Thread(id) => match self.agents.get(id).cloned() {
-                Some(a) => self.thread_view(&a, bot, true, window, cx).into_any_element(),
-                None => div().into_any_element(),
-            },
+            Tab::Thread(id) => self.thread_view(id, bot, window, cx).into_any_element(),
             Tab::Prs => self.bot_prs(bot, cx),
             Tab::Changes => self.bot_changes(bot, cx),
         }
@@ -180,12 +185,7 @@ impl Desktop {
         } else {
             None
         };
-        let Some(terminal) = self.agents.get(&bot.agent_id).map(|a| a.terminal_id.clone()) else {
-            let hint = i18n::tf("{}'s chat shows here once it has started.", &[&bot.name]);
-            return div().flex_1().min_h_0().flex().flex_col().children(note).child(empty("conversation", "Starting…", hint)).into_any_element();
-        };
-        let chat = self.bot_chat(terminal, window, cx);
-        div().flex_1().min_h_0().flex().flex_col().children(note).child(chat).into_any_element()
+        div().flex_1().min_h_0().flex().flex_col().children(note).child(self.bot_talk(bot, "", window, cx)).into_any_element()
     }
 }
 
@@ -216,6 +216,6 @@ fn banner(glyph: &str, text: String) -> Div {
 }
 
 /// A button the size a panel's rows take.
-pub(super) fn small(id: impl Into<ElementId>, v: ui::Variant, label: &str) -> Stateful<Div> {
-    ui::button(id, v, None, label.to_string()).h(px(28.)).rounded(px(14.)).text_size(px(12.5))
+pub(super) fn small(id: impl Into<ElementId>, v: ui::Variant, label: impl IntoElement) -> Stateful<Div> {
+    ui::button(id, v, None, label).h(px(28.)).rounded(px(14.)).text_size(px(12.5))
 }

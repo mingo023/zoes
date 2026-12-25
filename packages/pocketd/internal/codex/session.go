@@ -324,14 +324,15 @@ func (s *Session) run(f func()) {
 
 func (s *Session) Notify(method string, params json.RawMessage) {
 	var p struct {
-		ThreadID   string          `json:"threadId"`
-		Item       item            `json:"item"`
-		Turn       turn            `json:"turn"`
-		ItemID     string          `json:"itemId"`
-		Delta      string          `json:"delta"`
-		ThreadName *string         `json:"threadName"`
-		RequestID  json.RawMessage `json:"requestId"`
-		TokenUsage struct {
+		ThreadID     string          `json:"threadId"`
+		Item         item            `json:"item"`
+		Turn         turn            `json:"turn"`
+		ItemID       string          `json:"itemId"`
+		Delta        string          `json:"delta"`
+		SummaryIndex int             `json:"summaryIndex"`
+		ThreadName   *string         `json:"threadName"`
+		RequestID    json.RawMessage `json:"requestId"`
+		TokenUsage   struct {
 			Last struct {
 				TotalTokens int64 `json:"totalTokens"`
 			} `json:"last"`
@@ -362,6 +363,17 @@ func (s *Session) Notify(method string, params json.RawMessage) {
 			s.streamed[p.ItemID] = held
 			if text != "" {
 				s.sink.Apply(timeline.Event{Kind: "assistant_text", Text: text})
+			}
+		case "item/reasoning/summaryTextDelta", "item/reasoning/summaryPartAdded":
+			if s.midTurn && !s.live[p.ItemID] {
+				return
+			}
+			text := p.Delta
+			if method == "item/reasoning/summaryPartAdded" && p.SummaryIndex > 0 {
+				text = "\n"
+			}
+			if text != "" {
+				s.sink.Apply(timeline.Event{Kind: "thinking_draft", Text: text, Draft: p.ItemID})
 			}
 		case "turn/started":
 			s.turning, s.begun = true, false

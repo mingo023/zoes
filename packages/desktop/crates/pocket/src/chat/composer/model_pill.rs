@@ -233,7 +233,7 @@ impl Desktop {
     /// The lines `viewed` lists that hold `query`, the model the agent runs among them and checked.
     fn chat_listed(&self, agent: &Summary, viewed: &str, query: &str, project: Option<&str>) -> Listed {
         let own = self.offered_models(&agent.provider);
-        let lines = self.model_lines(viewed, if viewed == agent.provider { unlisted_running(agent, own) } else { "" }, query, project);
+        let lines = self.model_lines(viewed, if viewed == agent.provider { unlisted_running(agent, own) } else { "" }, query, project, false);
         Listed { on: running_line(&lines, agent, own), lines }
     }
 

@@ -99,9 +99,9 @@
 import { appendFileSync, mkdirSync, readdirSync, readFileSync, realpathSync, rmSync, statSync, writeFileSync } from "node:fs";
 import { createConnection, createServer, type Socket } from "node:net";
 import { dirname, join } from "node:path";
-import { BOT_AGENTS, botPr, botVerbs } from "./bots.ts";
+import { BOT_AGENTS, BOT_ASKS, botPr, botVerbs } from "./bots.ts";
 
-// FIXTURE_BOTS=1 has three bots, with Scout's four threads on worktrees of their own, a memory, an automation and `gh` knowing their pull requests; 2 has none yet.
+// FIXTURE_BOTS=1 has three bots, with Scout's five threads on worktrees of their own, a memory, an automation and `gh` knowing their pull requests; 2 has none yet; rich has messages with links, quotes, code, tables and diagrams (bots-rich.ts), worst the longest and oddest values (bots-worst.ts), and FIXTURE_THREADS=n finished threads more.
 
 // In the order every list shows them, as agents::providers::ALL holds them.
 const PROVIDER_IDS = ["claude", "codex", "cursor", "grok", "opencode", "pi", "omp", "fx", "hermes", "antigravity", "copilot", "kimi", "cline", "vibe"] as const;
@@ -199,7 +199,7 @@ if (!scenario || !arg) throw new Error(`usage: bun fixture.ts <${Object.keys(SCE
 for (let i = 0; i < Number(process.env.FIXTURE_SESSIONS ?? 0); i++)
   scenario.agents.push({ id: `load${i}`, title: `Load session ${i}`, provider: i % 2 ? "claude" : "codex", repo: scenario.repos[i % scenario.repos.length], branch: `load/s${i}`, status: i % 3 ? "idle" : "running", ago: i });
 const BOTS = process.env.FIXTURE_BOTS;
-if (BOTS === "1") scenario.agents.push(...(BOT_AGENTS as Agent[]).map((a) => (a.repo ? a : { ...a, cwd: join(arg, "pocket", "bots", a.botId!) })));
+if (BOTS && BOTS !== "2") scenario.agents.push(...(BOT_AGENTS as Agent[]).map((a) => (a.repo ? a : { ...a, cwd: join(arg, "pocket", "bots", a.botId!) })));
 rmSync(arg, { recursive: true, force: true });
 mkdirSync(join(arg, "pocket"), { recursive: true });
 // git reports worktree paths resolved (/tmp → /private/tmp); agent cwds must match them.
@@ -2111,7 +2111,7 @@ const drive = async (agentId: string, dark: boolean) => {
   }
 };
 
-const bots = botVerbs(BOTS === "1", repoPath("app-android"), now);
+const bots = botVerbs(!!BOTS && BOTS !== "2", repoPath("app-android"), now);
 // A bot's main chat, once bots.create made the bot.
 const create = (id: string, botId: string, title: string) => {
   const at = join(pocket, "bots", botId);
@@ -2154,7 +2154,7 @@ Bun.serve({
         const none = process.env.FIXTURE_NO_AUTOMATIONS === "1";
         const [botAutomations, botRuns] = BOTS && f.caps?.includes("bots.v3") ? bots.automations() : [[], []];
         ws.send(JSON.stringify({ type: "automations", automations: none ? [] : [...AUTOMATIONS, ...botAutomations], runs: none ? [] : [...RUNS, ...botRuns] }));
-        if (BOTS) ws.send(JSON.stringify(bots.list()));
+        if (BOTS) [bots.list(), ...bots.doing()].forEach((m) => ws.send(JSON.stringify(m)));
         if (boardMode === "loading") setTimeout(() => ws.send(boardSnapshot()), 8000);
         else ws.send(boardSnapshot());
         if (!process.env.FIXTURE_NO_HOSTS) ws.send(JSON.stringify({ type: "host.list", hosts }));
@@ -2176,10 +2176,11 @@ Bun.serve({
         }
         for (const a of scenario.agents.filter((a) => a.waiting)) {
           if (boardMode === "question" && a.id === "fix") ask(ws, a.id, "question");
+          else if (BOT_ASKS[a.id]) ws.send(JSON.stringify({ type: "permission.request", request: BOT_ASKS[a.id] }));
           else ws.send(JSON.stringify({ type: "permission.request", request: { requestId: `ask-${a.id}`, agentId: a.id, toolName: "Bash", detail: { kind: "shell", command: a.waiting } } }));
         }
       }
-      if (BOTS && bots.verb(f, (msg) => ws.send(JSON.stringify(msg)), create)) return;
+      if (BOTS && bots.verb(f, (msg) => ws.send(JSON.stringify(msg)), create, (id, status) => update(ws, id, status))) return;
       if (moveVerb(ws,f)) return;
       if (process.env.FIXTURE_SIM_URL && f.type === "sim.open") {
         ws.send(JSON.stringify({ type: "sim.opened", id: f.id, url: process.env.FIXTURE_SIM_URL }));
@@ -2492,6 +2493,7 @@ Bun.serve({
           item(ws,request.agentId,{id:`grant-${Date.now()}`,kind:"notice",origin:`machine-grant:${request.machine.machineId}`,text:`Claude can use ${request.machine.machineName} for zoes`});
         }
         machineAsks.delete(f.requestId);
+        if (BOTS) update(ws, f.requestId.replace(/^ask-/, ""), "working");
       }
     },
   },

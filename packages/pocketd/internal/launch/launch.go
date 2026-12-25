@@ -4,7 +4,6 @@ package launch
 
 import (
 	"bytes"
-	"cmp"
 	"context"
 	"fmt"
 	"log"
@@ -228,13 +227,18 @@ func (l *Launcher) create(w Who, s proto.LaunchSpec, progress func(step, note st
 		if l.MCPFlags != nil {
 			argv = append(argv, l.MCPFlags(id, s.Provider)...)
 		}
-		if bot := cmp.Or(s.Bot, s.BotThread); bot != "" {
+		if s.Bot != "" || s.BotThread != "" {
+			bot := s.Bot
+			if s.BotThread != "" {
+				b, _ := l.Bots.ThreadsBot(s.BotThread)
+				bot = b.ID
+			}
 			flags, err := l.Bots.Flags(bot, s.Provider, s.Bot == "")
 			if err != nil {
 				return Result{Err: fail("bot_unavailable", err.Error())}
 			}
-			argv = append(argv, flags...)
-			l.Bots.Starting(id, bot, s.Bot == "")
+			argv = slices.Concat(argv, flags, thinksAloud(s.Provider, argv))
+			l.Bots.Starting(id, bot, s.BotThread)
 		}
 		argv = Piped(l.d.Exe, argv)
 	}
@@ -274,6 +278,10 @@ func (l *Launcher) create(w Who, s proto.LaunchSpec, progress func(step, note st
 	creating(Creating{Terminal: id, Cwd: cwd, Setup: setup != ""})
 	r := l.wait(t, id, exits, clis[s.Provider].attaches(s), progress)
 	r.Cwd = cwd
+	if r.Err == nil && (s.Bot != "" || s.BotThread != "") && l.Bots.ID(r.AgentID) == "" {
+		t.Close()
+		return Result{TerminalID: id, Err: fail("bot_unavailable", "It was deleted before it started")}
+	}
 	if r.Err == nil && s.Prompt != "" && Chat(s) {
 		if a, err := l.d.Agents.Get(r.AgentID); err == nil {
 			if err := a.Driver().Prompt(s.Prompt); err != nil {
@@ -624,7 +632,7 @@ func (l *Launcher) ResumeCmd(saved state.Terminal) (string, []string, string) {
 	return resumeCmd(saved, l.set.AgentArgs(saved.Provider), shellenv.LoginShell(), l.d.Exe, account, flags, func(p string) (string, bool) { return l.find(p, env) })
 }
 
-// botFlags bring a bot's session back knowing its soul and memory. One that can't have them still comes back, so its
+// botFlags bring a bot's session back with its instructions. One that can't have them still comes back, so its
 // conversation isn't lost.
 func (l *Launcher) botFlags(saved state.Terminal) []string {
 	if l.Bots == nil {
@@ -636,13 +644,13 @@ func (l *Launcher) botFlags(saved state.Terminal) []string {
 	}
 	if saved.Fresh || saved.SwitchingProvider {
 		// Its conversation never heard the notes before this.
-		l.Bots.Told(saved.AgentID)
+		l.Bots.Forgot(saved.AgentID)
 	}
 	flags, err := l.Bots.Flags(b.ID, saved.Provider, b.AgentID != saved.AgentID)
 	if err != nil {
 		log.Printf("bot %s came back without its instructions: %v", b.ID, err)
 	}
-	return flags
+	return append(flags, thinksAloud(saved.Provider, l.set.AgentArgs(saved.Provider).Resume)...)
 }
 
 // AgentTab is Daemon.AgentTab: argv wrapped as a launch wraps its agent,

@@ -1,0 +1,82 @@
+# What a bot does as it works: its thoughts and tools under the message just sent, which the chat makes just that much room for; then its reply. Then the model's menu, a thread at work, and a chat with little in it.
+fixture sessions
+env FIXTURE_BOTS=1
+click #nav-bots
+wait 1500
+shot work-idle
+click #talk-b1 #input-state
+type Take your time with the upload one, and tell me what you find
+shot work-typed
+key enter
+wait 1
+shot work-glides
+wait 400
+shot work-thinks
+wait 1300
+shot work-tool
+wait 1700
+shot work-long
+wait 1000
+shot work-goes-on
+wait 1500
+shot work-replied
+wait 900
+shot work-rests
+models-sample
+models-picked
+click #composer-model
+wait 400
+shot work-models
+move #composer-model-row-1
+wait 300
+shot work-effort
+click #claude
+click #composer-model-row-2
+wait 500
+shot work-model-picked
+click #composer-model
+wait 300
+type son
+wait 300
+shot work-model-search
+key escape
+wait 200
+type The keys are back
+shot work-keys-back
+click #thread-bt-crash
+wait 1200
+shot work-thread
+dark
+wait 400
+shot work-thread-dark
+click #bot-b2
+wait 900
+scroll #talk-b2 0 900
+wait 500
+shot work-far
+click #talk-b2 #input-state
+type Take your time.
+key shift-enter
+type A second line, which is long enough to wrap in the box, since a person writing to a bot says more than a few words at once
+key shift-enter
+type And a third
+shot work-lines
+key enter
+wait 1500
+shot work-from-far
+wait 400
+click #bots-new
+wait 600
+type Echo
+click #bot-dialog-go
+wait 1500
+shot work-hello
+click #bot-starter-0
+wait 300
+shot work-starter
+type  Take your time.
+key enter
+wait 1
+shot work-first
+wait 1500
+shot work-first-tool

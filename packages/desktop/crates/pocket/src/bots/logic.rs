@@ -1,7 +1,9 @@
 use crate::status::Status;
 use agents::Summary;
 use agents::automations::Schedule;
-use agents::bots::{Bot, MemoryLine};
+use agents::bot_chat::{From, Message};
+use agents::bots::{MemoryLine, Thread};
+use std::collections::HashSet;
 
 /// How a thread is going, most urgent first.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord)]
@@ -16,20 +18,17 @@ pub(crate) enum Phase {
 }
 
 impl Phase {
-    /// `done` is the user's own mark, which work or a question after it outranks.
-    pub(crate) fn of(a: &Summary, done: bool, online: bool) -> Phase {
-        match Status::of(a) {
-            _ if !online => {
-                if done {
-                    Phase::Done
-                } else {
-                    Phase::Away
-                }
-            }
+    /// The mark `done` is outranked by work or a question after it.
+    fn of(thread: &Thread, session: Option<&Summary>, online: bool) -> Phase {
+        match session.and_then(Status::of) {
+            _ if !online && !thread.done => Phase::Away,
+            _ if !online => Phase::Done,
             Some(Status::NeedsYou) => Phase::Needs,
             Some(Status::Working) => Phase::Working,
-            _ if done => Phase::Done,
+            _ if thread.done => Phase::Done,
             Some(Status::Failed) => Phase::Failed,
+            None if !thread.error.is_empty() => Phase::Failed,
+            None if thread.agent_id.is_empty() => Phase::Working,
             _ => Phase::Idle,
         }
     }
@@ -69,20 +68,82 @@ impl Section {
     }
 }
 
-/// `bot`'s threads, the one that moved last first.
-pub(crate) fn threads<'a>(list: &'a [Summary], bot: &Bot) -> Vec<&'a Summary> {
-    let mut threads: Vec<&Summary> = list.iter().filter(|a| a.bot_id == bot.id && a.id != bot.agent_id).collect();
-    threads.sort_by_key(|a| std::cmp::Reverse(a.updated_at));
-    threads
+/// A row of the panel's list of threads.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub(crate) enum ThreadRow {
+    Head(Section, usize),
+    /// By its place among the bot's threads.
+    Thread(usize),
 }
 
-/// The bot that session `id` works for, itself or through the sessions that delegated it.
-pub(crate) fn bot_behind<'a>(list: &'a [Summary], id: &str) -> Option<&'a str> {
+/// The threads in `phases` under their sections, without those of the `folded` ones.
+pub(crate) fn thread_rows(phases: &[Phase], folded: &HashSet<Section>) -> Vec<ThreadRow> {
+    let mut rows = Vec::new();
+    for section in Section::ALL {
+        let held: Vec<usize> = (0..phases.len()).filter(|i| phases[*i].section() == section).collect();
+        if held.is_empty() {
+            continue;
+        }
+        rows.push(ThreadRow::Head(section, held.len()));
+        if !folded.contains(&section) {
+            rows.extend(held.into_iter().map(ThreadRow::Thread));
+        }
+    }
+    rows
+}
+
+/// A thread as it is now, with the session that runs it once that has started.
+#[derive(Clone, Copy)]
+pub(crate) struct ThreadNow<'a> {
+    pub(crate) thread: &'a Thread,
+    pub(crate) session: Option<&'a Summary>,
+    pub(crate) phase: Phase,
+}
+
+impl<'a> ThreadNow<'a> {
+    pub(crate) fn new(thread: &'a Thread, session: Option<&'a Summary>, online: bool) -> Self {
+        Self { thread, session, phase: Phase::of(thread, session, online) }
+    }
+
+    pub(crate) fn title(&self) -> String {
+        let named = Some(self.thread.title.clone()).filter(|t| !t.trim().is_empty());
+        let named = named.or_else(|| self.session.map(crate::status::title).filter(|t| !t.trim().is_empty()));
+        named.unwrap_or_else(|| i18n::t("New thread").into())
+    }
+
+    /// When it last moved, in unix ms.
+    pub(crate) fn moved_at(&self) -> i64 {
+        self.session.map_or(self.thread.created_at, |a| a.updated_at)
+    }
+
+    /// Whether it ended a turn the user hasn't looked at.
+    pub(crate) fn unread(&self) -> bool {
+        self.phase == Phase::Idle && self.session.is_some_and(|a| a.status == "done")
+    }
+
+    /// Why it failed.
+    pub(crate) fn error(&self) -> &'a str {
+        self.session.map_or(self.thread.error.as_str(), |a| a.error.as_str())
+    }
+}
+
+/// How long an agent has worked `since`, in unix ms; `None` in the first minute.
+pub(crate) fn run_time(since: i64, now: i64) -> Option<String> {
+    match (now - since) / 60_000 {
+        ..1 => None,
+        m if m < 60 => Some(i18n::tf("{}m", &[&m.to_string()])),
+        m if m < 24 * 60 => Some(i18n::tf("{}h", &[&(m / 60).to_string()])),
+        m => Some(i18n::tf("{}d", &[&(m / (24 * 60)).to_string()])),
+    }
+}
+
+/// The session of a bot that `id` is, or that works through the sessions that delegated `id`.
+pub(crate) fn bot_session<'a>(list: &'a [Summary], id: &str) -> Option<&'a Summary> {
     let find = |id: &str| list.iter().find(|a| a.id == id);
     let mut at = find(id)?;
     for _ in 0..list.len() {
         if !at.bot_id.is_empty() {
-            return Some(&at.bot_id);
+            return Some(at);
         }
         at = find(&at.parent)?;
     }
@@ -103,12 +164,15 @@ pub(crate) enum Line {
     Said(String),
 }
 
-/// `chat` is the main chat, `phases` its threads' and `asks` what the first waiting one asks.
-pub(crate) fn line(online: bool, paused: bool, chat: Option<&Summary>, phases: &[Phase], ask: Option<String>) -> Line {
+/// A line of markdown without its marks, for a place that draws none.
+fn plain(line: &str) -> String {
+    line.trim_start_matches(['#', '>', ' ']).trim_start_matches("- ").replace("**", "").replace('`', "")
+}
+
+/// `status` is the main chat's and `last` what was said in it last, `phases` its threads' and `ask` what the first waiting one asks.
+pub(crate) fn line(online: bool, paused: bool, status: Option<Status>, last: Option<&Message>, phases: &[Phase], ask: Option<String>) -> Line {
     let need = phases.iter().filter(|p| p.wants_you()).count();
     let running = phases.iter().filter(|p| **p == Phase::Working).count();
-    let status = chat.and_then(Status::of);
-    let recap = chat.map(|a| &a.recap);
     match (online, paused, need, ask) {
         (false, ..) => Line::Offline,
         (_, true, ..) => Line::Paused,
@@ -116,10 +180,10 @@ pub(crate) fn line(online: bool, paused: bool, chat: Option<&Summary>, phases: &
         (_, _, 1.., _) => Line::Need(need),
         _ if status == Some(Status::Working) => Line::Replying,
         _ if running > 0 => Line::Running(running),
-        _ => match recap {
-            Some(r) if !r.said.is_empty() => Line::Said(crate::util::first_line(&r.said)),
-            Some(r) if !r.asked.is_empty() => Line::You(crate::util::first_line(&r.asked)),
-            _ => Line::Said(String::new()),
+        _ => match last {
+            Some(m) if m.from == From::User => Line::You(crate::util::first_line(&m.text)),
+            Some(m) => Line::Said(plain(&crate::util::first_line(&m.text))),
+            None => Line::Said(String::new()),
         },
     }
 }
@@ -127,7 +191,7 @@ pub(crate) fn line(online: bool, paused: bool, chat: Option<&Summary>, phases: &
 #[derive(Clone, Debug, PartialEq, Eq, Hash)]
 pub(crate) enum Tab {
     Chat,
-    /// By the thread's agent id.
+    /// By the thread's id.
     Thread(String),
     Prs,
     Changes,
@@ -155,8 +219,8 @@ impl Tabs {
         &self.open[self.at]
     }
 
-    pub(crate) fn has(&self, tab: &Tab) -> bool {
-        self.open.contains(tab)
+    pub(crate) fn index(&self) -> usize {
+        self.at
     }
 
     /// Goes to `tab`, opened last if it wasn't.
@@ -264,59 +328,71 @@ impl When {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use agents::Recap;
 
     fn agent(id: &str, bot: &str, status: &str) -> Summary {
         Summary { id: id.into(), bot_id: bot.into(), status: status.into(), attached: true, ..Default::default() }
     }
 
     #[test]
-    fn a_bots_threads_are_its_sessions_but_the_main_chat_the_latest_first() {
-        let bot = Bot { id: "b1".into(), agent_id: "a1".into(), ..Default::default() };
-        let at = |a: Summary, updated_at| Summary { updated_at, ..a };
-        let list = [
-            agent("a1", "b1", "idle"),
-            at(agent("a2", "b1", "idle"), 5),
-            agent("a3", "b2", "idle"),
-            at(agent("a4", "b1", "working"), 9),
-            agent("a5", "", "idle"),
-        ];
-        assert_eq!(threads(&list, &bot).iter().map(|a| a.id.as_str()).collect::<Vec<_>>(), ["a4", "a2"]);
+    fn a_thread_nobody_named_yet_still_has_a_name() {
+        let (blank, session) = (Thread { title: " ".into(), ..Default::default() }, Summary { title: "Fix it".into(), ..agent("a", "b", "idle") });
+        assert_eq!(ThreadNow::new(&blank, None, true).title(), "New thread");
+        assert_eq!(ThreadNow::new(&blank, Some(&session), true).title(), "Fix it");
     }
 
     #[test]
     fn a_session_a_thread_delegated_to_belongs_to_its_bot() {
         let child = |id: &str, parent: &str| Summary { parent: parent.into(), relationship: "subagent".into(), ..agent(id, "", "idle") };
         let list = [agent("a1", "b1", "idle"), child("c1", "a1"), child("c2", "c1"), child("x1", "x2"), child("x2", "x1")];
-        assert_eq!([bot_behind(&list, "a1"), bot_behind(&list, "c2"), bot_behind(&list, "x1")], [Some("b1"), Some("b1"), None]);
+        let of = |id: &str| bot_session(&list, id).map(|a| a.id.as_str());
+        assert_eq!([of("a1"), of("c2"), of("x1")], [Some("a1"), Some("a1"), None]);
     }
 
     #[test]
     fn a_thread_marked_done_is_done_until_it_works_or_asks_again() {
-        let of = |status: &str, done| Phase::of(&agent("a", "b", status), done, true);
+        let thread = |done| Thread { agent_id: "a".into(), done, ..Default::default() };
+        let of = |status: &str, done| Phase::of(&thread(done), Some(&agent("a", "b", status)), true);
         assert_eq!([of("idle", true), of("done", true), of("working", true), of("needsYou", true)], [Phase::Done, Phase::Done, Phase::Working, Phase::Needs]);
         assert_eq!([of("idle", false), of("done", false)], [Phase::Idle, Phase::Idle]);
-        assert_eq!(Phase::of(&Summary { failed: true, ..agent("a", "b", "done") }, false, true), Phase::Failed);
-        assert_eq!(Phase::of(&agent("a", "b", "working"), false, false), Phase::Away);
-        assert_eq!(Phase::of(&Summary { attached: false, ..agent("a", "b", "idle") }, false, true), Phase::Idle);
+        assert_eq!(Phase::of(&thread(false), Some(&Summary { failed: true, ..agent("a", "b", "done") }), true), Phase::Failed);
+        assert_eq!(Phase::of(&thread(false), Some(&agent("a", "b", "working")), false), Phase::Away);
+        assert_eq!(Phase::of(&thread(false), Some(&Summary { attached: false, ..agent("a", "b", "idle") }), true), Phase::Idle);
+    }
+
+    #[test]
+    fn a_thread_without_a_session_is_starting_unless_it_never_will_or_has_closed() {
+        let of = |t: Thread| Phase::of(&t, None, true);
+        assert_eq!(of(Thread::default()), Phase::Working);
+        assert_eq!(of(Thread { error: "no git here".into(), ..Default::default() }), Phase::Failed);
+        assert_eq!(of(Thread { agent_id: "gone".into(), ..Default::default() }), Phase::Idle);
+    }
+
+    #[test]
+    fn threads_are_listed_by_what_they_need_and_a_folded_section_keeps_its_count() {
+        let phases = [Phase::Done, Phase::Working, Phase::Failed, Phase::Done, Phase::Working];
+        let rows = thread_rows(&phases, &HashSet::from([Section::Done]));
+        let (head, row) = (ThreadRow::Head, ThreadRow::Thread);
+        assert_eq!(rows, [head(Section::Needs, 1), row(2), head(Section::Working, 2), row(1), row(4), head(Section::Done, 2)]);
+        assert!(thread_rows(&[], &HashSet::new()).is_empty());
     }
 
     #[test]
     fn a_row_says_what_blocks_the_bot_before_what_runs_before_what_was_said() {
-        let chat =
-            |status: &str| Summary { recap: Recap { asked: "Look".into(), said: "\nFixed it.\nMore".into(), ..Default::default() }, ..agent("a", "b", status) };
-        let idle = chat("idle");
+        let idle = Some(Status::Idle);
+        let said = |from, text: &str| Message { from, text: text.into(), ..Default::default() };
+        let last = said(From::Bot, "\nFixed it.\nMore");
         let all = [Phase::Needs, Phase::Failed, Phase::Working];
-        assert_eq!(line(false, true, Some(&idle), &all, None), Line::Offline);
-        assert_eq!(line(true, true, Some(&idle), &all, None), Line::Paused);
-        assert_eq!(line(true, false, Some(&idle), &[Phase::Needs, Phase::Working], Some("Which one?".into())), Line::Asks("Which one?".into()));
-        assert_eq!(line(true, false, Some(&idle), &all, Some("Which one?".into())), Line::Need(2));
-        assert_eq!(line(true, false, Some(&chat("working")), &[Phase::Working], None), Line::Replying);
-        assert_eq!(line(true, false, Some(&idle), &[Phase::Working], None), Line::Running(1));
-        assert_eq!(line(true, false, Some(&idle), &[], None), Line::Said("Fixed it.".into()));
-        let new = Summary { recap: Recap { asked: "Look".into(), ..Default::default() }, ..agent("a", "b", "idle") };
-        assert_eq!(line(true, false, Some(&new), &[], None), Line::You("Look".into()));
-        assert_eq!(line(true, false, None, &[], None), Line::Said(String::new()));
+        let row = |online, paused, phases: &[Phase], ask: Option<&str>| line(online, paused, idle, Some(&last), phases, ask.map(str::to_string));
+        assert_eq!(row(false, true, &all, None), Line::Offline);
+        assert_eq!(row(true, true, &all, None), Line::Paused);
+        assert_eq!(row(true, false, &[Phase::Needs, Phase::Working], Some("Which one?")), Line::Asks("Which one?".into()));
+        assert_eq!(row(true, false, &all, Some("Which one?")), Line::Need(2));
+        assert_eq!(line(true, false, Some(Status::Working), Some(&last), &[Phase::Working], None), Line::Replying);
+        assert_eq!(row(true, false, &[Phase::Working], None), Line::Running(1));
+        assert_eq!(row(true, false, &[], None), Line::Said("Fixed it.".into()));
+        assert_eq!(line(true, false, idle, Some(&said(From::Bot, "## **Yes**, `main` #2")), &[], None), Line::Said("Yes, main #2".into()));
+        assert_eq!(line(true, false, idle, Some(&said(From::User, "Look")), &[], None), Line::You("Look".into()));
+        assert_eq!(line(true, false, None, None, &[], None), Line::Said(String::new()));
     }
 
     #[test]
@@ -328,13 +404,19 @@ mod tests {
         t.open(thread("a"));
         assert_eq!((t.iter().count(), t.at()), (3, &thread("a")));
         t.close(&Tab::Chat);
-        assert!(t.has(&Tab::Chat));
+        assert!(t.iter().any(|t| *t == Tab::Chat));
         t.close(&thread("a"));
         assert_eq!(t.at(), &Tab::Chat);
         t.step(-1);
         assert_eq!(t.at(), &Tab::Prs);
         t.step(1);
         assert_eq!(t.at(), &Tab::Chat);
+    }
+
+    #[test]
+    fn a_run_is_timed_from_its_first_minute_in_its_largest_unit() {
+        let after = |minutes: i64| run_time(1, 1 + minutes * 60_000);
+        assert_eq!([0, 1, 59, 90, 24 * 60].map(after), [None, Some("1m".into()), Some("59m".into()), Some("1h".into()), Some("1d".into())]);
     }
 
     #[test]

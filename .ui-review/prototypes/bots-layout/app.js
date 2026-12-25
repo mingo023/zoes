@@ -2,6 +2,7 @@ import { S, B, T, BOTS, FOLDERS, THREADS } from './parts.js';
 import { A, onDraw } from './actions.js';
 import { shell } from './shells.js';
 import { dialog } from './dialogs.js';
+import { step, playBar } from './play.js';
 import { $, $$, shutMenu, menuOpen } from './kit.js';
 
 const stage = $('#stage'), dlg = $('#dialogs'), scrolls = {}, q = new URLSearchParams(location.search);
@@ -13,7 +14,7 @@ export function render() {
   const f = document.activeElement, fk = S.focus || f?.dataset?.focus, sel = f?.dataset?.focus && !S.focus ? [f.selectionStart, f.selectionEnd] : null; S.focus = null;
   $$('[data-scroll]').forEach((e) => { scrolls[e.dataset.scroll] = 'bottom' in e.dataset && e.scrollHeight - e.scrollTop - e.clientHeight < 40 ? 'end' : e.scrollTop; });
   if (S.item && !T(S.item)) S.item = null;
-  stage.innerHTML = shell();
+  stage.innerHTML = shell() + playBar();
   const k = S.dialog && S.dialog.k + (S.dialog.id || ''); dlg.innerHTML = S.dialog ? dialog(S.dialog) : ''; if (k && k === dlgKey) $('.scrim', dlg).classList.add('still'); dlgKey = k;
   $$('[data-scroll]').forEach((e) => { const p = scrolls[e.dataset.scroll]; if ('bottom' in e.dataset && (p === undefined || p === 'end')) e.scrollTop = e.scrollHeight; else if (p && p !== 'end') e.scrollTop = p; });
   const t = fk && $$(`[data-focus="${CSS.escape(fk)}"]`).at(-1);
@@ -24,6 +25,7 @@ onDraw(render);
 export function run(spec, el, ev) { const [k, a, b, c] = spec.split('|'); if (!A[k]) return console.error('no action', spec); if (A[k](a, b, el, ev, c) !== false) render(); }
 
 document.addEventListener('click', (e) => {
+  const url = e.target.closest('a.lnk'); if (url) { e.preventDefault(); return run(`ext|${url.getAttribute('href')}`); }
   const el = e.target.closest('[data-a]'); if (!el) return; const stop = e.target.closest('[data-stop]'); if (stop && el.contains(stop)) return;
   const inMenu = el.closest('.menu.root'); run(el.dataset.a, el, e); if (inMenu?.isConnected) shutMenu();
 });
@@ -44,9 +46,11 @@ document.addEventListener('dragover', (e) => { if (!drag) return; unmark(); cons
 document.addEventListener('drop', (e) => { const to = drag && e.target.closest('[data-drop]'); if (!to) return; e.preventDefault(); run(`move|${drag}|${to.dataset.drop}|${e.target.closest('[data-drag]')?.dataset.drag || ''}`); drag = null; });
 document.addEventListener('dragend', () => { drag = null; unmark(); });
 
-/* ?state=empty|loading|lost, ?bot=, ?thread=, ?screen=home, ?theme=light */
+/* ?state=empty|loading|lost, ?bot=, ?thread=, ?screen=home, ?theme=light, ?do=<action>,…, ?play */
 const st = q.get('state');
 if (st === 'empty') { BOTS.length = THREADS.length = FOLDERS.length = 0; S.bot = null; } if (st === 'loading') S.loading = true; if (st === 'lost') S.lost = true;
 if (B(q.get('bot'))) A.bot(q.get('bot')); if (T(q.get('thread'))) A.thread(q.get('thread')); if (q.get('screen') === 'home') S.screen = 'home';
+if (q.has('play')) for (let i = 0; i <= +q.get('play'); i++) step(i);
+q.get('do')?.split(',').forEach((x) => run(x));
 render();
 window.__proto = { S, A, run, render };

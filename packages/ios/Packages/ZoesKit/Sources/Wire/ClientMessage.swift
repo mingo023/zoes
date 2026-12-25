@@ -78,6 +78,11 @@ public enum ClientMessage: Codable, Hashable, Sendable {
     case botMemoryUndo(ClientMessage.BotMemoryUndo)
     case botThreadDone(ClientMessage.BotThreadDone)
     case botThreadDelete(ClientMessage.BotThreadRef)
+    case botThreadRename(ClientMessage.BotThreadRename)
+    case botChatGet(ClientMessage.BotChatGet)
+    case botSend(ClientMessage.BotSend)
+    case botStop(ClientMessage.BotStop)
+    case botStepsGet(ClientMessage.BotStepsGet)
     case simOpen
     case worktreeCreate(ClientMessage.WorktreeCreate)
     case projectAdd(ClientMessage.ProjectAdd)
@@ -234,6 +239,11 @@ public enum ClientMessage: Codable, Hashable, Sendable {
         case "bots.memory.undo": self = .botMemoryUndo(try ClientMessage.BotMemoryUndo(from: decoder))
         case "bots.thread.done": self = .botThreadDone(try ClientMessage.BotThreadDone(from: decoder))
         case "bots.thread.delete": self = .botThreadDelete(try ClientMessage.BotThreadRef(from: decoder))
+        case "bots.thread.rename": self = .botThreadRename(try ClientMessage.BotThreadRename(from: decoder))
+        case "bots.chat.get": self = .botChatGet(try ClientMessage.BotChatGet(from: decoder))
+        case "bots.send": self = .botSend(try ClientMessage.BotSend(from: decoder))
+        case "bots.stop": self = .botStop(try ClientMessage.BotStop(from: decoder))
+        case "bots.steps.get": self = .botStepsGet(try ClientMessage.BotStepsGet(from: decoder))
         case "sim.open": self = .simOpen
         case "worktree.create": self = .worktreeCreate(try ClientMessage.WorktreeCreate(from: decoder))
         case "project.add": self = .projectAdd(try ClientMessage.ProjectAdd(from: decoder))
@@ -388,6 +398,11 @@ public enum ClientMessage: Codable, Hashable, Sendable {
         case .botMemoryUndo(let m): try m.encode(to: encoder)
         case .botThreadDone(let m): try m.encode(to: encoder)
         case .botThreadDelete(let m): try m.encode(to: encoder)
+        case .botThreadRename(let m): try m.encode(to: encoder)
+        case .botChatGet(let m): try m.encode(to: encoder)
+        case .botSend(let m): try m.encode(to: encoder)
+        case .botStop(let m): try m.encode(to: encoder)
+        case .botStepsGet(let m): try m.encode(to: encoder)
         case .terminalAttach(let m): try m.encode(to: encoder)
         case .terminalDetach(let m): try m.encode(to: encoder)
         case .terminalInput(let m): try m.encode(to: encoder)
@@ -539,6 +554,11 @@ public enum ClientMessage: Codable, Hashable, Sendable {
         case .botMemoryUndo: "bots.memory.undo"
         case .botThreadDone: "bots.thread.done"
         case .botThreadDelete: "bots.thread.delete"
+        case .botThreadRename: "bots.thread.rename"
+        case .botChatGet: "bots.chat.get"
+        case .botSend: "bots.send"
+        case .botStop: "bots.stop"
+        case .botStepsGet: "bots.steps.get"
         case .simOpen: "sim.open"
         case .worktreeCreate: "worktree.create"
         case .projectAdd: "project.add"

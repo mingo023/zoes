@@ -1,26 +1,32 @@
 //! The Bots page: a list of teammates, each with one lasting chat, the threads it starts, and what it remembers.
 
 mod automate;
+mod chat;
 mod dialog;
+mod fold;
 mod list;
 mod logic;
 mod memory;
 mod menu;
+mod model;
 mod page;
 mod panel;
 mod settings;
 mod threads;
 mod work;
 
+use crate::composer::Composer;
 use crate::desktop::Desktop;
 use crate::desktop::chrome::{Overlay, Screen};
 use crate::glide::Glide;
+use crate::status::Status;
 use agents::bots::{Bot, BotEvent, Edit, Memory, Verb};
 use agents::{Agents, Summary};
 use dialog::Dialog;
 use gpui_kit::component::input::{InputEvent, InputState, TextareaState};
 use gpui_kit::*;
-use logic::{Phase, Section, Tab, Tabs};
+use logic::{Section, Tab, Tabs, ThreadNow};
+pub(crate) use menu::AGENTS;
 use menu::Menu;
 use std::collections::{HashMap, HashSet};
 use store::Store;
@@ -40,22 +46,31 @@ pub(crate) struct Bots {
     all: bool,
     tabs: HashMap<String, Tabs>,
     page: Page,
-    /// The thread the panel shows in place of its pages.
-    thread: Option<String>,
+    /// How far the row of tabs is scrolled.
+    strip: ScrollHandle,
+    /// How far the panel's list of threads is.
+    threads: UniformListScrollHandle,
+    /// Whether the window is too narrow for the panel to stand beside the chat, so it lies over it.
+    floats: bool,
+    /// Whether the panel is open while it floats, which it never starts as.
+    over: bool,
     /// How open the panel is, 0 to 1.
     glide: Glide,
     pub(crate) menu: Option<Menu>,
     /// Where the menu was asked for with a right click; `None` hangs it from its button.
     menu_at: Option<Point<Pixels>>,
+    /// The menu of the models the bot on screen can run.
+    models: Entity<Composer>,
     pub(crate) dialog: Option<Dialog>,
     fields: Fields,
     memory: HashMap<String, Memory>,
     editing_soul: bool,
     folded: HashSet<Section>,
+    /// The long texts shown whole.
+    unfolded: HashSet<String>,
     /// The bot `bots.create` is out for.
     creating: Option<String>,
-    /// The chat to hand the keys to once pocketd has listed its session.
-    land: Option<String>,
+    talks: chat::Talks,
     work: work::Work,
 }
 
@@ -82,7 +97,11 @@ impl Bots {
             soul: cx.new(|cx| TextareaState::new(window, cx).auto_grow(10, 24)),
             remember: cx.new(|cx| InputState::new(window, cx).placeholder(i18n::t("Add something to remember"))),
         };
+        let models = model::picker(window, cx);
         let subs = vec![
+            cx.subscribe_in(&models, window, Desktop::on_bot_models),
+            cx.observe(&models, |_, _, cx| cx.notify()),
+            cx.subscribe(&models.read(cx).search.clone(), |_, _, _: &InputEvent, cx| cx.notify()),
             cx.subscribe_in(&fields.name, window, |this, _, ev: &InputEvent, window, cx| match ev {
                 InputEvent::PressEnter { .. } => this.submit_bot_dialog(window, cx),
                 _ => cx.notify(),
@@ -104,20 +123,34 @@ impl Bots {
             all: false,
             tabs: HashMap::new(),
             page: Page::Threads,
-            thread: None,
+            floats: false,
+            over: false,
+            strip: ScrollHandle::new(),
+            threads: UniformListScrollHandle::new(),
             glide: Glide::from(if store.bots.side_shut { 0. } else { 1. }).response(panel::RESPONSE),
             menu: None,
             menu_at: None,
+            models,
             dialog: None,
             fields,
             memory: HashMap::new(),
             editing_soul: false,
-            folded: HashSet::new(),
+            folded: HashSet::from([Section::Done]),
+            unfolded: HashSet::new(),
             creating: None,
-            land: None,
+            talks: HashMap::new(),
             work: work::Work::default(),
         };
         (bots, subs)
+    }
+
+    pub(crate) fn menu_open(&self, cx: &App) -> bool {
+        self.menu.is_some() || self.models.read(cx).draft.menu.is_some()
+    }
+
+    pub(crate) fn close_menus(&mut self, cx: &mut App) {
+        self.menu = None;
+        self.models.update(cx, |c, cx| c.shut_menu(cx));
     }
 
     /// Whether the panel holds the caption buttons, at the window's top-right, as `SidePanel::holds_caption`.
@@ -129,7 +162,7 @@ impl Bots {
 /// `bot`'s tabs, without those of threads that are gone.
 fn tabs_of(bots: &Bots, agents: &Agents, bot: &str) -> Tabs {
     let mut tabs = bots.tabs.get(bot).cloned().unwrap_or_default();
-    tabs.retain(|t| !matches!(t, Tab::Thread(id) if agents.get(id).is_none()));
+    tabs.retain(|t| !matches!(t, Tab::Thread(id) if agents.bots.thread(id).is_none()));
     tabs
 }
 
@@ -145,71 +178,75 @@ impl Desktop {
         self.store.bots.sorted(self.agents.bots.iter().collect(), |b| &b.id)
     }
 
-    /// The bot whose session runs in `terminal`.
-    pub(crate) fn bot_of(&self, terminal: &str) -> Option<&Bot> {
-        let bot = &self.summary(terminal)?.bot_id;
-        (!bot.is_empty()).then(|| self.agents.bots.get(bot)).flatten()
-    }
-
     fn bot_online(&self, bot: &Bot) -> bool {
         self.machine_reach(hosts::session::untag(&bot.id).0) == project::start::Reach::Online
     }
 
-    fn bot_threads(&self, bot: &Bot) -> Vec<(Phase, &Summary)> {
+    /// The bot's threads, the one that moved last first.
+    fn bot_threads(&self, bot: &Bot) -> Vec<ThreadNow<'_>> {
         let online = self.bot_online(bot);
-        logic::threads(&self.agents.list, bot).into_iter().map(|a| (Phase::of(a, self.agents.bots.done(&a.id), online), a)).collect()
+        let mut threads: Vec<ThreadNow> = self
+            .agents
+            .bots
+            .iter()
+            .find(|b| b.id == bot.id)
+            .map_or(Vec::new(), |b| self.agents.bots.threads(&b.id).map(|t| ThreadNow::new(t, self.agents.get(&t.agent_id), online)).collect());
+        threads.sort_by_key(|t| std::cmp::Reverse(t.moved_at()));
+        threads
+    }
+
+    fn thread_now(&self, id: &str) -> Option<ThreadNow<'_>> {
+        let thread = self.agents.bots.thread(id)?;
+        let online = self.agents.bots.get(&thread.bot_id).is_some_and(|b| self.bot_online(b));
+        Some(ThreadNow::new(thread, self.agents.get(&thread.agent_id), online))
     }
 
     /// Whether a bot waits for the user, for the dot on the page's button.
     pub(crate) fn bots_wait(&self) -> bool {
         self.agents.bots.iter().any(|b| {
-            let chat = self.agents.get(&b.agent_id).map(|a| Phase::of(a, false, self.bot_online(b)));
-            chat.is_some_and(Phase::wants_you) || self.bot_threads(b).iter().any(|(p, _)| p.wants_you())
+            let chat = self.agents.get(&b.agent_id).filter(|_| self.bot_online(b)).and_then(Status::of);
+            matches!(chat, Some(Status::NeedsYou | Status::Failed)) || self.bot_threads(b).iter().any(|t| t.phase.wants_you())
         })
     }
 
-    /// A thread's title: the one the user gave its worktree, else its session's.
-    fn thread_title(&self, a: &Summary) -> String {
-        self.thread_tree(a).and_then(|t| self.agents.given_name(t)).map_or_else(|| crate::status::title(a), str::to_string)
-    }
-
-    /// The session the page's body shows.
-    fn bot_body_session(&self) -> Option<String> {
+    /// The chat the page's body shows: a bot's main chat by the bot's id, or a thread by its own.
+    fn bot_body_chat(&self) -> Option<String> {
         let bot = self.bot_shown().filter(|_| !self.bots.all)?;
         match tabs_of(&self.bots, &self.agents, &bot.id).at() {
-            Tab::Chat => Some(bot.agent_id.clone()).filter(|id| !id.is_empty()),
+            Tab::Chat => Some(bot.id.clone()),
             Tab::Thread(id) => Some(id.clone()),
             Tab::Prs | Tab::Changes => None,
         }
     }
 
-    /// The thread the panel shows, while it is open.
-    fn bot_side_session(&self) -> Option<&Summary> {
-        self.bots.thread.as_deref().filter(|_| !self.bots.all && !self.store.bots.side_shut).and_then(|id| self.agents.get(id))
+    /// The session behind `chat`, a bot or a thread.
+    fn chat_session(&self, chat: &str) -> Option<&Summary> {
+        let bots = &self.agents.bots;
+        self.agents.get(bots.thread(chat).map(|t| &t.agent_id).or_else(|| bots.get(chat).map(|b| &b.agent_id))?)
     }
 
-    /// The terminals of the chats the Bots page shows.
+    /// The terminals of the sessions whose chats the Bots page shows.
     pub(crate) fn bots_terms(&self) -> Vec<String> {
-        let body = self.bot_body_session().and_then(|id| self.agents.get(&id).map(|a| a.terminal_id.clone()));
-        body.into_iter().chain(self.bot_side_session().map(|a| a.terminal_id.clone())).collect()
+        self.bot_body_chat().and_then(|c| self.chat_session(&c)).map(|a| a.terminal_id.clone()).into_iter().collect()
     }
 
-    /// Gives the keys to the chat of `session`, or to the page while it isn't listed.
-    fn focus_bot_session(&mut self, session: Option<&str>, window: &mut Window, cx: &mut Context<Self>) {
-        match session.and_then(|id| self.agents.get(id)).map(|a| a.terminal_id.clone()) {
-            Some(terminal) => self.focus_chat_or_terminal(terminal, window, cx),
-            None => {
-                self.bots.land = session.map(str::to_string);
-                self.terminal.focused = None;
-                window.focus(&self.root, cx);
-            }
+    /// Gives the keys to `chat`, or to the page for `None`.
+    fn focus_bot_chat(&mut self, chat: Option<&str>, window: &mut Window, cx: &mut Context<Self>) {
+        self.terminal.focused = None;
+        match chat {
+            Some(chat) => self.talk(chat, window, cx).focus(window, cx),
+            None => window.focus(&self.root, cx),
         }
         cx.notify();
     }
 
+    /// Brings the tab on screen into its row, and gives its chat the keys.
     fn focus_bot_body(&mut self, window: &mut Window, cx: &mut Context<Self>) {
-        let session = self.bot_body_session();
-        self.focus_bot_session(session.as_deref(), window, cx);
+        if let Some(bot) = self.bot_shown() {
+            self.bots.strip.scroll_to_item(tabs_of(&self.bots, &self.agents, &bot.id).index());
+        }
+        let chat = self.bot_body_chat();
+        self.focus_bot_chat(chat.as_deref(), window, cx);
     }
 
     pub(crate) fn open_bots(&mut self, window: &mut Window, cx: &mut Context<Self>) {
@@ -226,10 +263,11 @@ impl Desktop {
         cx.notify();
     }
 
-    /// Takes the keys back from a bot's chat once its page is left.
+    /// Gives the keys back to the pane the sessions show, which the Bots page took them from.
     pub(crate) fn leave_bots(&mut self, window: &mut Window, cx: &mut Context<Self>) {
-        let Some(terminal) = self.terminal.focused.clone().filter(|t| self.bot_of(t).is_some()) else { return };
-        self.terminal.focused.take_if(|t| *t == terminal);
+        if self.terminal.focused.is_some() {
+            return;
+        }
         match self.pane_tab(self.focused_pane(cx), cx) {
             Some(PaneTab::Term(t)) => self.focus_chat_or_terminal(t, window, cx),
             _ => window.focus(&self.root, cx),
@@ -246,7 +284,7 @@ impl Desktop {
     fn pick_bot(&mut self, bot: &str) {
         self.bots.all = false;
         if self.store.bots.at.as_deref() != Some(bot) {
-            (self.bots.thread, self.bots.editing_soul) = (None, false);
+            self.bots.editing_soul = false;
             self.store.bots.at = Some(bot.to_string());
         }
         if self.bots.page == Page::Memory {
@@ -262,9 +300,6 @@ impl Desktop {
 
     fn open_bot_tab(&mut self, tab: Tab, window: &mut Window, cx: &mut Context<Self>) {
         let Some(bot) = self.bot_shown().map(|b| b.id.clone()) else { return };
-        if matches!(&tab, Tab::Thread(id) if self.bots.thread.as_ref() == Some(id)) {
-            self.bots.thread = None;
-        }
         self.bots.tabs.entry(bot).or_default().open(tab);
         self.focus_bot_body(window, cx);
     }
@@ -283,57 +318,55 @@ impl Desktop {
         true
     }
 
-    /// Shows a thread of the bot on screen: in its tab when it has one, else in the panel.
+    /// Shows a thread of the bot on screen in a tab of its own, which a panel lying over it leaves to it.
     fn open_thread(&mut self, thread: &str, window: &mut Window, cx: &mut Context<Self>) {
-        let Some(bot) = self.bot_shown().map(|b| b.id.clone()) else { return };
-        let tab = Tab::Thread(thread.to_string());
-        if self.bots.tabs.get(&bot).is_some_and(|t| t.has(&tab)) {
-            return self.open_bot_tab(tab, window, cx);
-        }
-        self.bots.thread = Some(thread.to_string());
-        self.show_bot_panel(true, cx);
-        self.focus_bot_session(Some(thread), window, cx);
+        self.bots.over = false;
+        self.open_bot_tab(Tab::Thread(thread.to_string()), window, cx);
     }
 
-    fn close_thread(&mut self, window: &mut Window, cx: &mut Context<Self>) {
-        self.bots.thread = None;
-        self.focus_bot_body(window, cx);
+    fn bot_panel_open(&self) -> bool {
+        if self.bots.floats { self.bots.over } else { !self.store.bots.side_shut }
     }
 
     fn show_bot_panel(&mut self, open: bool, cx: &mut Context<Self>) {
-        self.store.bots.side_shut = !open;
-        self.save_soon(cx);
+        if self.bots.floats {
+            self.bots.over = open;
+        } else {
+            self.store.bots.side_shut = !open;
+            self.save_soon(cx);
+        }
         cx.notify();
     }
 
     fn open_bot_page(&mut self, page: Page, cx: &mut Context<Self>) {
-        (self.bots.page, self.bots.thread) = (page, None);
+        self.bots.page = page;
         if page == Page::Memory {
             self.ask_memory();
         }
         self.show_bot_panel(true, cx);
     }
 
-    /// Opens the Bots page on session `id`: a bot's main chat, one of its threads, or a session one of those delegated to.
+    /// Opens the Bots page on session `id`: the one behind a bot's main chat or a thread, or one of those delegated to.
     /// False for any other session.
     pub(crate) fn open_bot_session(&mut self, id: &str, window: &mut Window, cx: &mut Context<Self>) -> bool {
-        let Some(bot) = logic::bot_behind(&self.agents.list, id).and_then(|b| self.agents.bots.get(b)).cloned() else { return false };
+        let Some(session) = logic::bot_session(&self.agents.list, id) else { return false };
+        let Some(bot) = self.agents.bots.get(&session.bot_id).cloned() else { return false };
+        let thread = self.agents.bots.thread_of(&session.id).map(|t| t.id.clone());
         self.close_menus(cx);
         self.new_form.update(cx, |f, cx| f.set_shown(false, cx));
         self.screen = Screen::Bots;
         self.pick_bot(&bot.id);
-        if bot.agent_id == id {
-            self.open_bot_tab(Tab::Chat, window, cx);
-        } else {
-            self.open_thread(id, window, cx);
+        match thread {
+            Some(thread) => self.open_thread(&thread, window, cx),
+            None => self.open_bot_tab(Tab::Chat, window, cx),
         }
         self.save_soon(cx);
         true
     }
 
-    /// Esc on the page; false leaves it to the chat, which stops its turn with it.
-    pub(crate) fn escape_bots(&mut self, cx: &mut Context<Self>) -> bool {
-        let was = std::mem::take(&mut self.bots.editing_soul) || std::mem::take(&mut self.bots.all);
+    /// Esc on the page: shuts what is open over it, else stops the turn of the chat being typed in.
+    pub(crate) fn escape_bots(&mut self, window: &mut Window, cx: &mut Context<Self>) -> bool {
+        let was = std::mem::take(&mut self.bots.editing_soul) || std::mem::take(&mut self.bots.all) || self.leave_typed_talk(window, cx);
         cx.notify();
         was
     }
@@ -364,15 +397,14 @@ impl Desktop {
             self.store.bots.forget(bot);
             self.bots.tabs.remove(bot);
             self.bots.memory.remove(bot);
-            self.bots.thread = None;
+            self.bots.talks.remove(bot);
             self.store.save();
         }
     }
 
     pub(crate) fn on_bot(&mut self, ev: BotEvent, window: &mut Window, cx: &mut Context<Self>) {
         match ev {
-            BotEvent::List { .. } => {}
-            BotEvent::Created { bot, agent } => {
+            BotEvent::Created { bot, .. } => {
                 if self.bots.creating.take_if(|c| *c == bot).is_some() {
                     if self.overlay == Some(Overlay::Bot) {
                         self.close_overlay(window, cx);
@@ -380,7 +412,7 @@ impl Desktop {
                     self.pick_bot(&bot);
                     self.bots.page = Page::Threads;
                     self.save_soon(cx);
-                    self.focus_bot_session(Some(&agent), window, cx);
+                    self.focus_bot_chat(Some(&bot), window, cx);
                 }
             }
             BotEvent::CreateFailed { bot, reason } => {
@@ -398,20 +430,15 @@ impl Desktop {
                     self.ask_memory();
                 }
             }
+            // A new link lists them again, and what changed while there was none is in no other event.
+            BotEvent::List { .. } if self.bots.page == Page::Memory => self.ask_memory(),
+            BotEvent::List { .. }
+            | BotEvent::Chat { .. }
+            | BotEvent::Said { .. }
+            | BotEvent::Doing { .. }
+            | BotEvent::Unsent { .. }
+            | BotEvent::Steps { .. } => {}
         }
         cx.notify();
-    }
-
-    /// Hands the keys to a chat that wasn't listed yet when it was opened.
-    fn land_bot(&mut self, window: &mut Window, cx: &mut Context<Self>) {
-        let listed = self.bots.land.clone().filter(|id| self.agents.get(id).is_some());
-        if let Some(id) = listed {
-            self.bots.land = None;
-            cx.defer_in(window, move |this, window, cx| {
-                if this.screen == Screen::Bots && this.overlay.is_none() {
-                    this.focus_bot_session(Some(&id), window, cx);
-                }
-            });
-        }
     }
 }

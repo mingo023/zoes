@@ -15,6 +15,8 @@ const RECHECK: Duration = Duration::from_secs(60);
 const CHECK_WITHIN: Duration = Duration::from_secs(15);
 const START_WITHIN: Duration = Duration::from_secs(30);
 const END_WITHIN: Duration = Duration::from_secs(30);
+/// How wide the mic of a session's composer is.
+pub(crate) const MIC: f32 = 32.;
 const HEAR_EVERY: Duration = Duration::from_millis(200);
 
 #[derive(Clone, PartialEq)]
@@ -318,10 +320,10 @@ fn content(pill: Pill, still: bool) -> AnyElement {
         .into_any_element()
 }
 
-fn mic(id: ElementId, press: impl Fn(&ClickEvent, &mut Window, &mut App) + 'static) -> Stateful<Div> {
+fn mic(id: ElementId, side: f32, press: impl Fn(&ClickEvent, &mut Window, &mut App) + 'static) -> Stateful<Div> {
     div()
         .id(id)
-        .size(px(32.))
+        .size(px(side))
         .flex_none()
         .flex()
         .items_center()
@@ -331,7 +333,7 @@ fn mic(id: ElementId, press: impl Fn(&ClickEvent, &mut Window, &mut App) + 'stat
         .cursor_pointer()
         .hover(|s| s.bg(SEPARATOR_STRONG))
         .active(|s| s.bg(FILL_4))
-        .child(icon("mic", 18., TEXT))
+        .child(icon("mic", if side < 32. { 16. } else { 18. }, TEXT))
         .tooltip(|window, cx| Tooltip::new("Dictate").build(window, cx))
         .on_click(press)
 }
@@ -354,12 +356,12 @@ fn pill(id: ElementId, pill: Pill, still: bool, press: impl Fn(&ClickEvent, &mut
         .child(ui::own_view(("voice-pill", pill.key(still)), move || content(pill, still)))
 }
 
-/// `voice` is `host`'s own, passed in because the chat box draws this while `host` is being updated.
-pub(crate) fn control(host: &Entity<ComposerState>, voice: &Voice<Target>, target: Target, id: ElementId, still: bool) -> Option<AnyElement> {
+/// `voice` is `host`'s own, passed in because the chat box draws this while `host` is being updated. The mic is `side` wide.
+pub(crate) fn control(host: &Entity<ComposerState>, voice: &Voice<Target>, target: Target, id: ElementId, side: f32, still: bool) -> Option<AnyElement> {
     let (begin, end, of) = (host.clone(), host.clone(), target.clone());
     match voice.show(&target) {
         Show::Hidden => None,
-        Show::Mic => Some(mic(id, move |_, window, cx| begin.update(cx, |this, cx| this.dictate(target.clone(), window, cx))).into_any_element()),
+        Show::Mic => Some(mic(id, side, move |_, window, cx| begin.update(cx, |this, cx| this.dictate(target.clone(), window, cx))).into_any_element()),
         Show::Pill(shown) => {
             Some(pill(id, shown, still, move |_, window, cx| _ = end.update(cx, |this, cx| this.stop_dictation(&of, window, cx))).into_any_element())
         }
@@ -369,7 +371,13 @@ pub(crate) fn control(host: &Entity<ComposerState>, voice: &Voice<Target>, targe
 impl Desktop {
     /// Ends the dictation into the New session prompt, keeping its words or not; returns whether there was one, so the key is taken.
     pub(crate) fn leave_prompt_dictation(&mut self, keep: bool, window: &mut Window, cx: &mut Context<Self>) -> bool {
-        let target = Target::Prompt(self.new_form.read(cx).prompt.clone());
+        let prompt = self.new_form.read(cx).prompt.clone();
+        self.leave_dictation_in(&prompt, keep, window, cx)
+    }
+
+    /// Ends the dictation into `input`, keeping its words or not; returns whether there was one.
+    pub(crate) fn leave_dictation_in(&mut self, input: &Entity<TextareaState>, keep: bool, window: &mut Window, cx: &mut Context<Self>) -> bool {
+        let target = Target::Prompt(input.clone());
         self.chats.composer.update(cx, |c, cx| c.leave_dictation(&target, keep, window, cx))
     }
 }

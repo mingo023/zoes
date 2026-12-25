@@ -122,7 +122,7 @@ impl Desktop {
         Ok(())
     }
 
-    /// An automation's last runs, each opening the thread it started.
+    /// An automation's last runs, each opening the chat it reports in.
     pub(super) fn automation_runs(&self, id: &str, cx: &mut Context<Self>) -> Option<Div> {
         let runs: Vec<Run> = self.agents.bots.runs(id).take(RUNS).cloned().collect();
         let now = now_ms();
@@ -130,7 +130,7 @@ impl Desktop {
             .into_iter()
             .enumerate()
             .map(|(i, r)| {
-                let thread = self.agents.get(&r.agent_id).map(|a| (a.id.clone(), self.thread_title(a)));
+                let thread = self.agents.get(&r.agent_id).map(|a| (a.id.clone(), crate::status::title(a)));
                 let row = div()
                     .id(("bot-run", i))
                     .h(px(36.))

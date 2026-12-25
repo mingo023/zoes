@@ -238,3 +238,15 @@ func TestEveryProviderHasACLI(t *testing.T) {
 		}
 	}
 }
+
+func TestABotsClaudeTellsWhatItThinksUnlessTheUsersOwnSettingsWouldBeLost(t *testing.T) {
+	for _, c := range []struct {
+		provider string
+		args     []string
+		want     bool
+	}{{"claude", nil, true}, {"claude", []string{"--verbose"}, true}, {"claude", []string{"--settings", "{}"}, false}, {"claude", []string{"--settings=a.json"}, false}, {"codex", nil, false}} {
+		if got := thinksAloud(c.provider, c.args); (got != nil) != c.want {
+			t.Errorf("%s %q: %q", c.provider, c.args, got)
+		}
+	}
+}

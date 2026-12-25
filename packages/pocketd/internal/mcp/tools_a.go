@@ -281,7 +281,7 @@ func groupA() []Tool {
 			Schema:      `{"type":"object","properties":{"prompt":{"type":"string"},"title":{"type":"string"},"target":` + targetSchema + `,"checkout":{"type":"object","properties":{"strategy":{"type":"string","enum":["root","worktree","existing_worktree"]},"worktree":{"type":"string"},"project":{"type":"string"}}},"scratch":{"type":"boolean"},"clientRequestId":{"type":"string"}}}`,
 			Run:         threadLaunch},
 		{Name: "zoes_thread_list", Group: "A",
-			Description: "List sessions in your project (or all), newest first. A bot's sessions list the bot's own, its threads.",
+			Description: "List sessions in your project (or all), newest first.",
 			Schema:      `{"type":"object","properties":{"allProjects":{"type":"boolean"},"statuses":{"type":"array","items":{"type":"string"}},"titleContains":{"type":"string"},"includeSubagents":{"type":"boolean"},"includeClosed":{"type":"boolean"},"cursor":{"type":"integer"},"limit":{"type":"integer","maximum":100}}}`,
 			Run:         threadList},
 		{Name: "zoes_thread_search", Group: "A",
@@ -393,15 +393,8 @@ func delegateTask(ctx context.Context, c *Call) (any, error) {
 	if strings.TrimSpace(p.Task) == "" {
 		return nil, fail(orch.CodeInvalid, "task is the child's brief and can't be empty")
 	}
-	bot, main := c.mainOf()
-	if main {
-		if p.Target.Environment != "" {
-			return nil, fail(orch.CodeUnsupported, "A bot's threads run on this "+machine.Word)
-		}
-		if p.Project = cmp.Or(p.Project, bot.Project); p.Project == "" {
-			return nil, fail(orch.CodeInvalid, "You have no project of your own; name the one this thread works on by its absolute path in project")
-		}
-		p.Isolation = "worktree"
+	if c.isMain() {
+		return nil, errThreads
 	}
 	if p.Project != "" && (p.Target.Environment != "" || !filepath.IsAbs(p.Project)) {
 		return nil, fail(orch.CodeInvalid, "project is the absolute path of a project on this Mac")
@@ -436,7 +429,7 @@ func delegateTask(ctx context.Context, c *Call) (any, error) {
 	json.Unmarshal(r.Result, &t)
 	var warnings []string
 	switch {
-	case t.Isolation == "worktree" && t.Environment == "" && !main && c.Host.Dirty(c.Caller.Cwd):
+	case t.Isolation == "worktree" && t.Environment == "" && c.Host.Dirty(c.Caller.Cwd):
 		warnings = append(warnings, "Your checkout has uncommitted changes; the child's worktree starts from your HEAD commit without them.")
 	}
 	if t.SteppedDown != "" {
@@ -606,7 +599,7 @@ func createThreads(ctx context.Context, c *Call) (any, error) {
 	if err := c.args(&p); err != nil {
 		return nil, err
 	}
-	if _, main := c.mainOf(); main {
+	if c.isMain() {
 		return nil, errThreads
 	}
 	if len(p.Threads) < 1 || len(p.Threads) > 20 {
@@ -671,7 +664,7 @@ func threadLaunch(ctx context.Context, c *Call) (any, error) {
 	if err := c.args(&p); err != nil {
 		return nil, err
 	}
-	if _, main := c.mainOf(); main {
+	if c.isMain() {
 		return nil, errThreads
 	}
 	lp, err := launchPayload(c, p.Prompt, p.Title, p.Target)
@@ -779,14 +772,10 @@ func threadList(ctx context.Context, c *Call) (any, error) {
 	if !p.IncludeClosed && !slices.Contains(p.Statuses, "closed") {
 		where = append(where, "closed_at = 0")
 	}
-	switch {
-	case p.AllProjects:
-	case c.Caller.BotID != "":
-		where, args = append(where, "bot_id = ?"), append(args, c.Caller.BotID)
-	default:
+	if !p.AllProjects {
 		where, args = append(where, "project = ?"), append(args, c.Caller.Project)
 	}
-	if !p.IncludeSubagents && (p.AllProjects || c.Caller.BotID == "") {
+	if !p.IncludeSubagents {
 		where = append(where, "relationship != 'subagent'")
 	}
 	if p.TitleContains != "" {
@@ -1168,8 +1157,9 @@ func queueTool(ctx context.Context, c *Call) (any, error) {
 }
 
 func visibleSession(c *Call, id string) bool {
-	if h, ok := c.Host.(botHost); ok {
-		if b, _, ok := h.BotOf(id); ok && b.ID != c.Caller.BotID {
+	if h, ok := c.Host.(botHost); ok && id != c.Caller.ID {
+		// Its own tools reach a bot's sessions.
+		if _, _, ok := h.BotOf(id); ok {
 			return false
 		}
 	}

@@ -2,9 +2,11 @@ package orchhost
 
 import (
 	"cmp"
+	"context"
 	"log"
 	"path/filepath"
 	"slices"
+	"time"
 
 	"pocketd/internal/agent"
 	"pocketd/internal/bots"
@@ -82,7 +84,7 @@ func (h *Host) Peers(ids []string) []bots.Peer {
 	})
 	out := make([]bots.Peer, len(live))
 	for i, s := range live {
-		out[i] = bots.Peer{ID: s.ID, Title: s.Title, State: "idle", Branch: s.Branch, Reply: h.engine.Store().LatestReply(s.ID)}
+		out[i] = bots.Peer{Agent: s.ID, State: "idle", Branch: s.Branch, Reply: h.engine.Store().LatestReply(s.ID)}
 		switch {
 		case s.Status == "needsYou":
 			out[i].State = "waiting for the user"
@@ -125,14 +127,78 @@ func (h *Host) BotOf(session string) (b proto.Bot, main, ok bool) {
 }
 
 // BotIn is mcp's: an agent may ask for its tools before it shows up as a session.
-func (h *Host) BotIn(terminal string) string {
+func (h *Host) BotIn(terminal string) (bot string, main bool) {
 	if h.Bots == nil {
-		return ""
+		return "", false
 	}
 	if s, ok := h.SessionIn(terminal); ok {
-		return s.BotID
+		b, main, _ := h.BotOf(s.ID)
+		return b.ID, main
 	}
 	return h.Bots.StartingIn(terminal)
 }
 
 func (h *Host) Remember(session string, r bots.Remember) error { return h.Bots.Remember(session, r) }
+
+// BotChats is mcp's: the bots, whose tools work on their threads.
+func (h *Host) BotChats() *bots.Bots { return h.Bots }
+
+// botStops is how long a bot's session has to stop.
+const botStops = 30 * time.Second
+
+// BotSessions is bots.Sessions over the host's agents.
+type BotSessions struct{ *Host }
+
+func (h BotSessions) Launch(thread string, s proto.LaunchSpec) error {
+	name := cmp.Or(launch.Slug(s.Title), "task")
+	// It has no base: the worktree starts from the project's default branch, whatever the user has checked out.
+	s.Checkout = proto.Checkout{New: &proto.NewWorktree{Name: name, AutoName: true, ForAgent: true}}
+	r := h.Launcher.Create(launch.Who{Owner: true, Key: "bots"}, thread, s, func(string, string) {}, func(launch.Creating) {})
+	if r.Err != nil {
+		return &orch.Failure{Code: orch.CodeUnavailable, Message: cmp.Or(r.Err.Message, r.Err.Code)}
+	}
+	if a, err := h.Registry.Get(r.AgentID); err == nil {
+		a.SetLineage("", "", "agent")
+	}
+	return nil
+}
+
+func (h BotSessions) Send(session, id, text string) error {
+	r, err := h.engine.Dispatch(orch.NewCommand(bots.SendID(id), orch.CmdMessageSend, session, orch.SendPayload{Text: text, Mode: "steer", Origin: orch.OriginUser}))
+	if err != nil {
+		return err
+	}
+	// Giving up would call a message unsent that still arrives.
+	return h.engine.WaitContext(context.Background(), r.Effects)
+}
+
+func (h BotSessions) Wake(session, text string) error {
+	_, err := h.engine.Dispatch(orch.NewCommand("", orch.CmdMessageSend, session, orch.SendPayload{Text: text, Mode: "queue", Origin: orch.OriginWake}))
+	return err
+}
+
+func (h BotSessions) Stop(session string) error {
+	_, err := h.engine.DispatchWait(orch.NewCommand("", orch.CmdSessionStop, session, nil), botStops)
+	return err
+}
+
+func (h BotSessions) Status(session string) string {
+	a, err := h.Registry.Get(session)
+	if err != nil {
+		return ""
+	}
+	return a.Summary().Status
+}
+
+func (h BotSessions) Ended(session string, turn int64) bots.End {
+	reply, over := h.engine.Ended(session, turn)
+	return bots.End{Item: reply, Over: over}
+}
+
+func (h BotSessions) Steps(session, item string) []proto.Item {
+	items, err := h.engine.Store().Steps(session, item)
+	if err != nil {
+		log.Printf("bots: steps of session %s: %v", session, err)
+	}
+	return items
+}

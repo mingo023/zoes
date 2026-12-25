@@ -11,6 +11,7 @@ import (
 	"slices"
 	"strconv"
 	"strings"
+	"sync"
 	"syscall"
 	"testing"
 	"time"
@@ -64,7 +65,31 @@ func startBot(p *Phone, fields map[string]any) string {
 	if made.Type != "bots.created" {
 		p.t.Fatal(made.Raw)
 	}
+	inBot.Store(made.AgentID, "")
 	return made.AgentID
+}
+
+// inBot is, by the session of a bot started here, its thread, "" for the main chat: they take a message only through
+// the bot.
+var inBot sync.Map
+
+// say sends text to agent, through its bot if it is one's.
+func (p *Phone) say(id, agent, text string) {
+	p.t.Helper()
+	thread, ok := inBot.Load(agent)
+	if !ok {
+		p.Send(map[string]any{"type": "agent.prompt", "id": id, "agentId": agent, "text": text})
+		return
+	}
+	p.Send(map[string]any{"type": "bots.send", "id": id, "botId": scout, "threadId": thread, "messageId": "say-" + strconv.FormatInt(time.Now().UnixNano(), 36), "text": text})
+}
+
+// chat is what was said in scout's thread, or its main chat for "".
+func (p *Phone) chat(thread string) []proto.BotMessage {
+	p.t.Helper()
+	var chat proto.BotChat
+	json.Unmarshal([]byte(botVerb(p, "chat.get", map[string]any{"threadId": thread, "limit": 200}).Raw), &chat)
+	return chat.Messages
 }
 
 func (p *Phone) terminalOf(agent string) string {
@@ -111,7 +136,7 @@ func botSays(p *Phone, agent, text string) string {
 		return true
 	}
 	for try := 0; ; try++ {
-		p.Send(map[string]any{"type": "agent.prompt", "id": "say", "agentId": agent, "text": text})
+		p.say("say", agent, text)
 		done := false
 		got := p.WaitWithin(2*time.Minute, "the prompt taken", func(m Message) bool {
 			done = watch(m) || done
@@ -141,8 +166,12 @@ func TestABotsChatLastsThroughARestartAndTheEndOfItsProcess(t *testing.T) {
 			if len(list.Bots) != 1 || list.Bots[0].Name != "Scout" || list.Bots[0].Project != h.Repo || list.Bots[0].AgentID != chat {
 				t.Fatalf("%+v", list)
 			}
-			if soul := botSays(o, chat, "soul"); !strings.Contains(soul, "You are Scout,") || !strings.Contains(soul, "Take bug reports") {
-				t.Fatalf("told %q", soul)
+			if note := botSays(o, chat, "note"); !strings.Contains(note, "You are Scout.") || !strings.Contains(note, "> Take bug reports") || !strings.Contains(note, h.Repo) {
+				t.Fatalf("told %q", note)
+			}
+			rules := botSays(o, chat, "soul")
+			if !strings.Contains(rules, "your main chat") || strings.Contains(rules, "Take bug reports") {
+				t.Fatalf("its instructions are %q", rules)
 			}
 			botSays(o, chat, "put-file here.txt x")
 			if _, err := os.Stat(filepath.Join(h.Home, "bots", scout, "here.txt")); err != nil {
@@ -155,10 +184,22 @@ func TestABotsChatLastsThroughARestartAndTheEndOfItsProcess(t *testing.T) {
 			if note := botSays(o, chat, "note"); !strings.Contains(note, "no note") {
 				t.Fatalf("noted twice: %q", note)
 			}
+			o.Send(map[string]any{"type": "agent.compact", "id": "compact", "agentId": chat})
+			compacting := func(m Message) bool {
+				return m.Type == "agent.update" && m.Agent.ID == chat && strings.Contains(m.Raw, `"compacting":true`)
+			}
+			o.WaitFor("the compaction", compacting)
+			o.WaitFor("its end", func(m Message) bool { return m.Type == "agent.update" && m.Agent.ID == chat && !compacting(m) })
+			if note := botSays(o, chat, "note"); !strings.Contains(note, "You are Scout.") || !strings.Contains(note, "> - Ship on Fridays") {
+				t.Fatalf("a compaction took it, and it is told %q", note)
+			}
 			lives := func(when string) {
 				t.Helper()
-				if soul := botSays(o, chat, "soul"); !strings.Contains(soul, "Take bug reports") || !strings.Contains(soul, "> - Ship on Fridays") {
-					t.Fatalf("%s told %q", when, soul)
+				if note := botSays(o, chat, "note"); !strings.Contains(note, "no note") {
+					t.Fatalf("%s told again %q", when, note)
+				}
+				if again := botSays(o, chat, "soul"); again != rules {
+					t.Fatalf("%s its instructions are %q, were %q", when, again, rules)
 				}
 				if past := botSays(o, chat, "history"); !strings.Contains(past, "soul | put-file") {
 					t.Fatalf("%s its conversation is lost: %q", when, past)
@@ -206,6 +247,43 @@ func TestABotWhoseChatCantStartIsTakenBack(t *testing.T) {
 	if list := h.bots(); len(list.Bots) != 0 || len(left) != 0 {
 		t.Fatalf("%+v %v", list, left)
 	}
+}
+
+func TestWhatABotThinksShowsWhileItWorksAndIsNoMessage(t *testing.T) {
+	h := Start(t, launchReady(""))
+	o := h.Owner(proto.CapBots)
+	chat := startBot(o, nil)
+	o.say("think", chat, "narrate Found the **cause**.")
+	doing := func(want string) {
+		t.Helper()
+		o.WaitFor("the bot doing "+want, func(m Message) bool {
+			var d proto.BotDoing
+			json.Unmarshal([]byte(m.Raw), &d)
+			return d.Type == "bots.doing" && (want == "" && d.Item == nil || d.Item != nil && d.Item.Text == want)
+		})
+	}
+	doing("Found the cause.")
+	doing("")
+	if said := o.chat(""); len(said) != 2 || said[1].Text != "echo: done" {
+		t.Fatalf("%+v", said)
+	}
+}
+
+func TestARealBotTellsWhatItThinks(t *testing.T) {
+	realBots(t, func(t *testing.T, h *Harness, provider string) {
+		o := h.Owner(proto.CapBots)
+		chat := startBot(o, map[string]any{"provider": provider, "project": h.Repo})
+		o.say("think", chat, "A queue marks its last chunk sent when the socket accepts it, and a timer starts again from chunk 0 when no ack comes in 5s, but acks are sent every 8s. Think through what goes wrong and the races in each fix, then list the project's files with a shell command, and answer in two lines.")
+		seen := map[string]bool{}
+		o.WaitWithin(time.Minute, "a thought and a command", func(m Message) bool {
+			var d proto.BotDoing
+			if json.Unmarshal([]byte(m.Raw), &d); d.Type == "bots.doing" && d.Item != nil {
+				t.Logf("%s %s %+v", d.Item.Kind, d.Item.Text, d.Item.Call)
+				seen[d.Item.Kind] = true
+			}
+			return seen["thinking"] && seen["tool"]
+		})
+	})
 }
 
 func TestOnlyAnOwnersClientThatKnowsBotsIsServedThem(t *testing.T) {
@@ -257,22 +335,13 @@ func TestARealBotHandsWorkToAThread(t *testing.T) {
 		o := h.Owner(proto.CapBots)
 		chat := startBot(o, map[string]any{"provider": provider, "purpose": "Look after this project. The release bird is KESTREL.", "project": h.Repo})
 		botSays(o, chat, `Have a thread write the release bird's name to bird.txt in its worktree, without committing. Title it "Name the bird".`)
-		var th proto.AgentSummary
-		deadline := time.Now().Add(4 * time.Minute)
-		for ; th.Delegation == nil || th.Delegation.Status != "completed"; time.Sleep(time.Second) {
-			for _, a := range o.list() {
-				if a.BotID == scout && a.ID != chat {
-					th = a
-				}
-			}
-			if time.Now().After(deadline) {
-				t.Fatalf("%+v", o.list())
-			}
-		}
-		if raw, _ := os.ReadFile(filepath.Join(th.Tree, "bird.txt")); strings.TrimSpace(string(raw)) != "KESTREL" || th.Title != "Name the bird" {
+		th := reported(h, o, "Name the bird", 4*time.Minute)
+		if raw, _ := os.ReadFile(filepath.Join(th.Tree, "bird.txt")); strings.TrimSpace(string(raw)) != "KESTREL" {
 			t.Fatalf("%+v wrote %q", th, raw)
 		}
-		h.eventually("the chat to take the report", func() bool { s, _ := o.summary(chat); return s.Status == "done" })
+		for _, m := range o.chat("") {
+			t.Logf("%s %s %v: %s", m.From, m.Kind, m.Main, m.Text)
+		}
 		if said := botSays(o, th.ID, "Without using any tool: are you the bot's main chat or one of its threads? Reply with just MAIN or THREAD."); !strings.Contains(said, "THREAD") {
 			t.Fatalf("%q", said)
 		}

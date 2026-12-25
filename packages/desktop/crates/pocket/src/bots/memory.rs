@@ -1,6 +1,7 @@
+use super::fold::Fold;
 use super::logic::{Origin, origin};
 use super::page::small;
-use super::panel::{boxed, group};
+use super::panel::{bare_box, boxed, group};
 use crate::automations::logic::stamp;
 use crate::desktop::Desktop;
 use crate::util::now_ms;
@@ -60,7 +61,7 @@ impl Desktop {
             }));
             let end = div().flex().gap(px(4.)).child(cancel).child(save).into_any_element();
             let field = Textarea::new(&self.bots.fields.soul).appearance(false).text_size(px(13.)).line_height(px(20.));
-            let body = div().px(px(6.)).py(px(6.)).rounded(px(11.)).bg(CARD).shadow(vec![ui::ring(ACCENT_RING, 1.)]).child(field);
+            let body = bare_box().border_1().border_color(ACCENT_RING).px(px(6.)).py(px(6.)).child(field);
             return group("Soul", Some(end), body, Some(hint));
         }
         let text = soul.to_string();
@@ -76,21 +77,18 @@ impl Desktop {
             .into_any_element();
         let nothing = soul.trim().is_empty();
         let said = if nothing { i18n::t("Nothing yet. Say who it is and how it should work.").to_string() } else { soul.trim().to_string() };
-        let body = div()
-            .px(px(14.))
-            .py(px(12.))
-            .rounded(px(11.))
-            .bg(CARD)
-            .shadow(vec![ui::ring(SEPARATOR_STRONG, 0.5)])
-            .text_size(px(13.))
-            .line_height(px(20.))
-            .text_color(if nothing { TEXT_3 } else { TEXT_BODY })
-            .child(said);
+        let fold = Fold { id: format!("soul-{}", bot.id), text: &said, cols: 48, line: 20., ink: TEXT_2 };
+        let body =
+            bare_box().px(px(14.)).py(px(12.)).text_size(px(13.)).line_height(px(20.)).text_color(if nothing { TEXT_3 } else { TEXT_BODY }).child(self.folded(
+                fold,
+                said.clone(),
+                cx,
+            ));
         group("Soul", Some(edit), body, Some(hint))
     }
 
     fn memory_row(&self, i: usize, line: &MemoryLine, bot: &Bot, cx: &mut Context<Self>) -> AnyElement {
-        let thread = self.agents.get(&line.agent_id).filter(|a| a.id != bot.agent_id).map(|a| self.thread_title(a));
+        let thread = self.agents.bots.thread_of(&line.agent_id).and_then(|t| self.thread_now(&t.id)).map(|t| t.title());
         let who = match origin(line, thread) {
             Origin::You => i18n::t("You said this").to_string(),
             Origin::Thread(title) => i18n::tf("From “{}”", &[&title]),
