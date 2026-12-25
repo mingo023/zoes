@@ -73,9 +73,26 @@ func sendBranch(src *Host, project string, dst *Host, into, branch, id string) e
 		_, err = dst.git(into, nil, "update-ref", ref, tip)
 		return err
 	}
-	has, err := dst.git(into, nil, "for-each-ref", "--format=%(objectname)", "refs/heads", "refs/remotes/origin/"+branch)
+	heads, err := dst.git(into, nil, "for-each-ref", "--format=%(objectname)", "refs/heads")
 	if err != nil {
 		return err
+	}
+	has := strings.Fields(heads)
+	if _, err := dst.git(into, nil, "rev-parse", "-q", "--verify", "refs/remotes/origin/HEAD"); err == nil {
+		// src may not have fetched what dst cloned, so what both have is where the branch left origin.
+		edge, err := src.git(project, nil, "rev-list", "--boundary", ref, "--not", "--remotes=origin")
+		if err != nil {
+			return err
+		}
+		for _, line := range strings.Fields(edge) {
+			oid, ok := strings.CutPrefix(line, "-")
+			if !ok {
+				continue
+			}
+			if _, err := dst.git(into, nil, "cat-file", "-e", oid+"^{commit}"); err == nil {
+				has = append(has, oid)
+			}
+		}
 	}
 	dir := src.Shared + "/move"
 	if err := src.mkdir(dir); err != nil {
@@ -83,7 +100,7 @@ func sendBranch(src *Host, project string, dst *Host, into, branch, id string) e
 	}
 	file := dir + "/" + id + ".branch.pack"
 	defer src.remove(file)
-	if _, err := src.git(project, nil, append([]string{"bundle", "create", "-q", file, "--ignore-missing", ref, "--not"}, strings.Fields(has)...)...); err != nil {
+	if _, err := src.git(project, nil, append([]string{"bundle", "create", "-q", file, "--ignore-missing", ref, "--not"}, has...)...); err != nil {
 		return err
 	}
 	data, err := src.read(file)
