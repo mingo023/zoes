@@ -106,6 +106,19 @@ impl State {
         refused
     }
 
+    /// Forgets what was seen on `request` that isn't pushed, for a look now under way to say.
+    pub fn looking(&mut self, request: &str) {
+        if let Some(s) = self.list.iter_mut().find(|s| s.request == request) {
+            s.work = None;
+        }
+    }
+
+    /// Lets go of what a pocketd that restarted may never answer.
+    pub fn reconnected(&mut self) {
+        self.logins.clear();
+        self.deletes.clear();
+    }
+
     pub fn deleting(&mut self, request: String, message: String) {
         self.deletes.insert(request, message);
     }
@@ -156,6 +169,7 @@ impl State {
             }
             Reply::List(mut list) => {
                 let kept = list.iter().find(|s| self.just_kept(s)).map(|s| s.request.clone());
+                self.starts.retain(|request, _| !list.iter().any(|s| s.request == *request));
                 list.extend(self.list.drain(..).filter(|s| self.starts.contains_key(&s.request)));
                 self.list = list;
                 self.deletes.retain(|request, _| self.list.iter().any(|s| s.request == *request));
@@ -432,6 +446,7 @@ impl Desktop {
     pub(crate) fn ask_delete_sandbox(&mut self, request: &str, cx: &mut Context<Self>) {
         if self.fleet.sandboxes.state.get(request).is_some_and(|s| s.state == Stage::Started) {
             self.outbox.local.sandbox_check(request);
+            self.fleet.sandboxes.state.looking(request);
         }
         self.ask(Confirm::DeleteSandbox(request.to_string()), cx);
         cx.notify();
@@ -608,6 +623,32 @@ mod tests {
         assert_eq!((s.refused("r1"), s.list.len()), (None, 1));
         s.apply(Reply::List(Vec::new()));
         assert!(s.list.is_empty());
+    }
+
+    #[test]
+    fn a_start_pocketd_took_unheard_is_listed_once() {
+        let mut s = State::default();
+        s.started(sandbox("r1"), "sandbox-1".into(), json!({}));
+        s.apply(Reply::List(vec![sandbox("r1")]));
+        assert_eq!((s.list.len(), s.refused("r1")), (1, None));
+    }
+
+    #[test]
+    fn a_new_look_at_a_sandbox_forgets_the_last_one() {
+        let mut s = State::default();
+        s.apply(Reply::List(vec![Sandbox { work: Some(Work { files: 0, commits: 0 }), ..sandbox("r1") }]));
+        s.looking("r1");
+        assert_eq!(s.get("r1").unwrap().work, None);
+    }
+
+    #[test]
+    fn a_restarted_pocketd_leaves_no_sign_in_or_delete_waiting() {
+        let mut s = State::default();
+        s.apply(Reply::List(vec![Sandbox { host: Some("h".into()), ..sandbox("r1") }]));
+        s.signing_in("h".into(), "r1".into(), "sandbox-1".into());
+        s.deleting("r1".into(), "sandbox-2".into());
+        s.reconnected();
+        assert_eq!((s.waits(s.get("r1").unwrap()), s.is_deleting("r1")), (false, false));
     }
 
     #[test]

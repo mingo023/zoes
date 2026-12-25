@@ -25,6 +25,9 @@ const (
 	lookWithin  = 2 * time.Minute
 )
 
+// scanWithin bounds reading a sandbox's repositories, and leaves the look time to pause it when they take longer.
+var scanWithin = time.Minute
+
 type act int
 
 const (
@@ -232,6 +235,8 @@ echo done`
 
 // unpushed is the work on the host that is only there.
 func (s *Service) unpushed(ctx context.Context, host string) (*proto.SandboxWork, error) {
+	ctx, cancel := context.WithTimeout(ctx, scanWithin)
+	defer cancel()
 	projects, err := s.Machines.Projects(ctx, host)
 	if err != nil {
 		return nil, err
@@ -240,7 +245,7 @@ func (s *Service) unpushed(ctx context.Context, host string) (*proto.SandboxWork
 	if err != nil {
 		return nil, err
 	}
-	r, err := h.Call(ops.Msg{Op: "exec", Cwd: h.Home, Argv: append([]string{"bash", "-o", "pipefail", "-c", unpushedScript, "unpushed", h.Home}, projects...), TimeoutMs: int(lookWithin.Milliseconds())})
+	r, err := h.Call(ops.Msg{Op: "exec", Cwd: h.Home, Argv: append([]string{"bash", "-o", "pipefail", "-c", unpushedScript, "unpushed", h.Home}, projects...), TimeoutMs: int(scanWithin.Milliseconds())})
 	if err != nil {
 		return nil, err
 	}

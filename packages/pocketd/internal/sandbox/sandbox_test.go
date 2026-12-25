@@ -38,7 +38,11 @@ type world struct {
 	used    time.Time
 	idle    time.Duration
 	repos   []string
-	opened  []proto.LaunchSpec
+	// slow makes the unpushed look hang until its time is up.
+	slow bool
+	// drops is how many of the next launches find the sandbox paused.
+	drops  int
+	opened []proto.LaunchSpec
 	// launches is each launch's request id; refusals is how many of the next ones fail.
 	launches []string
 	refusals int
@@ -127,13 +131,20 @@ func (w *world) Run(ctx context.Context, _, command string, stdin []byte) error 
 	return cmd.Run()
 }
 
-func (w *world) Host(_ context.Context, id string) (*move.Host, error) {
+func (w *world) Host(ctx context.Context, id string) (*move.Host, error) {
 	if id == "" {
 		return move.Local(w.here, w.here+"/.zoes", w.env(w.here)), nil
 	}
 	h := move.Local(w.there, w.there+"/.zoes", w.env(w.there))
 	call := h.Call
 	h.Call = func(m ops.Msg) (ops.Msg, error) {
+		if ctx.Err() != nil {
+			return ops.Msg{}, ctx.Err()
+		}
+		if w.slow && m.Op == "exec" {
+			<-ctx.Done()
+			return ops.Msg{}, ctx.Err()
+		}
 		if m.Op == "status" {
 			return ops.Msg{Status: &ops.Status{IdleSecs: int64(w.idle.Seconds())}}, nil
 		}
@@ -148,6 +159,14 @@ func (w *world) Open(_ context.Context, id, key string, spec proto.LaunchSpec) (
 	w.mu.Lock()
 	defer w.mu.Unlock()
 	w.launches = append(w.launches, key)
+	if w.drops > 0 {
+		w.drops--
+		w.hosts[0].Link.State = hosts.StateAsleep
+		return "", hosts.Offline{Name: "sandbox"}
+	}
+	if w.hosts[0].Link.State != hosts.StateOnline {
+		return "", hosts.Offline{Name: "sandbox"}
+	}
 	if w.refusals > 0 {
 		w.refusals--
 		return "", errors.New("no room on the disk")
@@ -334,6 +353,38 @@ func TestALaunchThatFailedIsAskedForAnew(t *testing.T) {
 	eventually(t, "session", func() bool { return state(s, "r1") == proto.SandboxStarted })
 	if len(w.launches) != 2 || w.launches[0] == w.launches[1] || w.srv.Count() != 1 {
 		t.Fatalf("launches %q on %d machines", w.launches, w.srv.Count())
+	}
+}
+
+func TestAStartWakesASandboxPausedUnderIt(t *testing.T) {
+	w, s, _ := setup(t)
+	run(t, s)
+	w.drops = 1
+	if err := s.Start("r1", w.spec("claude")); err != nil {
+		t.Fatal(err)
+	}
+	eventually(t, "session", func() bool { return state(s, "r1") == proto.SandboxStarted })
+	if len(w.launches) != 2 || w.launches[0] != w.launches[1] {
+		t.Fatalf("launches %q: the first may have worked", w.launches)
+	}
+}
+
+func TestALostCreateThenRefusedIsAskedForAnew(t *testing.T) {
+	w, s, _ := setup(t)
+	run(t, s)
+	w.srv.LoseAnswers(true)
+	if err := s.Start("r1", w.spec("claude")); err != nil {
+		t.Fatal(err)
+	}
+	eventually(t, "failure", func() bool { return state(s, "r1") == proto.SandboxFailed })
+	w.srv.LoseAnswers(false)
+	w.srv.Refuse("spec_not_allowed")
+	if err := s.Retry("r1"); err != nil {
+		t.Fatal(err)
+	}
+	eventually(t, "a refusal", func() bool { return state(s, "r1") == proto.SandboxFailed })
+	if sb, _ := s.Get("r1"); sb.Lost {
+		t.Fatal("still looks for a machine Instabox says it never made")
 	}
 }
 
@@ -575,6 +626,16 @@ func TestATenMinuteIdleSandboxIsPausedAndRemembersWhatItHolds(t *testing.T) {
 	sb, _ := s.Get("r1")
 	if w.hosts[0].Link.State != hosts.StateAsleep || sb.Work == nil || *sb.Work != (proto.SandboxWork{Files: 1}) || sb.Kept || sb.Since != 0 {
 		t.Fatalf("link %s, sandbox %+v", w.hosts[0].Link.State, sb)
+	}
+}
+
+func TestASandboxWhoseRepositoriesReadTooSlowlyIsPausedAllTheSame(t *testing.T) {
+	w, s, _ := started(t, PauseAfter+time.Minute)
+	defer func(d time.Duration) { scanWithin = d }(scanWithin)
+	scanWithin, w.slow = 50*time.Millisecond, true
+	s.look(context.Background(), time.Now())
+	if sb, _ := s.Get("r1"); w.hosts[0].Link.State != hosts.StateAsleep || sb.Since != 0 || sb.Work != nil {
+		t.Fatalf("link %s, work %+v", w.hosts[0].Link.State, sb.Work)
 	}
 }
 

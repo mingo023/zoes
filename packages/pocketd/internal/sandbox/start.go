@@ -27,17 +27,15 @@ func (e signInError) Error() string { return "Sign in to " + e.provider + " on t
 
 // start takes the sandbox from the step it is at to a running session, saving each step so a restart goes on from it.
 func (s *Service) start(ctx context.Context, id string) {
-	if sb, _ := s.Get(id); sb.Host != "" {
-		// A failed start is paused while it waits for its retry.
-		if e, _ := s.entry(sb.Host); e.Link.State == hosts.StateAsleep {
-			logged("rouse", s.Machines.Rouse(sb.Host))
-		}
-	}
 	began := time.Now()
 	for {
 		sb, ok := s.Get(id)
 		if !ok || sb.State != proto.SandboxStarting {
 			return
+		}
+		// A failed start is paused while it waits for its retry, and Instabox may pause one whose machine here slept.
+		if e, _ := s.entry(sb.Host); e.Link.State == hosts.StateAsleep {
+			logged("rouse", s.Machines.Rouse(sb.Host))
 		}
 		err := s.step(ctx, sb)
 		if ctx.Err() != nil {
@@ -101,7 +99,9 @@ func (s *Service) create(ctx context.Context, sb Sandbox) error {
 			}
 		})
 		if err != nil {
-			if !instabox.Refused(err) && !instabox.NoneMade(err) && !errors.Is(err, hosts.ErrNoSandboxAccount) {
+			if instabox.NoneMade(err) {
+				logged("create", s.change(sb.ID, func(sb *Sandbox) { sb.Lost = false }))
+			} else if !instabox.Refused(err) && !errors.Is(err, hosts.ErrNoSandboxAccount) {
 				sb.Lost = true
 				if s.change(sb.ID, func(sb *Sandbox) { sb.Lost = true }) == ErrUnknown {
 					logged("remove", s.remove(sb))

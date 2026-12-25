@@ -53,7 +53,7 @@ func (s *Server) SetKey(key string) { s.mu.Lock(); s.Key = key; s.mu.Unlock() }
 // SetOrg changes whose the key is.
 func (s *Server) SetOrg(org string) { s.mu.Lock(); s.org = org; s.mu.Unlock() }
 
-// Refuse turns every create down with a 429 of this code, without a look at its key; "" stops.
+// Refuse turns every create and resume down with a 429 of this code, without a look at its key; "" stops.
 func (s *Server) Refuse(code string) { s.mu.Lock(); s.refuse = code; s.mu.Unlock() }
 
 // LoseAnswers makes each sandbox asked for, but answers 502.
@@ -201,6 +201,10 @@ func (s *Server) machine(w http.ResponseWriter, r *http.Request, b *Sandbox, res
 		b.State = "suspended"
 		reply(w, 202, map[string]any{"id": "op_s", "machineId": b.ID, "state": "running"})
 	case "POST start":
+		if s.refuse != "" {
+			fail(w, http.StatusTooManyRequests, s.refuse)
+			return
+		}
 		b.State, b.Started = s.started(), time.Now()
 		reply(w, 202, map[string]any{"id": "op_r", "machineId": b.ID, "state": "running"})
 	default:

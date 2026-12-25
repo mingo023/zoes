@@ -5,6 +5,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"log"
 	"os"
 	"path/filepath"
 	"slices"
@@ -281,9 +282,14 @@ func (s *supervisor) sandboxAwake(ctx context.Context, h Host) (Host, end, Failu
 			if !wanted {
 				return h, endAsleep, ""
 			}
-			// A sandbox still pausing refuses a resume; the next look tries again.
-			if !resumed && c.Resume(ctx, h.Sandbox.ID) == nil {
-				resumed = true
+			if !resumed {
+				err := c.Resume(ctx, h.Sandbox.ID)
+				resumed = err == nil
+				// A sandbox still pausing refuses too; the next look tries it again.
+				if instabox.Refused(err) && !instabox.NotReady(err) {
+					log.Printf("hosts: resume %s: %v", s.id, err)
+					return h, endFailed, FailOther
+				}
 			}
 		case instabox.Running:
 			reached, err := s.authorize(ctx, c, h)

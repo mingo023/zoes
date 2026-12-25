@@ -236,6 +236,16 @@ func TestWakeResumesTheSandboxAndTrustsWhereTheGatewayIsNow(t *testing.T) {
 	})
 }
 
+func TestASandboxInstaboxWontResumeFailsAtOnce(t *testing.T) {
+	r := newSandboxRig(t)
+	h := r.asleep(t)
+	r.srv.Refuse("card_required")
+	if err := r.m.Wake(h.ID); err != nil {
+		t.Fatal(err)
+	}
+	eventually(t, "a failure", func() bool { return r.link(h.ID).Failure == FailOther })
+}
+
 func TestOnlyWakingASandboxCountsAsUsingIt(t *testing.T) {
 	r := newSandboxRig(t)
 	h := r.asleep(t)
