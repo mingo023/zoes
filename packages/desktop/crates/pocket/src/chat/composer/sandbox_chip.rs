@@ -30,9 +30,10 @@ impl Desktop {
             Some(at) => format_elapsed((crate::util::now_ms() - at) / 1000),
             None => i18n::t("Just started").to_string(),
         };
+        let free = self.fleet.sandboxes.state.account.as_ref().is_some_and(|a| a.free);
         Some(SandboxChip {
             agent: agent.id.clone(),
-            facts: vec![("Size", size_label(s.vcpus, s.mem_mib)), ("On for", ran), ("Price", price(s.hourly))],
+            facts: [("Size", size_label(s.vcpus, s.mem_mib)), ("On for", ran)].into_iter().chain((!free).then(|| ("Price", price(s.hourly)))).collect(),
             paused,
             turn: if paused { Act::Wake(host) } else { Act::Sleep(host) },
             delete: Act::Delete(s.request.clone()),

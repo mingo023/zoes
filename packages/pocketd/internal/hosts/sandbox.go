@@ -175,7 +175,8 @@ func (m *Manager) Rouse(id string) error {
 func (m *Manager) heardIdle(id string, idle time.Duration) {
 	m.mu.Lock()
 	defer m.mu.Unlock()
-	if at := time.Now().Add(-idle); at.After(m.used[id]) {
+	// Round(0) drops the monotonic reading, which stands still while this machine sleeps.
+	if at := time.Now().Round(0).Add(-idle); at.After(m.used[id]) {
 		m.used[id] = at
 	}
 }

@@ -37,6 +37,7 @@ type world struct {
 	changed chan struct{}
 	used    time.Time
 	idle    time.Duration
+	uptime  time.Duration
 	repos   []string
 	// slow makes the unpushed look hang until its time is up.
 	slow bool
@@ -146,7 +147,7 @@ func (w *world) Host(ctx context.Context, id string) (*move.Host, error) {
 			return ops.Msg{}, ctx.Err()
 		}
 		if m.Op == "status" {
-			return ops.Msg{Status: &ops.Status{IdleSecs: int64(w.idle.Seconds())}}, nil
+			return ops.Msg{Status: &ops.Status{IdleSecs: int64(w.idle.Seconds()), Uptime: int64(w.uptime.Seconds())}}, nil
 		}
 		return call(m)
 	}
@@ -636,6 +637,31 @@ func TestASandboxWhoseRepositoriesReadTooSlowlyIsPausedAllTheSame(t *testing.T) 
 	s.look(context.Background(), time.Now())
 	if sb, _ := s.Get("r1"); w.hosts[0].Link.State != hosts.StateAsleep || sb.Since != 0 || sb.Work != nil {
 		t.Fatalf("link %s, work %+v", w.hosts[0].Link.State, sb.Work)
+	}
+}
+
+func TestASandboxUsedWhileThisMachineWasOffIsNotDeleted(t *testing.T) {
+	w, s, _ := started(t, DeleteAfter+time.Hour)
+	w.idle, w.uptime = 3*time.Hour, 20*time.Hour
+	s.look(context.Background(), time.Now())
+	sb, _ := s.Get("r1")
+	if sb.State != proto.SandboxStarted || sb.Kept || w.hosts[0].Link.State != hosts.StateAsleep || time.Since(sb.Used) > 4*time.Hour {
+		t.Fatalf("link %s, sandbox %+v", w.hosts[0].Link.State, sb)
+	}
+}
+
+func TestASandboxNobodyCanReachIsPausedInTheEnd(t *testing.T) {
+	w, s, _ := started(t, 0)
+	w.link(hosts.StateRetrying)
+	for range unreachedLooks - 1 {
+		s.look(context.Background(), time.Now())
+	}
+	if w.hosts[0].Link.State != hosts.StateRetrying {
+		t.Fatal("paused too soon")
+	}
+	s.look(context.Background(), time.Now())
+	if w.hosts[0].Link.State != hosts.StateAsleep {
+		t.Fatal("left running")
 	}
 }
 

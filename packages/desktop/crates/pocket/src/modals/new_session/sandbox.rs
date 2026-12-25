@@ -117,7 +117,7 @@ impl NewForm {
 
     pub(super) fn sandbox_menu_rows(&self, sandbox: &SandboxSide, cx: &mut Context<Self>) -> Vec<AnyElement> {
         let connected = sandbox.account.as_ref().filter(|a| a.connected);
-        let sizes = connected.map(|a| a.sizes.clone()).unwrap_or_default();
+        let sizes = connected.filter(|a| !a.free).map(|a| a.sizes.clone()).unwrap_or_default();
         let sizes = sizes.into_iter().enumerate().map(|(i, s)| {
             ui::pick_row(("sandbox-size", i), s.chosen, Some(icon("package", 13., TEXT_3)), div().child(size_label(s.vcpus, s.mem_mib)), Some(price(s.hourly)))
                 .on_click(cx.listener(move |this, _: &ClickEvent, _, cx| {
@@ -135,7 +135,7 @@ impl NewForm {
         ));
         let mut rows = vec![ui::menu_label("Instabox").into_any_element()];
         rows.extend(sizes);
-        if connected.is_some() {
+        if rows.len() > 1 {
             rows.push(ui::menu_divider().into_any_element());
         }
         rows.push(settings.into_any_element());

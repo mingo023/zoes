@@ -50,6 +50,17 @@ func TestSeedingBringsABaseThatIsNotTheRemotesDefaultAndItsUnpushedCommits(t *te
 	}
 }
 
+func TestSeedingAMachineWhoseNewRepositoriesStartOnTheBase(t *testing.T) {
+	src, from, _, _ := repos(t)
+	git(t, from, "remote", "remove", "origin")
+	dst := testHost(t, t.TempDir())
+	write(t, dst.Home+"/.gitconfig", "[init]\n\tdefaultBranch = main\n")
+	tree, err := Seed(src, from, dst, "main", "", "s1")
+	if err != nil || git(t, tree, "rev-parse", "HEAD") != git(t, from, "rev-parse", "main") {
+		t.Fatalf("seeded %s: %v", tree, err)
+	}
+}
+
 func TestSeedingSendsABranchOnlyAForkHas(t *testing.T) {
 	src, from, dst, into := repos(t)
 	fork := t.TempDir()

@@ -668,7 +668,8 @@ func serve(sock, handed string) error {
 			meter.used()
 		}
 		return ops.Status{Cloud: cloudInfo, IdleSecs: int64(meter.idle(started).Seconds()), PID: os.Getpid(), Version: versionString(), Home: home, SharedHome: config.SharedHome(), Sock: sock, Log: logPath,
-			Uptime: int64(time.Since(started).Seconds()), Listen: addrs(live.Load().Addrs()), Terminals: len(d.Terminals.List()),
+			// Wall time, as the meter keeps: the two together say whether anything was used since the start.
+			Uptime: int64(time.Now().Round(0).Sub(started.Round(0)).Seconds()), Listen: addrs(live.Load().Addrs()), Terminals: len(d.Terminals.List()),
 			Agents: agents, KeepingAwake: h.KeepingAwake, Tailnet: h.Tailnet, ShellEnv: d.ShellEnv(), Service: service,
 			Config: settings.Values(), Providers: l.Paths(),
 			HostID: hostID, OS: runtime.GOOS, Arch: runtime.GOARCH, UserHome: userHome, Shell: shellenv.LoginShell(), Name: ws.MacName, Caps: ops.HostCaps}

@@ -80,14 +80,16 @@ type Service struct {
 	// all is in the order started.
 	all []*Sandbox
 	// jobs is each start under way, and roused when each sandbox was last woken for a look.
-	jobs     map[string]context.CancelFunc
-	roused   map[string]time.Time
-	deleting map[string]bool
-	signin   *signin
+	jobs   map[string]context.CancelFunc
+	roused map[string]time.Time
+	// unreached counts the looks in a row that couldn't reach each sandbox; only look uses it.
+	unreached map[string]int
+	deleting  map[string]bool
+	signin    *signin
 }
 
 func Open(db *sql.DB, machines Machines, api, dir string, env func() []string) (*Service, error) {
-	s := &Service{Store: NewStore(db), Machines: machines, API: api, Dir: dir, Env: env, db: db, feed: hub.New(), jobs: map[string]context.CancelFunc{}, roused: map[string]time.Time{}, deleting: map[string]bool{}}
+	s := &Service{Store: NewStore(db), Machines: machines, API: api, Dir: dir, Env: env, db: db, feed: hub.New(), jobs: map[string]context.CancelFunc{}, roused: map[string]time.Time{}, unreached: map[string]int{}, deleting: map[string]bool{}}
 	rows, err := db.Query(`SELECT saved FROM sandboxes ORDER BY rowid`)
 	if err != nil {
 		return nil, err

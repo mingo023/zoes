@@ -23,6 +23,8 @@ const (
 	// rouseWithin is how long a paused sandbox roused for a last look gets before another try.
 	rouseWithin = time.Hour
 	lookWithin  = 2 * time.Minute
+	// unreachedLooks is how many looks in a row may find a sandbox unreachable before it is paused.
+	unreachedLooks = 60
 )
 
 // scanWithin bounds reading a sandbox's repositories, and leaves the look time to pause it when they take longer.
@@ -52,6 +54,8 @@ func next(state hosts.LinkState, idle time.Duration, kept bool) act {
 
 // look goes over every sandbox once, but those still starting and those gone.
 func (s *Service) look(ctx context.Context, now time.Time) {
+	// Drops the monotonic reading, which stands still while this machine sleeps.
+	now = now.Round(0)
 	s.mu.Lock()
 	var up []Sandbox
 	for _, sb := range s.all {
@@ -102,6 +106,17 @@ func (s *Service) lookAt(ctx context.Context, sb Sandbox, now time.Time) error {
 			return s.Machines.Sleep(ctx, sb.Host)
 		}
 		return nil
+	}
+	switch e.Link.State {
+	case hosts.StateOnline, hosts.StateAsleep, hosts.StateWaking:
+		delete(s.unreached, sb.ID)
+	default:
+		if s.unreached[sb.ID]++; s.unreached[sb.ID] < unreachedLooks {
+			return nil
+		}
+		// Trying to reach it keeps Instabox from pausing it, so it would run for ever.
+		delete(s.unreached, sb.ID)
+		return s.pause(ctx, sb, nil, idle >= DeleteAfter)
 	}
 	switch next(e.Link.State, idle, sb.Kept) {
 	case settle:
@@ -165,9 +180,14 @@ func (s *Service) settle(ctx context.Context, sb Sandbox, now time.Time) error {
 		work = nil
 	}
 	// Asked last, and of the sandbox: what is known here is out of date once this machine has slept.
-	idle, err := s.idle(ctx, sb.Host)
+	idle, used, err := s.idle(ctx, sb.Host)
 	if err != nil {
 		return err
+	}
+	if used {
+		if at := now.Add(-idle); at.After(sb.Used) {
+			sb.Used = at
+		}
 	}
 	if idle < PauseAfter || s.Machines.LastUsed(sb.Host).After(sb.Used) {
 		return nil
@@ -179,25 +199,30 @@ func (s *Service) settle(ctx context.Context, sb Sandbox, now time.Time) error {
 	if old && work != nil && *work == (proto.SandboxWork{}) {
 		return s.deleted(sb, "")
 	}
-	if err := s.Machines.Sleep(ctx, sb.Host); err != nil {
-		return err
-	}
-	return s.change(sb.ID, func(sb *Sandbox) { sb.Since, sb.Work, sb.Kept = 0, work, old })
+	return s.pause(ctx, sb, work, old)
 }
 
-func (s *Service) idle(ctx context.Context, host string) (time.Duration, error) {
+func (s *Service) pause(ctx context.Context, seen Sandbox, work *proto.SandboxWork, kept bool) error {
+	if err := s.Machines.Sleep(ctx, seen.Host); err != nil {
+		return err
+	}
+	return s.change(seen.ID, func(sb *Sandbox) { sb.Since, sb.Work, sb.Kept, sb.Used = 0, work, kept, seen.Used })
+}
+
+// idle is how long nothing has run or been typed on the host, and whether anything has since its pocketd started.
+func (s *Service) idle(ctx context.Context, host string) (idle time.Duration, used bool, err error) {
 	h, err := s.Machines.Host(ctx, host)
 	if err != nil {
-		return 0, err
+		return 0, false, err
 	}
 	r, err := h.Call(ops.Msg{Op: "status"})
 	if err == nil && r.Status == nil {
 		err = errors.New("no status")
 	}
 	if err != nil {
-		return 0, err
+		return 0, false, err
 	}
-	return time.Duration(r.Status.IdleSecs) * time.Second, nil
+	return time.Duration(r.Status.IdleSecs) * time.Second, r.Status.IdleSecs < r.Status.Uptime, nil
 }
 
 // deleted removes the sandbox and keeps the record, so the user hears of it.

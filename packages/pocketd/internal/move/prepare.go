@@ -74,7 +74,8 @@ func CloneProject(src *Host, from string, dst *Host, origin, into, branch, id st
 	if err = dst.mkdir(into); err != nil {
 		return out, err
 	}
-	if _, err = dst.git(into, nil, "init", "-q"); err != nil {
+	// git fetches into no branch that is checked out, even one with no commit yet.
+	if _, err = dst.git(into, nil, "-c", "init.defaultBranch=zoes-empty", "init", "-q"); err != nil {
 		return out, err
 	}
 	if url != "" {
