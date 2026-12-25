@@ -12,6 +12,18 @@ pub(crate) struct Machine {
     pub(crate) here: bool,
 }
 
+/// This Mac, then each host once, at the first of `projects` on it.
+pub(super) fn machines(here: &str, projects: Vec<String>, name: impl Fn(&str) -> String) -> Vec<Machine> {
+    let mut all = vec![Machine { name: here.into(), dir: "/".into(), here: true }];
+    for dir in projects {
+        let Some(host) = hosts::split(&dir).0 else { continue };
+        if all.iter().all(|m| hosts::split(&m.dir).0 != Some(host)) {
+            all.push(Machine { name: name(host), dir, here: false });
+        }
+    }
+    all
+}
+
 /// An account and where to act as it: on the first machine signed in to it.
 #[derive(Clone)]
 pub(super) struct Account {
@@ -89,7 +101,7 @@ pub(super) fn load(machines: Vec<Machine>, gh: &Gh) -> Loaded {
 
 #[cfg(test)]
 mod tests {
-    use super::{Absent, Machine, accounts};
+    use super::{Absent, Machine, accounts, machines};
     use crate::git_ui::gh_accounts::GhAccounts;
     use git::github::GhStatus;
 
@@ -99,6 +111,13 @@ mod tests {
 
     fn ready(logins: &[&str]) -> GhStatus {
         GhStatus::Ready { version: "2.95.0".into(), login: logins[0].into(), accounts: logins.iter().map(|l| l.to_string()).collect() }
+    }
+
+    #[test]
+    fn each_host_is_asked_once_from_its_first_project() {
+        let projects = ["/code/app", "//vps/a", "//vps/b", "//box/c"].map(String::from).to_vec();
+        let got: Vec<_> = machines("This Mac", projects, str::to_uppercase).into_iter().map(|m| (m.name, m.dir, m.here)).collect();
+        assert_eq!(got, [("This Mac", "/", true), ("VPS", "//vps/a", false), ("BOX", "//box/c", false)].map(|(n, d, h)| (n.to_string(), d.to_string(), h)));
     }
 
     #[test]

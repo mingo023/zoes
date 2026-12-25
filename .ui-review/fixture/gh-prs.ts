@@ -12,13 +12,13 @@ type Pr = {
   blocked?: boolean; labels?: string[]; checks: Check[]; body: string; threads?: Thread[]; notes?: Said[]; sees: string[];
 };
 
-// No GitHub login has an underscore, so no stranger's picture is fetched for one.
+// No GitHub login has an underscore, so no stranger's picture is fetched for these, the accounts signed in included.
 const HOUR = 3_600_000;
 const passed = (...names: string[]): Check[] => names.map((n) => [n, "SUCCESS"]);
 const seed: Pr[] = [
   {
-    repo: "acme/app-android", number: 128, title: "fix(terminal): keep the last reveal after a restored session comes back", author: "me", branch: "fix/restore-handoff",
-    ago: 2, add: 84, del: 19, labels: ["bug", "terminal"], review: "CHANGES_REQUESTED", blocked: true, sees: ["me"],
+    repo: "acme/app-android", number: 128, title: "fix(terminal): keep the last reveal after a restored session comes back", author: "sam_s", branch: "fix/restore-handoff",
+    ago: 2, add: 84, del: 19, labels: ["bug", "terminal"], review: "CHANGES_REQUESTED", blocked: true, sees: ["sam_s"],
     checks: [["test", "FAILURE"], ["lint", "FAILURE"], ...passed("build", "typecheck"), ["e2e", "SKIPPED"]],
     body: "A restored session cleared its reveal before the terminal had drawn, so the pane flashed empty.\n\n- Hold the last frame until the new one lands\n- Drop the reveal when the session is gone\n\nCloses #119.",
     threads: [
@@ -29,43 +29,43 @@ const seed: Pr[] = [
   },
   {
     repo: "acme/app-android", number: 131, title: "feat: haptics on the approval sheet", author: "rina_s", branch: "feat/haptics", ago: 5, add: 46, del: 3,
-    asked: ["me"], review: "REVIEW_REQUIRED", blocked: true, labels: ["feature"], checks: passed("test", "lint", "build"), sees: ["me"],
+    asked: ["sam_s"], review: "REVIEW_REQUIRED", blocked: true, labels: ["feature"], checks: passed("test", "lint", "build"), sees: ["sam_s"],
     body: "Plays a light tap when the sheet opens and a firm one on Approve.",
   },
   {
-    repo: "acme/app-ios", number: 77, title: "Sessions reopen where they were scrolled to", author: "me", branch: "scroll-restore", ago: 9, add: 120, del: 34,
-    review: "APPROVED", approvedBy: ["lena_s"], checks: passed("swift test", "build"), sees: ["me"], body: "Keeps each session's scroll offset with its draft.",
+    repo: "acme/app-ios", number: 77, title: "Sessions reopen where they were scrolled to", author: "sam_s", branch: "scroll-restore", ago: 9, add: 120, del: 34,
+    review: "APPROVED", approvedBy: ["lena_s"], checks: passed("swift test", "build"), sees: ["sam_s"], body: "Keeps each session's scroll offset with its draft.",
   },
   {
-    repo: "acme/app-hook", number: 9, title: "refactor: one queue for every webhook", author: "me", branch: "one-queue", ago: 26, add: 310, del: 288,
-    mergeable: "CONFLICTING", checks: passed("test"), sees: ["me"], body: "Three queues did the same thing with different retry rules.",
+    repo: "acme/app-hook", number: 9, title: "refactor: one queue for every webhook", author: "sam_s", branch: "one-queue", ago: 26, add: 310, del: 288,
+    mergeable: "CONFLICTING", checks: passed("test"), sees: ["sam_s"], body: "Three queues did the same thing with different retry rules.",
   },
   {
     repo: "acme/marketing", number: 40, title: "Pricing page copy, and a table that fits a phone", author: "lena_s", branch: "pricing", ago: 30, add: 212, del: 95,
-    asked: ["me"], review: "REVIEW_REQUIRED", blocked: true, labels: ["copy"], checks: [["preview", "FAILURE"], ["links", "SUCCESS"]], sees: ["me"], body: "New copy from the workshop.",
+    asked: ["sam_s"], review: "REVIEW_REQUIRED", blocked: true, labels: ["copy"], checks: [["preview", "FAILURE"], ["links", "SUCCESS"]], sees: ["sam_s"], body: "New copy from the workshop.",
   },
   {
-    repo: "northwind/warehouse-inventory-sync", number: 512, title: "Retry a sync that the warehouse dropped halfway, and say which shelf it stopped at so nobody has to count from the start again", author: "me-work",
-    branch: "retry-sync", ago: 3, add: 64, del: 8, checks: [["integration", "RUNNING"], ["unit", "SUCCESS"]], sees: ["me-work"], body: "The warehouse closes the socket after 30 seconds.",
+    repo: "northwind/warehouse-inventory-sync", number: 512, title: "Retry a sync that the warehouse dropped halfway, and say which shelf it stopped at so nobody has to count from the start again", author: "sam_work",
+    branch: "retry-sync", ago: 3, add: 64, del: 8, checks: [["integration", "RUNNING"], ["unit", "SUCCESS"]], sees: ["sam_work"], body: "The warehouse closes the socket after 30 seconds.",
   },
   {
     repo: "northwind/warehouse-inventory-sync", number: 509, title: "docs: how a shelf gets its number", author: "omar_s", branch: "shelf-docs", ago: 50, add: 40, del: 0,
-    asked: ["me-work"], review: "REVIEW_REQUIRED", blocked: true, checks: [], sees: ["me-work"], body: "",
+    asked: ["sam_work"], review: "REVIEW_REQUIRED", blocked: true, checks: [], sees: ["sam_work"], body: "",
   },
-  { repo: "acme/app-ios", number: 81, title: "Widgets, first pass", author: "me", branch: "widgets", ago: 72, add: 540, del: 12, draft: true, checks: passed("build"), sees: ["me"], body: "Not ready." },
+  { repo: "acme/app-ios", number: 81, title: "Widgets, first pass", author: "sam_s", branch: "widgets", ago: 72, add: 540, del: 12, draft: true, checks: passed("build"), sees: ["sam_s"], body: "Not ready." },
   {
-    repo: "acme/app-android", number: 125, title: "build(deps): bump okhttp from 4.12.0 to 5.0.0", author: "dependabot", bot: true, branch: "dependabot/okhttp", ago: 100, add: 2, del: 2,
-    asked: ["me"], review: "REVIEW_REQUIRED", blocked: true, labels: ["dependencies"], checks: passed("test", "build"), sees: ["me"], body: "Bumps okhttp.",
+    repo: "acme/app-android", number: 125, title: "build(deps): bump okhttp from 4.12.0 to 5.0.0", author: "deps_bot", bot: true, branch: "dependabot/okhttp", ago: 100, add: 2, del: 2,
+    asked: ["sam_s"], review: "REVIEW_REQUIRED", blocked: true, labels: ["dependencies"], checks: passed("test", "build"), sees: ["sam_s"], body: "Bumps okhttp.",
   },
-  { repo: "acme/app-android", number: 120, title: "Bigger tap targets in the sidebar", author: "tuan_s", branch: "tap-targets", ago: 130, add: 31, del: 31, review: "APPROVED", checks: passed("test"), sees: ["me"], body: "44pt everywhere." },
-  { repo: "acme/app-ios", number: 70, title: "Fix the keyboard covering the last line", author: "me", branch: "keyboard", ago: 200, add: 18, del: 4, state: "MERGED", checks: passed("swift test"), sees: ["me"], body: "Done." },
-  { repo: "acme/app-hook", number: 7, title: "Try a broker", author: "me", branch: "broker", ago: 400, add: 900, del: 1, state: "CLOSED", checks: [], sees: ["me"], body: "Too much for what we need." },
+  { repo: "acme/app-android", number: 120, title: "Bigger tap targets in the sidebar", author: "tuan_s", branch: "tap-targets", ago: 130, add: 31, del: 31, review: "APPROVED", checks: passed("test"), sees: ["sam_s"], body: "44pt everywhere." },
+  { repo: "acme/app-ios", number: 70, title: "Fix the keyboard covering the last line", author: "sam_s", branch: "keyboard", ago: 200, add: 18, del: 4, state: "MERGED", checks: passed("swift test"), sees: ["sam_s"], body: "Done." },
+  { repo: "acme/app-hook", number: 7, title: "Try a broker", author: "sam_s", branch: "broker", ago: 400, add: 900, del: 1, state: "CLOSED", checks: [], sees: ["sam_s"], body: "Too much for what we need." },
 ];
 
 const args = process.argv.slice(2);
 const kept = join(process.env.HOME!, "gh-prs.json");
 const prs: Pr[] = existsSync(kept) ? JSON.parse(readFileSync(kept, "utf8")) : seed;
-const me = process.env.GH_TOKEN?.replace("stub-", "") || "me";
+const me = process.env.GH_TOKEN?.replace("stub-", "") || "sam_s";
 const urlOf = (p: Pr) => `https://github.com/${p.repo}/pull/${p.number}`;
 const at = (ago: number) => new Date(Date.now() - ago * HOUR).toISOString();
 const print = (v: unknown) => console.log(typeof v === "string" ? v : JSON.stringify(v));
@@ -161,7 +161,7 @@ const readBody = async () => (args.includes("--body-file") ? await Bun.stdin.tex
 
 const [group, verb, target = ""] = args;
 if (group === "auth" && verb === "token") print(`stub-${args[args.indexOf("--user") + 1]}`);
-else if (group === "auth") print(["me", "me-work"].map((a, i) => `github.com\n  ✓ Logged in to github.com account ${a} (keyring)\n  - Active account: ${i === 0}`).join("\n"));
+else if (group === "auth") print(["sam_s", "sam_work"].map((a, i) => `github.com\n  ✓ Logged in to github.com account ${a} (keyring)\n  - Active account: ${i === 0}`).join("\n"));
 else if (group === "api") graphql();
 else if (group === "pr") await pull(verb, target);
 else if (group === "run" && verb === "rerun") print("");

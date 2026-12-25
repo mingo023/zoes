@@ -1,6 +1,6 @@
 use super::logic::{self, Escape, Key};
-use super::scope::Machine;
-use super::side::{Asker, Session};
+use super::scope::machines;
+use super::side::{Asker, Session, last_active};
 use super::{Fix, Side, Triage, TriageEvent};
 use crate::desktop::Desktop;
 use crate::desktop::chrome::{HAS_LIGHTS, Layout, Screen, bar_toggle_shown};
@@ -25,14 +25,8 @@ impl Desktop {
     }
 
     fn load_triage(&mut self, window: &mut Window, cx: &mut Context<Self>) {
-        let mut machines = vec![Machine { name: channel::this_machine!().to_string(), dir: "/".into(), here: true }];
-        for project in self.projects(cx) {
-            let Some(host) = hosts::split(&project).0.filter(|_| self.reachable(&project)) else { continue };
-            let name = self.host_name(host);
-            if machines.iter().all(|m| hosts::split(&m.dir).0 != Some(host)) {
-                machines.push(Machine { name, dir: project.clone(), here: false });
-            }
-        }
+        let reachable = self.projects(cx).into_iter().filter(|p| self.reachable(p)).collect();
+        let machines = machines(channel::this_machine!(), reachable, |host| self.host_name(host));
         let gh = self.github.accounts.gh(None);
         self.github.triage.update(cx, |t, cx| t.load(machines, gh, window, cx));
     }
@@ -71,20 +65,16 @@ impl Desktop {
         self.projects(cx).into_iter().find(|p| cloned(p) && self.reachable(p))
     }
 
-    /// The session on each PR, the last one active where a worktree has several.
     fn triage_sessions(&self, cx: &App) -> HashMap<String, Session> {
         let terminals = self.terminals.read(cx);
-        let mut last: HashMap<String, (i64, Session)> = HashMap::new();
-        for a in status::listed(&self.agents.list) {
-            let Some(status) = Status::of(a) else { continue };
+        let on_pr = |a: &agents::Summary| {
+            let status = Status::of(a)?;
             let tree = terminals.sessions.get(&a.terminal_id).and_then(|s| self.worktree_of(&s.info.cwd));
-            let Some(pr) = tree.and_then(|w| self.prs.get(&w.path)) else { continue };
-            if last.get(&pr.url).is_none_or(|(at, _)| *at < a.updated_at) {
-                let session = Session { id: a.id.clone(), title: status::title(a), agent: provider_name(&a.provider).into(), status };
-                last.insert(pr.url.clone(), (a.updated_at, session));
-            }
-        }
-        last.into_iter().map(|(url, (_, session))| (url, session)).collect()
+            let pr = tree.and_then(|w| self.prs.get(&w.path))?;
+            let session = Session { id: a.id.clone(), title: status::title(a), agent: provider_name(&a.provider).into(), status };
+            Some((pr.url.clone(), a.updated_at, session))
+        };
+        last_active(status::listed(&self.agents.list).into_iter().filter_map(on_pr))
     }
 
     pub(crate) fn escape_triage(&mut self, window: &mut Window, cx: &mut Context<Self>) {

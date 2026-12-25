@@ -18,7 +18,7 @@ One page lists the pull requests of every GitHub account `gh` is signed in to, o
 
 Preconditions:
 
-- Scenario `sessions` with `FIXTURE_GH_PRS=1`: 12 PRs over the accounts `me` and `me-work`, from `.ui-review/fixture/gh-prs.ts`. What the app changes on them lasts for the run. `FIXTURE_GH_NO_DIFF=1` has `gh` refuse every diff.
+- Scenario `sessions` with `FIXTURE_GH_PRS=1`: 12 PRs over the accounts `sam_s` and `sam_work`, from `.ui-review/fixture/gh-prs.ts`. What the app changes on them lasts for the run. `FIXTURE_GH_NO_DIFF=1` has `gh` refuse every diff.
 - `S=.claude/skills/verify-zoes/scripts; OUT=.ui-review/shots/verify/pull-requests-$(date +%Y%m%d-%H%M%S)`.
 
 - **Read, filter, merge.** Run `$S/drive.sh sessions $OUT .ui-review/scenarios/pull-requests.txt`. `impl-pull-requests.png` shows Needs you 7 with #128 open and "Send 4 fixes to agent". `-conversation` shows two threads and two failed checks, `-files` two diffs and an image without one, `-filtered` 3 results in acme/app-android. `-merged` shows Needs you 6 without #77, #9 open and "Merged PR #77 into main".
