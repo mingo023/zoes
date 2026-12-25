@@ -1242,7 +1242,7 @@ mod tests {
     /// FAILED and WAITING keep WHITE in both schemes (the owner's dark-theme plan), so these dark pairs stay below AA.
     const DARK_EXEMPT: [&str; 2] = ["WHITE on FAILED", "WHITE on WAITING"];
 
-    fn surfaces(dark: bool) -> [(&'static str, u32); 5] {
+    fn surfaces(dark: bool) -> [(&'static str, u32); 6] {
         let window = WINDOW_SOLID.pick(dark);
         let on_window = |t: Token| over(t.pick(dark), window);
         [
@@ -1250,6 +1250,7 @@ mod tests {
             ("SURFACE", on_window(SURFACE)),
             ("SURFACE_SUNKEN", on_window(SURFACE_SUNKEN)),
             ("PAGE", on_window(PAGE)),
+            ("NAV", on_window(NAV)),
             ("POPOVER", on_window(POPOVER)),
         ]
     }
