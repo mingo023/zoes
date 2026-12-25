@@ -457,7 +457,7 @@ func (m *Manager) advance(ctx context.Context, j *job) error {
 			if hosts.Disconnected(err) {
 				return err
 			}
-			// A host older than session.move.name refuses it, and a move never fails over a name.
+			// A host older than session.move.name refuses it.
 			source.PlaceName = source.Summary.Title
 		}
 		messages, err := m.runtime.Guard(ctx, j.View.AgentID, id, "freeze")

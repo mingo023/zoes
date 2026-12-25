@@ -88,9 +88,14 @@ func (c *conn) renameWorktree(path, title string) error {
 
 func (s *Server) PlaceName(a *agent.Agent) string {
 	sum := a.Summary()
-	if id, _ := s.localOf(sum.TerminalID); id != "" {
+	id, ok := s.localOf(sum.TerminalID)
+	if id != "" {
 		l, _ := s.Locals.Get(id)
 		return l.Name
+	}
+	if !ok && sum.MainWorktree {
+		// It may have run in a Local, which only its terminal knew.
+		return sum.Title
 	}
 	return s.Names.Titles()[sum.Tree]
 }
