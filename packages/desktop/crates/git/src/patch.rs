@@ -31,17 +31,37 @@ pub fn file_patches(diff: &str) -> Vec<FilePatch> {
 
 /// A file's path once patched, or the one it had when the patch deletes it.
 fn path(file: &str) -> String {
-    let head = || file.lines().take_while(|l| !l.starts_with("@@"));
-    let after = |prefix: &str| head().find_map(|l| l.strip_prefix(prefix)).map(|p| p.trim_end().trim_matches('"'));
-    let named = after("+++ ").and_then(|p| p.strip_prefix("b/")).or_else(|| after("rename to ")).or_else(|| after("--- ").and_then(|p| p.strip_prefix("a/")));
-    named.map_or_else(
-        || {
-            // "a/PATH b/PATH", whose path can hold spaces itself.
-            let both = after("diff --git ").unwrap_or_default();
-            both.get(both.len() / 2 + 1..).map(|b| b.trim_start_matches("b/")).unwrap_or_default().to_string()
-        },
-        str::to_string,
-    )
+    let after = |prefix: &str| file.lines().take_while(|l| !l.starts_with("@@")).find_map(|l| l.strip_prefix(prefix)).map(str::trim_end);
+    let side = |prefix: &str, side: &str| after(prefix).and_then(|p| unquoted(p).strip_prefix(side).map(str::to_string));
+    side("+++ ", "b/").or_else(|| after("rename to ").map(unquoted)).or_else(|| side("--- ", "a/")).unwrap_or_else(|| {
+        // "a/PATH b/PATH", whose path can hold spaces itself.
+        let both = after("diff --git ").unwrap_or_default();
+        let new = unquoted(both.get(both.len() / 2 + 1..).unwrap_or_default());
+        new.strip_prefix("b/").unwrap_or(&new).to_string()
+    })
+}
+
+/// A path as git prints it: in quotes with C escapes, its other bytes in octal, when it holds more than plain ASCII.
+fn unquoted(path: &str) -> String {
+    let Some(quoted) = path.strip_prefix('"').and_then(|p| p.strip_suffix('"')) else { return path.to_string() };
+    let mut out = Vec::new();
+    let mut bytes = quoted.bytes();
+    while let Some(b) = bytes.next() {
+        let escaped = if b == b'\\' { bytes.next() } else { None };
+        out.push(match escaped {
+            None => b,
+            Some(b'a') => 7,
+            Some(b'b') => 8,
+            Some(b't') => b'\t',
+            Some(b'n') => b'\n',
+            Some(b'v') => 11,
+            Some(b'f') => 12,
+            Some(b'r') => b'\r',
+            Some(high @ b'0'..=b'3') => [high, bytes.next().unwrap_or(b'0'), bytes.next().unwrap_or(b'0')].iter().fold(0, |n, d| n << 3 | (d & 7)),
+            Some(other) => other,
+        });
+    }
+    String::from_utf8_lossy(&out).into_owned()
 }
 
 #[cfg(test)]
@@ -58,6 +78,20 @@ diff --git a/my logo.png b/my logo.png\nindex 1..2 100644\nBinary files a/my log
         let got: Vec<_> = file_patches(PATCH).into_iter().map(|f| (f.path, f.added, f.removed, f.lines.len())).collect();
         let want = [("src/a.rs", 2, 1, 5), ("gone.rs", 0, 1, 2), ("new name.rs", 0, 0, 0), ("my logo.png", 0, 0, 0)];
         assert_eq!(got, want.map(|(p, a, r, n)| (p.to_string(), a, r, n)));
+    }
+
+    #[test]
+    fn a_path_git_quotes_reads_as_it_is_on_disk() {
+        let patch = r#"diff --git "a/caf\303\251 \"x\".txt" "b/caf\303\251 \"x\".txt"
+--- "a/caf\303\251 \"x\".txt"
++++ "b/caf\303\251 \"x\".txt"
+@@ -1 +1 @@
+-one
++two
+diff --git "a/\303\251.png" "b/\303\251.png"
+Binary files "a/\303\251.png" and "b/\303\251.png" differ
+"#;
+        assert_eq!(file_patches(patch).into_iter().map(|f| f.path).collect::<Vec<_>>(), ["café \"x\".txt", "é.png"]);
     }
 
     #[test]

@@ -235,11 +235,9 @@ impl Triage {
         let before = self.list.open.clone();
         self.list.take(found.into_iter().map(|(login, f)| (login, f.ok())).collect(), now());
         self.relisted();
-        let moved = self.list.open != before;
         self.opened(before, window, cx);
-        if moved {
-            self.read_detail(Duration::ZERO, window, cx);
-        }
+        // A check re-run with the same result changes nothing in the list, only the PR's page.
+        self.read_detail(Duration::ZERO, window, cx);
         self.next = Some(cx.spawn(async move |this, cx| {
             cx.background_executor().timer(EVERY).await;
             this.update(cx, |_, cx| cx.emit(TriageEvent::Reload)).ok();
