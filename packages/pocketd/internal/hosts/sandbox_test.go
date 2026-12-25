@@ -34,7 +34,7 @@ func newSandboxRig(t *testing.T) *sandboxRig {
 	bin := t.TempDir()
 	scripts := map[string]string{
 		"ssh": `#!/bin/sh
-echo "$*" >> '` + bin + `/ssh.log'
+printf '%s\n' "$*" >> '` + bin + `/ssh.log'
 case "$*" in
 *pocketd.sock*) printf '/home/user\nstopped\n'; exit 0 ;;
 esac
