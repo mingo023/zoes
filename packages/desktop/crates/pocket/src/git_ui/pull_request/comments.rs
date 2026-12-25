@@ -370,7 +370,7 @@ impl PrSide {
                 thread_button(("pr-resolve", i), if resolved { "Unresolve" } else { "Resolve" })
                     .on_click(cx.listener(move |this, _: &ClickEvent, _, cx| this.resolve_thread(id.clone(), !resolved, true, cx)))
             };
-            let apply = (can_send && state != ThreadState::Resolved && git::suggested(t).is_some()).then(|| {
+            let apply = (can_send && self.frame.page.is_none() && state != ThreadState::Resolved && git::suggested(t).is_some()).then(|| {
                 let id = id.clone();
                 act_button(("pr-apply", i), "commit", "Apply suggestion")
                     .on_click(cx.listener(move |this, _: &ClickEvent, _, cx| this.apply_suggestion(id.clone(), cx)))

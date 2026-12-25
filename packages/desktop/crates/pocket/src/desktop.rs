@@ -32,7 +32,7 @@ use crate::fleet::Fleet;
 use crate::git_ui::changes::Changes;
 use crate::git_ui::commit::Commits;
 use crate::git_ui::diff::{At, DiffState};
-use crate::git_ui::gh_accounts::GhAccounts;
+use crate::git_ui::github::Github;
 use crate::git_ui::graph::Graph;
 use crate::git_ui::pull_request::PrSide;
 use crate::git_ui::pull_requests::PullRequests;
@@ -96,7 +96,7 @@ pub struct Desktop {
     pub(crate) chats: ChatState,
     pub(crate) changes: Entity<Changes>,
     pub(crate) prs: PullRequests,
-    pub(crate) gh_accounts: GhAccounts,
+    pub(crate) github: Github,
     pub(crate) pr: Entity<PrSide>,
     pub(crate) graph: Entity<Graph>,
     pub(crate) commit: Commits,
@@ -183,7 +183,8 @@ impl Desktop {
         let explorer_subs = cx.subscribe_in(&explorer, window, Self::on_explorer_event);
         let pr = cx.new(|cx| PrSide::new(window, cx));
         let pr_subs = [cx.subscribe_in(&pr, window, Self::on_pr_event), cx.observe(&pr, |_, _, cx| cx.notify())];
-        let toasts = cx.new(|cx| Toasts::new(pr.clone(), cx));
+        let (github, github_subs) = Github::new(window, cx);
+        let toasts = cx.new(|cx| Toasts::new([pr.clone(), github.triage.read(cx).pr.clone()], cx));
         let toasts_subs = [cx.subscribe_in(&toasts, window, Self::on_toasts_event), cx.observe(&toasts, |_, _, cx| cx.notify())];
         let new_form = cx.new(|cx| new_session::NewForm::new(window, cx));
         let new_subs = Self::watch_new_form(&new_form, window, cx);
@@ -287,6 +288,7 @@ impl Desktop {
         _subs.push(add_to_subs);
         _subs.extend(geometry_subs);
         _subs.extend(automations_subs);
+        _subs.extend(github_subs);
         _subs.push(board_start);
         _subs.push(shortcut_record);
         _subs.push(board_subs);
@@ -321,7 +323,7 @@ impl Desktop {
             chats,
             changes,
             prs: PullRequests::default(),
-            gh_accounts: GhAccounts::default(),
+            github,
             pr,
             graph,
             commit: Commits::default(),
@@ -580,6 +582,7 @@ impl Desktop {
             || self.row_menu.is_some()
             || self.changes.read(cx).menu_open()
             || self.pr.read(cx).menu_open()
+            || self.github.triage.read(cx).menu_open(cx)
             || self.sidebar.read(cx).menu_open(cx)
             || self.automations.read(cx).menu_open()
             || self.explorer.read(cx).menu_open()
@@ -599,6 +602,7 @@ impl Desktop {
         self.row_menu = None;
         self.changes.update(cx, |c, cx| c.shut_menus(cx));
         self.pr.update(cx, |p, cx| p.shut_menus(cx));
+        self.github.triage.update(cx, |t, cx| t.shut_menus(cx));
         self.sidebar.update(cx, |s, cx| s.shut_menus(cx));
         self.automations.update(cx, |a, cx| a.shut_menu(cx));
         self.board.update(cx, |b, _| b.close_menu());
@@ -877,7 +881,7 @@ impl Render for Desktop {
                 panes = framed;
                 if framed {
                     page.into_any_element()
-                } else if caption::HAS_CAPTION || matches!(self.screen, Screen::Activity | Screen::Board | Screen::Automations) {
+                } else if caption::HAS_CAPTION || matches!(self.screen, Screen::Activity | Screen::Board | Screen::Automations | Screen::PullRequests) {
                     crate::desktop::chrome::page_frame(page)
                 } else {
                     page.into_any_element()

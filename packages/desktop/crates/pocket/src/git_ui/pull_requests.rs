@@ -227,7 +227,7 @@ impl Desktop {
         cx.spawn(async move |this, cx| {
             let status = task.await;
             this.update(cx, |d, cx| {
-                d.gh_accounts.checked(&status);
+                d.github.accounts.checked(&status);
                 d.prs.checked(status);
                 d.poll_prs(cx);
                 cx.notify();
@@ -249,7 +249,7 @@ impl Desktop {
             .iter()
             .filter_map(|p| self.listed_trees(p))
             .flatten()
-            .filter(|w| !w.main && w.branch != "detached" && self.gh_accounts.accounts_of(&w.path).is_some())
+            .filter(|w| !w.main && w.branch != "detached" && self.github.accounts.accounts_of(&w.path).is_some())
             .map(|w| w.path)
             .collect();
         trees.sort();

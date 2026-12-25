@@ -9,6 +9,7 @@ mod hero;
 mod images;
 mod merge_bar;
 mod notice;
+mod page;
 mod side;
 mod timeline;
 
@@ -30,7 +31,7 @@ use std::sync::Arc;
 use std::time::{Duration, Instant};
 use theme::{FAILED_TEXT, MERGED, MERGED_TEXT, SUCCESS_TEXT, TEXT_3, TEXT_4, Token, WAITING, WAITING_TEXT};
 
-use timeline::said;
+pub(crate) use timeline::said;
 
 const NOTICE: Duration = Duration::from_millis(4000);
 
@@ -586,6 +587,25 @@ pub(crate) struct Branch {
     pub(crate) ahead: usize,
 }
 
+/// What the Pull requests page knows about the PR it shows, which no worktree need hold.
+#[derive(Clone, Debug, Default, PartialEq)]
+pub(crate) struct Page {
+    /// `owner/name`.
+    pub(crate) repo: String,
+    /// The login it is seen as, and the machines `gh` is signed in to it on.
+    pub(crate) account: String,
+    pub(crate) machines: String,
+    pub(crate) asked: bool,
+    pub(crate) mine: bool,
+    /// Only what the list knew is there so far.
+    pub(crate) loading: bool,
+    /// Its page couldn't be read.
+    pub(crate) failed: bool,
+    /// Where it stands and that word's colour, when the checks don't say it already.
+    pub(crate) standing: Option<(String, Token)>,
+    pub(crate) session: Option<String>,
+}
+
 #[derive(Default)]
 pub(crate) struct PrFrame {
     pub(crate) tree: Option<String>,
@@ -601,6 +621,8 @@ pub(crate) struct PrFrame {
     pub(crate) writer: &'static str,
     /// Which minute it is, so what says how long ago is redrawn as time passes.
     pub(crate) minute: u64,
+    /// Set on the Pull requests page, which draws its own tabs around the PR.
+    pub(crate) page: Option<Page>,
 }
 
 impl PartialEq for PrFrame {
@@ -622,6 +644,7 @@ impl PartialEq for PrFrame {
             && self.draft == other.draft
             && self.writer == other.writer
             && self.minute == other.minute
+            && self.page == other.page
     }
 }
 
@@ -634,20 +657,50 @@ pub(crate) enum PrEvent {
     SetDraft(bool),
     Merge,
     Ready,
-    Fix { checks: Vec<String>, threads: Vec<String>, conflict: bool },
+    Fix {
+        checks: Vec<String>,
+        threads: Vec<String>,
+        conflict: bool,
+    },
     Conflict,
     Apply(String),
     Rerun(String),
     OpenSession,
-    Resolve { thread: String, resolved: bool },
-    Reply { thread: String, body: String },
-    Comment { tree: String, body: String },
+    Resolve {
+        thread: String,
+        resolved: bool,
+    },
+    Reply {
+        thread: String,
+        body: String,
+    },
+    Comment {
+        tree: String,
+        body: String,
+    },
     ViewThread(String),
     DeleteMerged(String),
     Undo,
+    Approve,
+    RequestChanges {
+        tree: String,
+        body: String,
+    },
+    /// The Pull requests page keeps the tabs, so it switches them.
+    ShowConversation,
 }
 
 impl EventEmitter<PrEvent> for PrSide {}
+
+/// A comment box put away before it was sent.
+#[derive(Default)]
+pub(crate) struct Draft {
+    text: String,
+    /// Why its post failed.
+    error: Option<String>,
+    /// It asks for changes rather than only commenting.
+    asking: bool,
+}
 
 pub(crate) struct PrSide {
     pub(crate) frame: PrFrame,
@@ -660,8 +713,10 @@ pub(crate) struct PrSide {
     pub(crate) commenting: Option<String>,
     pub(crate) comment_error: Option<String>,
     pub(crate) comment_preview: bool,
-    /// What each worktree's comment box held while another's was open, and why its post failed; back in the box when that worktree's opens.
-    pub(crate) drafts: HashMap<String, (String, Option<String>)>,
+    /// The comment box asks for changes rather than only commenting.
+    pub(crate) asking_changes: bool,
+    /// What each worktree's comment box held while another's was open; back in the box when that worktree's opens.
+    pub(crate) drafts: HashMap<String, Draft>,
     pub(crate) main_scroll: ScrollHandle,
     pub(crate) conversation_scroll: ScrollHandle,
     /// The worktree whose PR the composer writes.
@@ -731,6 +786,7 @@ impl PrSide {
             drafts: HashMap::new(),
             comment_error: None,
             comment_preview: false,
+            asking_changes: false,
             main_scroll: ScrollHandle::new(),
             conversation_scroll: ScrollHandle::new(),
             avatars: avatars::Avatars::default(),
@@ -1005,10 +1061,11 @@ impl PrSide {
         if self.commenting.as_ref() != Some(&tree) {
             let held = self.comment.read(cx).value().to_string();
             if let Some(left) = self.commenting.take().filter(|_| !held.trim().is_empty()) {
-                self.drafts.insert(left, (held, self.comment_error.take()));
+                self.drafts.insert(left, Draft { text: held, error: self.comment_error.take(), asking: self.asking_changes });
             }
-            let (text, error) = self.drafts.remove(&tree).unwrap_or_default();
+            let Draft { text, error, asking } = self.drafts.remove(&tree).unwrap_or_default();
             self.comment_error = error;
+            self.asking_changes = asking;
             self.comment.update(cx, |s, cx| s.set_value(text, window, cx));
         }
         self.commenting = Some(tree);
@@ -1019,8 +1076,16 @@ impl PrSide {
         cx.notify();
     }
 
+    /// Opens the comment box to say what should change, which reviews the PR.
+    pub(crate) fn ask_changes(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        cx.emit(PrEvent::ShowConversation);
+        self.open_comment(window, cx);
+        self.asking_changes = true;
+    }
+
     pub(crate) fn cancel_comment(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         self.commenting = None;
+        self.asking_changes = false;
         self.comment_preview = false;
         self.comment_error = None;
         self.comment.update(cx, |s, cx| s.set_value("", window, cx));
@@ -1044,21 +1109,23 @@ impl PrSide {
         let Some(tree) = self.commenting.clone() else { return };
         let body = self.comment.read(cx).value().trim().to_string();
         if !body.is_empty() {
-            cx.emit(PrEvent::Comment { tree, body });
+            cx.emit(if self.asking_changes { PrEvent::RequestChanges { tree, body } } else { PrEvent::Comment { tree, body } });
         }
     }
 
-    pub(crate) fn comment_failed(&mut self, tree: String, body: String, error: &str, window: &mut Window, cx: &mut Context<Self>) {
+    pub(crate) fn comment_failed(&mut self, tree: String, body: String, asking: bool, error: &str, window: &mut Window, cx: &mut Context<Self>) {
         if self.commenting.as_ref().is_some_and(|t| *t != tree) {
             let draft = self.drafts.entry(tree).or_default();
-            draft.0 = if draft.0.trim().is_empty() { body } else { format!("{body}\n\n{}", draft.0) };
-            draft.1 = Some(format!("Couldn't post the comment: {error}"));
+            draft.text = if draft.text.trim().is_empty() { body } else { format!("{body}\n\n{}", draft.text) };
+            draft.asking |= asking;
+            draft.error = Some(format!("Couldn't post the comment: {error}"));
             self.notify_pr("Couldn't post the comment; it's back in its worktree's comment box".into(), None, cx);
         } else {
             let held = self.comment.read(cx).value().trim().to_string();
             let text = if held.is_empty() { body } else { format!("{body}\n\n{held}") };
             self.comment.update(cx, |s, cx| s.set_value(text, window, cx));
             self.commenting = Some(tree);
+            self.asking_changes |= asking;
             self.comment_error = Some(format!("Couldn't post the comment: {error}"));
         }
         cx.notify();

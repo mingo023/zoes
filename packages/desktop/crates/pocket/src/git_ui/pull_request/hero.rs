@@ -35,7 +35,7 @@ fn value() -> Div {
     div().flex_1().min_w_0().min_h(px(20.)).flex().items_center().gap(px(7.))
 }
 
-fn vd() -> Div {
+pub(super) fn vd() -> Div {
     div().w(px(1.)).h(px(12.)).flex_none().bg(SEPARATOR)
 }
 
@@ -54,7 +54,7 @@ fn pill(label: impl Into<SharedString>) -> Div {
 }
 
 /// A check's mark, in the colour of how it went.
-fn check_glyph(id: impl Into<ElementId>, o: Outcome) -> AnyElement {
+pub(super) fn check_glyph(id: impl Into<ElementId>, o: Outcome) -> AnyElement {
     match o {
         Outcome::Failed => icon("circle-x", 14., FAILED_TEXT).into_any_element(),
         Outcome::Pending => spinner(id, 14., TEXT_2).into_any_element(),
@@ -93,7 +93,7 @@ pub(super) fn by_outcome(pr: &Pr) -> Vec<&Check> {
 }
 
 /// The Checks row's mark: what failed outweighs what runs, which outweighs what passed.
-fn summary_outcome(pr: &Pr) -> Option<Outcome> {
+pub(super) fn summary_outcome(pr: &Pr) -> Option<Outcome> {
     [Outcome::Failed, Outcome::Pending, Outcome::Passed].into_iter().find(|o| pr.runs.iter().any(|c| c.outcome == *o))
 }
 
@@ -190,6 +190,19 @@ impl PrSide {
                 this.track.toggle_checks();
                 cx.notify();
             }));
+        let rows = div()
+            .mt(px(12.))
+            .mx(px(-8.))
+            .flex()
+            .flex_col()
+            .child(div().relative().child(status).children(status_menu))
+            .child(checks)
+            .children(open.then(|| self.checks_list(pr, cx)));
+        self.facts(rows, pr, repo, cx)
+    }
+
+    /// `rows` with the rest of the PR's facts under them.
+    pub(super) fn facts(&self, rows: Div, pr: &Pr, repo: &Branch, cx: &mut Context<Self>) -> Div {
         let head = repo.name.clone();
         let branch = pressable(prop("pr-branch", "pr-branch", "Branch"))
             .child(
@@ -199,15 +212,17 @@ impl PrSide {
                     .child(div().min_w_0().truncate().child(head.clone()))
                     .child(icon("chevron-right", 12., TEXT_4))
                     .child(div().flex_none().child(base_branch(&pr.base).to_string()))
-                    .child(
-                        div()
-                            .ml(px(4.))
-                            .flex()
-                            .flex_none()
-                            .gap(px(7.))
-                            .child(div().text_color(SUCCESS_TEXT).child(format!("+{}", pr.additions)))
-                            .child(div().text_color(FAILED_TEXT).child(format!("−{}", pr.deletions))),
-                    ),
+                    .when(self.frame.page.is_none(), |d| {
+                        d.child(
+                            div()
+                                .ml(px(4.))
+                                .flex()
+                                .flex_none()
+                                .gap(px(7.))
+                                .child(div().text_color(SUCCESS_TEXT).child(format!("+{}", pr.additions)))
+                                .child(div().text_color(FAILED_TEXT).child(format!("−{}", pr.deletions))),
+                        )
+                    }),
             )
             .on_click(cx.listener(move |this, _: &ClickEvent, _, cx| {
                 cx.write_to_clipboard(ClipboardItem::new_string(head.clone()));
@@ -267,17 +282,17 @@ impl PrSide {
                     div().id("pr-labels-scroll").min_w_0().flex().gap(px(7.)).overflow_x_scroll().children(pr.labels.iter().map(|l| pill(l.name.clone()))),
                 ))
             });
-        div()
-            .mt(px(12.))
-            .mx(px(-8.))
-            .flex()
-            .flex_col()
-            .child(div().relative().child(status).children(status_menu))
-            .child(checks)
-            .children(open.then(|| self.checks_list(pr, cx)))
-            .child(branch)
-            .children(reviewers.map(|r| div().relative().child(r).children(reviewers_menu)))
-            .children(labels)
+        let page = self.frame.page.as_ref();
+        let account = page.map(|p| {
+            prop("pr-account", "github", "Account")
+                .child(value().child(div().flex_none().child(p.account.clone())).child(div().min_w_0().truncate().text_color(TEXT_3).child(p.machines.clone())))
+        });
+        let session = page.and_then(|p| p.session.clone()).map(|title| {
+            pressable(prop("pr-session", "session", "Session"))
+                .child(value().child(div().min_w_0().truncate().child(title)))
+                .on_click(cx.listener(|this, _: &ClickEvent, _, cx| this.open_session(cx)))
+        });
+        rows.child(branch).children(reviewers.map(|r| div().relative().child(r).children(reviewers_menu))).children(labels).children(account).children(session)
     }
 
     /// A menu hung under its row's value, wide enough for a name beside its verdict.
@@ -292,7 +307,7 @@ impl PrSide {
     }
 
     /// Every run; it fades in as it opens.
-    fn checks_list(&self, pr: &Pr, cx: &mut Context<Self>) -> AnyElement {
+    pub(super) fn checks_list(&self, pr: &Pr, cx: &mut Context<Self>) -> AnyElement {
         let runs = by_outcome(pr);
         let last = runs.len().saturating_sub(1);
         let rows: Vec<AnyElement> = runs
@@ -348,14 +363,17 @@ impl PrSide {
 
     /// The description under a hairline.
     fn description(&self, pr: &Pr, cx: &mut Context<Self>) -> Div {
+        div().mt(px(12.)).pt(px(14.)).border_t_1().border_color(SEPARATOR).child(self.description_text(pr, cx))
+    }
+
+    pub(super) fn description_text(&self, pr: &Pr, cx: &mut Context<Self>) -> Div {
         let key = about(pr);
-        let text = if pr.body.trim().is_empty() {
+        if pr.body.trim().is_empty() {
             div().pt(px(12.)).text_size(px(12.5)).text_color(TEXT_3).child("No description.")
         } else {
             let folds = self.folds(cx);
             body_view(&key, &pr.body, &mut |g, p| self.pictures(g, p, cx), &folds)
-        };
-        div().mt(px(12.)).pt(px(14.)).border_t_1().border_color(SEPARATOR).child(text)
+        }
     }
 }
 

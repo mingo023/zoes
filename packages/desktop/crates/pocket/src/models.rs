@@ -232,7 +232,7 @@ fn lister(catalog: &Catalog, command: &str, path: Option<&str>) -> String {
     }
 }
 
-fn capitalised(word: &str) -> String {
+pub(crate) fn capitalised(word: &str) -> String {
     let mut c = word.chars();
     c.next().map(|f| f.to_uppercase().chain(c).collect()).unwrap_or_default()
 }

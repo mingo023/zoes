@@ -40,6 +40,7 @@ impl Desktop {
             draft: self.store.git.draft,
             writer: provider_name(&self.store.git.agent),
             minute: (now_ms() / 60_000) as u64,
+            page: None,
             tree,
             branch,
             pr,
@@ -95,6 +96,7 @@ impl Desktop {
             PrEvent::ViewThread(id) => self.view_thread(id, cx),
             PrEvent::DeleteMerged(tree) => self.delete_merged(tree, cx),
             PrEvent::Undo => self.undo_pr(cx),
+            PrEvent::Approve | PrEvent::RequestChanges { .. } | PrEvent::ShowConversation => {}
         }
     }
 
@@ -468,7 +470,7 @@ impl Desktop {
                     }
                     Err(e) => {
                         d.prs.edit(&tree, |pr| pr.notes.retain(|n| *n != note));
-                        d.pr.update(cx, |p, cx| p.comment_failed(tree, body, &e, window, cx));
+                        d.pr.update(cx, |p, cx| p.comment_failed(tree, body, false, &e, window, cx));
                     }
                 }
                 cx.notify();

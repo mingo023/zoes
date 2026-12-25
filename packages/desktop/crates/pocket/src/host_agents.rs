@@ -61,7 +61,7 @@ impl Desktop {
     ) {
         self.host_agents.homes.insert(id.into(), home);
         self.host_agents.shared.insert(id.into(), shared);
-        self.gh_accounts.reconnected(id);
+        self.github.accounts.reconnected(id);
         // Its channel rides out the link's drops on its own, as the terminals' does.
         if self.outbox.has(id) {
             return;

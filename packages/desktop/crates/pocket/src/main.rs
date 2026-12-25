@@ -55,6 +55,7 @@ mod syntax;
 mod terminal_view;
 mod terminals;
 mod themes;
+mod triage;
 mod updates;
 mod util;
 mod welcome;

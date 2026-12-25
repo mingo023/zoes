@@ -11,6 +11,7 @@ pub(super) const PHRASES: &[(&str, &str)] = &[
     ("Go to Activity", "前往动态"),
     ("Go to Board", "前往看板"),
     ("Go to Automations", "前往自动化"),
+    ("Go to Pull requests", "前往拉取请求"),
     ("New session", "新建会话"),
     ("Sessions", "会话"),
     ("Pinned", "已置顶"),

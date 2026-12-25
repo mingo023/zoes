@@ -19,6 +19,7 @@ pub enum Screen {
     Activity,
     Automations,
     Board,
+    PullRequests,
     Settings,
 }
 

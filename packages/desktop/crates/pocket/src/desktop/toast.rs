@@ -1,5 +1,6 @@
 use crate::add_to_chat::toast::added;
 use crate::desktop::Desktop;
+use crate::desktop::chrome::Screen;
 use crate::explorer::toast::{Notice, notice};
 use crate::git_ui::pull_request::PrSide;
 use crate::region::notify_after_draw;
@@ -15,6 +16,7 @@ const TOLD_FOR: std::time::Duration = std::time::Duration::from_secs(2);
 
 #[derive(Clone, Default, PartialEq)]
 pub(crate) struct Frame {
+    /// A composer sits where they would: the chat's, or the Pull requests page's.
     pub over_chat: bool,
     pub deleting: Option<String>,
     pub added: Option<String>,
@@ -45,7 +47,8 @@ pub(crate) struct Toasts {
     error: Option<Failure>,
     /// A small result to tell, and how many were told before it, so only the newest one's timer takes it away.
     told: Option<(String, u64)>,
-    pr: Entity<PrSide>,
+    /// The worktree's PR side and the Pull requests page's.
+    prs: [Entity<PrSide>; 2],
     frame: Frame,
     /// Where the toasts that park a native page under them drew last, in the window.
     covering: Vec<Bounds<Pixels>>,
@@ -53,9 +56,9 @@ pub(crate) struct Toasts {
 }
 
 impl Toasts {
-    pub(crate) fn new(pr: Entity<PrSide>, cx: &mut Context<Self>) -> Self {
-        let _subs = vec![cx.observe(&pr, |_, _, cx| cx.notify())];
-        Self { error: None, told: None, pr, frame: Frame::default(), covering: Vec::new(), _subs }
+    pub(crate) fn new(prs: [Entity<PrSide>; 2], cx: &mut Context<Self>) -> Self {
+        let _subs = prs.iter().map(|pr| cx.observe(pr, |_, _, cx| cx.notify())).collect();
+        Self { error: None, told: None, prs, frame: Frame::default(), covering: Vec::new(), _subs }
     }
 
     pub(crate) fn fail(&mut self, failure: Failure, cx: &mut Context<Self>) {
@@ -206,11 +209,9 @@ impl Toasts {
 
     fn pr_notice(&self, cx: &mut Context<Self>) -> Option<impl IntoElement + use<>> {
         // Updating PrSide from here counts as a write and rebuilds its readers, so skip it when nothing shows.
-        if self.error.is_some() || self.pr.read(cx).notice.is_none() {
-            return None;
-        }
+        let pr = self.prs.iter().find(|pr| pr.read(cx).notice.is_some()).filter(|_| self.error.is_none())?;
         let raised = self.frame.deleting.is_some() || self.frame.added.is_some();
-        let toast = self.pr.update(cx, |p, cx| p.toast(cx))?;
+        let toast = pr.update(cx, |p, cx| p.toast(cx))?;
         Some(self.float(toast, if raised { 56. } else { 16. }).with_animation(
             "pr-notice-in",
             Animation::new(std::time::Duration::from_millis(200)).with_easing(ui::ease::glide()),
@@ -255,7 +256,7 @@ impl Desktop {
 
     /// Shows `failure` as an error toast; inside Settings without its Update host button, as Hosts there updates hosts.
     pub(crate) fn fail_with(&self, failure: Failure, cx: &mut Context<Self>) {
-        if self.screen == crate::desktop::chrome::Screen::Settings {
+        if self.screen == Screen::Settings {
             let toast = crate::settings::toasts::Toast::failed(failure.message, None);
             return self.settings.update(cx, |s, cx| s.toast(toast, cx));
         }
@@ -265,7 +266,7 @@ impl Desktop {
     /// Tells a small result in a toast with a check; inside Settings, in Settings' own stack.
     pub(crate) fn tell(&self, text: impl Into<String>, cx: &mut Context<Self>) {
         let text = text.into();
-        if self.screen == crate::desktop::chrome::Screen::Settings {
+        if self.screen == Screen::Settings {
             return self.settings.update(cx, |s, cx| s.toast(crate::settings::toasts::Toast::tell(text), cx));
         }
         self.toasts.update(cx, |t, cx| t.tell(text, cx));
@@ -274,7 +275,7 @@ impl Desktop {
     pub(crate) fn toasts_view(&self, cx: &mut Context<Self>) -> Entity<Toasts> {
         let shown = self.session_tree(cx).and_then(|t| self.workspaces.read(cx).get(&t)).map(|w| w.shown()).unwrap_or_default();
         let frame = Frame {
-            over_chat: over_chat(shown.iter().map(|(_, t)| *t), |t| self.chat_shown(t)),
+            over_chat: self.screen == Screen::PullRequests || over_chat(shown.iter().map(|(_, t)| *t), |t| self.chat_shown(t)),
             deleting: self.removals.label(),
             added: self.chat.read(cx).added().map(|p| self.agent_name(p)),
             tree: self.explorer.read(cx).notice.as_ref().map(|(n, _)| n.clone()),
