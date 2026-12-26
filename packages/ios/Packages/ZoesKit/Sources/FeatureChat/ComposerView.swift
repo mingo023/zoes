@@ -107,6 +107,7 @@ struct ComposerView: View {
         .onChange(of: store.armed) { _, armed in if armed { expanded = false } }
         // Its menus need the room above the box.
         .onChange(of: overlay) { _, overlay in if overlay != nil { expanded = false } }
+        .onChange(of: expanded) { _, expanded in if expanded { overlay = nil } }
         .onChange(of: store.settingsMenu) { _, menu in
             guard let menu else { return }
             store.settingsMenu = nil
@@ -198,7 +199,7 @@ struct ComposerView: View {
     private var box: some View {
         ComposerBox(
             plusLabel: "Attachments and settings", plusEnabled: !store.armed, text: store.draft.text,
-            maxRows: Composer.rows(height: Double(height)), headroom: room - RowHeight.topBar, expanded: $expanded
+            maxRows: Composer.rows(height: Double(height)), headroom: store.armed ? 0 : room - RowHeight.topBar, expanded: $expanded
         ) {
             plusMenu
         } attached: {
