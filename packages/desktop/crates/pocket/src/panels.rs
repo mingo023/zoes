@@ -16,7 +16,7 @@ pub(crate) mod tools;
 
 use crate::creating::{self, Creates};
 use crate::desktop::caption::{self, card_top, strip_shown};
-use crate::desktop::chrome::{drag_area, id, move_area};
+use crate::desktop::chrome::{drag_area, id, move_area, thin_drag_listener};
 use crate::glide::Glide;
 use crate::modals::more::MoreMenu;
 use crate::slide::Slide;
@@ -668,15 +668,33 @@ fn strip_end(caption: Div) -> Div {
     caption.self_stretch().mr(px(-STRIP_PAD))
 }
 
-/// The main area's frame: a bordered card holding `card`, with `beside` to its right, the window's background showing round it.
+/// macOS resizes the window from its outer 3 to 4, so much less leaves nothing to move it by.
+pub(crate) const CARD_INSET: f32 = 6.;
+/// The width a page loses to its card: the inset and the border, either side.
+pub(crate) const CARD_FRAME: f32 = 2. * (CARD_INSET + 1.);
+
+fn card_grips(top: f32) -> [Div; 4] {
+    let (out, thick) = (px(-CARD_INSET), px(CARD_INSET + 1.));
+    let grip = || caption::drag_space(drag_area(div().absolute()));
+    [
+        grip().left(out).right(out).top(px(-top)).h(px(top + 1.)),
+        grip().left(out).right(out).bottom(out).h(thick),
+        grip().top_0().bottom_0().left(out).w(thick),
+        grip().top_0().bottom_0().right(out).w(thick),
+    ]
+}
+
+/// The main area's frame: a bordered card holding `card`, with `beside` to its right, the window's background showing round it. Every
+/// screen sits in it, so a page draws no frame of its own.
 pub(crate) fn shell(card: impl IntoIterator<Item = AnyElement>, beside: impl IntoIterator<Item = AnyElement>) -> Div {
-    div().relative().flex_1().min_h_0().flex().flex_col().bg(nav_fill()).child(
+    let top = card_top(strip_shown(), CARD_INSET);
+    div().relative().flex_1().min_w_0().min_h_0().flex().flex_col().bg(nav_fill()).child(
         div()
             .relative()
             .flex_1()
             .min_h_0()
-            .m(px(8.))
-            .mt(px(card_top(strip_shown(), 8.)))
+            .m(px(CARD_INSET))
+            .mt(px(top))
             .flex()
             .child(
                 div()
@@ -690,7 +708,9 @@ pub(crate) fn shell(card: impl IntoIterator<Item = AnyElement>, beside: impl Int
                     .rounded(px(crate::desktop::chrome::CARD_RADIUS))
                     .children(card),
             )
-            .children(beside),
+            .children(beside)
+            .children(card_grips(top))
+            .child(thin_drag_listener()),
     )
 }
 

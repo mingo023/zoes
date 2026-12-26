@@ -875,19 +875,17 @@ impl Render for Desktop {
         let column = (shown && settings).then(|| self.settings.update(cx, |s, cx| s.nav(nav_width, cx)).into_any_element());
         let mut panes = false;
         let page = shown.then(|| {
-            if settings {
+            let page = if settings {
                 self.settings.clone().into_any_element()
             } else {
                 let (page, framed) = self.main_view(window, cx);
                 panes = framed;
                 if framed {
-                    page.into_any_element()
-                } else if caption::HAS_CAPTION || matches!(self.screen, Screen::Activity | Screen::Board | Screen::Automations) {
-                    crate::desktop::chrome::page_frame(page)
-                } else {
-                    page.into_any_element()
+                    return page;
                 }
-            }
+                page.into_any_element()
+            };
+            crate::panels::shell([page], [])
         });
         // The finder opened from the new-session page has no overlay under it.
         let settings_modal = (shown && settings).then(|| self.settings.update(cx, |s, cx| s.modal(nav_width, window, cx))).flatten();
