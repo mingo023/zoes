@@ -1,0 +1,28 @@
+{
+  "type": "sandbox.machines",
+  "machines": [
+    {
+      "hostId": "zoes-1",
+      "name": "zoes-1",
+      "vcpus": 4,
+      "memMiB": 8192,
+      "hourly": 0.034,
+      "seats": 8,
+      "working": 2
+    },
+    {
+      "hostId": "zoes-2",
+      "name": "zoes-2",
+      "vcpus": 2,
+      "memMiB": 4096,
+      "hourly": 0.017,
+      "seats": 4,
+      "working": 0,
+      "paused": true
+    }
+  ],
+  "next": {
+    "action": "join",
+    "name": "zoes-1"
+  }
+}

@@ -13,7 +13,7 @@ One repository on one or more machines, or a folder with no remote, added to Poc
 _Avoid_: repository, repo, folder
 
 **Machine**:
-This Mac, an SSH host, a Zoes Cloud machine or a Boat machine. The sidebar currently lists this Mac, SSH hosts and Boat machines together; direct Cloud machines remain in Settings. Its header filters to All machines or one machine (⌃⌘0–9). Each machine has an icon, colour and name managed in Settings › Machines. The composer chooses where a session starts, using the project's last-used machine or This Mac. An offline machine's sessions stay in place, dimmed; reconnecting keeps them there. Scratch can run on any machine.
+This Mac, an SSH host or a Zoes Cloud machine. The sidebar currently lists this Mac and SSH hosts together; direct Cloud machines remain in Settings. Its header filters to All machines or one machine (⌃⌘0–9). Each machine has an icon, colour and name managed in Settings › Machines. The composer chooses where a session starts, using the project's last-used machine or This Mac. An offline machine's sessions stay in place, dimmed; reconnecting keeps them there. Scratch can run on any machine.
 _Avoid_: Space, machine view, workspace
 
 **Worktree**:

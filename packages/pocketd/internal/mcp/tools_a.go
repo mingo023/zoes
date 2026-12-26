@@ -195,7 +195,7 @@ func onHost(ctx context.Context, c *Call, t target, title string, worktree bool)
 		return "", fail(orch.CodeNotFound, "No linked host "+t.Environment)
 	}
 	env := list[i]
-	// Using an asleep Boat machine wakes it.
+	// Using an asleep sandbox wakes it.
 	if !slices.Contains([]string{"online", "asleep", "waking"}, env.State) {
 		return "", fail(orch.CodeUnavailable, fmt.Sprintf("%s isn't online (%s): %s", env.Label, env.State, cmp.Or(env.Error, "it's connecting")))
 	}

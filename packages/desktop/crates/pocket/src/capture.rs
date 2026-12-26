@@ -944,6 +944,7 @@ const STEPS: &[(&str, Step)] = &[
         d.settings.update(cx, |s, _| s.host.devices = Some(vec![device]));
     }),
     ("settings-hosts", |d, _, cx| d.settings.update(cx, |s, cx| s.set_section(Section::Hosts, cx))),
+    ("settings-sandboxes", |d, _, cx| d.settings.update(cx, |s, cx| s.set_section(Section::Sandboxes, cx))),
     ("hosts-pick-devbox", |d, _, cx| d.settings.update(cx, |s, cx| s.select_machine("devbox", cx))),
     ("settings-scroll-end", |d, _, cx| d.settings.update(cx, |s, cx| s.capture_scroll_end(cx))),
     // The real host the remote hosts e2e runs against; see `.ui-review/remote-hosts/`.

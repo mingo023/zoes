@@ -38,7 +38,6 @@ pub(super) const PHRASES: &[(&str, &str)] = &[
     ("Agent's settings uses the agent's own config. Full skips every approval", "“智能体的设置”使用智能体自身的配置。“完全”会跳过所有批准"),
     ("Agents", "智能体"),
     ("Agents keep going in the background after you quit", "退出后智能体会在后台继续运行"),
-    ("Agents run on a cloud machine that sleeps when idle. You pay Boat directly.", "智能体运行在空闲时会休眠的云端机器上。费用直接支付给 Boat。"),
     ("Alert even when the session is on screen", "即使会话正显示在屏幕上也提醒"),
     ("All branches", "所有分支"),
     ("Also delete its branch", "同时删除其分支"),
@@ -71,7 +70,6 @@ pub(super) const PHRASES: &[(&str, &str)] = &[
     ("Block", "方块"),
     ("Blue & orange", "蓝与橙"),
     ("Blue and orange are easier to tell apart with red–green color blindness", "红绿色盲更容易区分蓝色和橙色"),
-    ("Boat cloud machines", "Boat 云端机器"),
     ("Bottom bar", "底部栏"),
     (
         "Bottom bar moves the page buttons under the list, and lists projects by recent activity with working agents first",

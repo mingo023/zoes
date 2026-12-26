@@ -36,8 +36,9 @@ type ClientMessage struct {
 	Pinned          bool
 	Spec            *LaunchSpec
 	Key             string
-	// Size is boat.create's machine size; empty is Boat's default.
-	Size              string
+	// VCPUs and MemMiB are sandbox.size's.
+	VCPUs             int
+	MemMiB            int
 	Value             string
 	Caps              []string
 	Protocol          *Range
@@ -369,7 +370,7 @@ func DecodeClient(raw []byte) (ClientMessage, error) {
 			ok = decode(f, &m)
 			break
 		}
-		if decode := boatVerbs[m.Type]; decode != nil {
+		if decode := sandboxVerbs[m.Type]; decode != nil {
 			ok = decode(f, &m)
 			break
 		}

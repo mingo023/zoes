@@ -56,6 +56,15 @@ pub(crate) fn menu_input(glyph: &str, input: &Entity<InputState>) -> Div {
         .child(div().flex_1().text_size(px(13.)).child(Input::new(input).appearance(false).p_0().text_size(px(13.))))
 }
 
+/// A menu opening upward from its chip.
+fn rising(id: &'static str, menu: Stateful<Div>) -> Div {
+    div()
+        .absolute()
+        .top(px(-6.))
+        .left_0()
+        .child(deferred(anchored().anchor(Anchor::BottomLeft).snap_to_window_with_margin(px(8.)).child(ui::menu_in(id, menu))).with_priority(1))
+}
+
 fn tile(p: &Project, size: f32) -> Div {
     ui::repo_tile(&p.mark, size, false)
 }
@@ -205,51 +214,54 @@ impl NewForm {
         div().relative().child(button).children(menu)
     }
 
-    /// Run on: This Mac and the SSH hosts; one that can't be reached is dimmed and can't be picked.
+    /// Run on: This Mac and the SSH hosts, then Instabox; one that can't be reached is dimmed and can't be picked.
     fn machine_menu(&self, side: &Side, cx: &mut Context<Self>) -> Stateful<Div> {
-        let rows = side.machines.iter().enumerate().map(|(i, m)| {
-            let id = m.id.clone();
-            if m.enabled {
-                ui::menu_pick(("machine", i), m.lead(14.), &m.name, m.id == side.machine.id)
-                    .on_click(cx.listener(move |this, _: &ClickEvent, _, cx| {
-                        this.draft.picker = None;
-                        cx.emit(NewFormEvent::Machine(id.clone()));
-                    }))
-                    .into_any_element()
-            } else {
-                ui::menu_pick_inert(("machine", i), m.lead(14.), &m.name, m.id == side.machine.id).opacity(0.42).into_any_element()
-            }
-        });
+        let on_sandbox = side.sandbox.as_ref().is_some_and(|s| s.on);
+        let picked = |id: &str| !on_sandbox && id == side.machine.id;
+        let machines: Vec<AnyElement> = side
+            .machines
+            .iter()
+            .enumerate()
+            .map(|(i, m)| {
+                let id = m.id.clone();
+                if m.enabled {
+                    ui::menu_pick(("machine", i), m.lead(14.), &m.name, picked(&m.id))
+                        .on_click(cx.listener(move |this, _: &ClickEvent, _, cx| {
+                            (this.draft.sandbox, this.draft.picker) = (false, None);
+                            cx.emit(NewFormEvent::Machine(id.clone()));
+                        }))
+                        .into_any_element()
+                } else {
+                    ui::menu_pick_inert(("machine", i), m.lead(14.), &m.name, picked(&m.id)).opacity(0.42).into_any_element()
+                }
+            })
+            .collect();
         let add = ui::menu_pick("machine-add", icon("plus", 14., TEXT_3), i18n::t("Add a machine\u{2026}"), false).on_click(cx.listener(
             |this, _: &ClickEvent, _, cx| {
                 this.draft.picker = None;
                 cx.emit(NewFormEvent::AddHost);
             },
         ));
-        let rows: Vec<AnyElement> = std::iter::once(ui::menu_label("Run on").into_any_element())
-            .chain(rows)
-            .chain([ui::menu_divider().into_any_element(), add.into_any_element()])
-            .collect();
-        picker_menu("machine-menu", 260., rows, cx).gap(px(2.))
+        let sandbox = side.sandbox.as_ref().map_or_else(|| vec![ui::menu_divider().into_any_element()], |s| self.sandbox_rows(s, cx));
+        let rows: Vec<AnyElement> =
+            std::iter::once(ui::menu_label("Run on").into_any_element()).chain(machines).chain(sandbox).chain([add.into_any_element()]).collect();
+        picker_menu("machine-menu", 284., rows, cx).gap(px(2.))
     }
 
     pub(super) fn machine_select(&self, side: &Side, cx: &mut Context<Self>) -> Div {
         let (m, f) = (&side.machine, &self.draft);
-        let chip =
-            quiet(ui::menu_chip("form-machine", f.picker == Some(Picker::Machine)), f.picker == Some(Picker::Machine)).child(m.lead(14.)).child(m.name.clone());
+        let (lead, name) =
+            if side.sandbox.as_ref().is_some_and(|s| s.on) { (icon("cloud", 14., TEXT_2), "Instabox".to_string()) } else { (m.lead(14.), m.name.clone()) };
+        let chip = quiet(ui::menu_chip("form-machine", f.picker == Some(Picker::Machine)), f.picker == Some(Picker::Machine))
+            .child(lead)
+            .child(name)
+            .child(icon("chevron-down", 10., TEXT_4));
         let chip = ui::popover_trigger(
             chip,
             f.picker == Some(Picker::Machine),
             cx.listener(|this, _: &MouseDownEvent, _, cx| this.toggle_picker(Picker::Machine, cx)),
         );
-        let menu = (f.picker == Some(Picker::Machine)).then(|| {
-            div().absolute().top(px(-6.)).left_0().child(
-                deferred(
-                    anchored().anchor(Anchor::BottomLeft).snap_to_window_with_margin(px(8.)).child(ui::menu_in("machine-menu-in", self.machine_menu(side, cx))),
-                )
-                .with_priority(1),
-            )
-        });
+        let menu = (f.picker == Some(Picker::Machine)).then(|| rising("machine-menu-in", self.machine_menu(side, cx)));
         div().relative().child(chip).children(menu)
     }
 

@@ -109,6 +109,7 @@ pub(crate) struct TreeFrame {
     pub(crate) renames: bool,
     pub(crate) menus: bool,
     pub(crate) card: Option<CardFrame>,
+    pub(crate) sandbox: bool,
 }
 
 pub(crate) enum PinnedItem {
@@ -382,7 +383,7 @@ impl Sidebar {
     fn tree_row(&self, f: &TreeFrame, at: Option<usize>, list: &str, rf: &AsideFrame, cx: &mut Context<Self>) -> AnyElement {
         let worktree = f.kind == Kind::Worktree;
         let menu = if worktree {
-            RowMenu::Tree { project: f.project.clone(), tree: f.key.clone() }
+            RowMenu::Tree { project: f.project.clone(), tree: f.key.clone(), sandbox: f.sandbox }
         } else {
             RowMenu::Local { project: f.project.clone(), local: f.key.clone() }
         };

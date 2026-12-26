@@ -1,6 +1,5 @@
 pub(crate) mod add_project;
 pub(crate) mod add_to_machine;
-pub(crate) mod boat;
 pub(crate) mod clone_project;
 pub(crate) mod confirm;
 pub(crate) mod form;
@@ -19,7 +18,6 @@ use std::time::Duration;
 pub(crate) fn may_open(o: Overlay, agents: &Agents) -> bool {
     match o {
         Overlay::PairPhone => agents.owner() && agents.pairing(),
-        Overlay::Boat => agents.boat_offered(),
         Overlay::Palette | Overlay::AddRepo | Overlay::Clone | Overlay::More | Overlay::Confirm | Overlay::Handoff | Overlay::AddTo | Overlay::Preview => true,
     }
 }
@@ -33,7 +31,6 @@ pub(crate) fn dims(o: Overlay) -> bool {
         | Overlay::Confirm
         | Overlay::PairPhone
         | Overlay::Handoff
-        | Overlay::Boat
         | Overlay::AddTo
         // It dims the panes around it, and a press there closes it.
         | Overlay::Preview => true,
@@ -46,7 +43,7 @@ pub(crate) fn entrance(o: Overlay, reduce_motion: bool) -> Option<(u64, f32)> {
         // Opened from a shortcut many times a day; motion would only slow it.
         Overlay::Palette => return None,
         Overlay::More => (150, -4.),
-        Overlay::AddRepo | Overlay::Clone | Overlay::Confirm | Overlay::PairPhone | Overlay::Handoff | Overlay::Boat | Overlay::AddTo => (200, 8.),
+        Overlay::AddRepo | Overlay::Clone | Overlay::Confirm | Overlay::PairPhone | Overlay::Handoff | Overlay::AddTo => (200, 8.),
         // It grows into place itself.
         Overlay::Preview => (200, 0.),
     };
@@ -65,7 +62,6 @@ impl Desktop {
             Overlay::AddRepo => self.reset_repo_form(None, window, cx),
             Overlay::Clone => self.reset_clone_form(window, cx),
             Overlay::PairPhone => self.begin_pairing(window, cx),
-            Overlay::Boat => self.focus_boat(window, cx),
             Overlay::More | Overlay::Confirm | Overlay::Handoff | Overlay::AddTo | Overlay::Preview => {}
         }
         cx.notify();
@@ -105,7 +101,6 @@ impl Desktop {
             Overlay::Confirm => self.confirm_view(cx),
             Overlay::PairPhone => self.pair_view(),
             Overlay::Handoff => self.handoff_view(cx),
-            Overlay::Boat => self.boat_view(cx),
             Overlay::AddTo => self.add_to_view(cx),
             Overlay::Preview => self.page_preview_view(cx),
         };
@@ -161,7 +156,7 @@ mod tests {
 
     #[test]
     fn sheets_and_alerts_dim_the_window_but_the_palette_and_menus_do_not() {
-        for o in [Overlay::AddRepo, Overlay::Clone, Overlay::Confirm, Overlay::PairPhone, Overlay::Handoff, Overlay::Boat] {
+        for o in [Overlay::AddRepo, Overlay::Clone, Overlay::Confirm, Overlay::PairPhone, Overlay::Handoff] {
             assert!(dims(o));
         }
         assert!(!dims(Overlay::Palette));

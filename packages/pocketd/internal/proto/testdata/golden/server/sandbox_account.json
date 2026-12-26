@@ -1,0 +1,27 @@
+{
+  "type": "sandbox.account",
+  "id": "b1",
+  "connected": true,
+  "name": "mingo",
+  "claude": true,
+  "github": {
+    "login": "mingo",
+    "name": "Mingo",
+    "avatar": "https://avatars.githubusercontent.com/u/1",
+    "expires": 1777000000000
+  },
+  "sizes": [
+    {
+      "vcpus": 2,
+      "memMiB": 4096,
+      "hourly": 0.017,
+      "chosen": false
+    },
+    {
+      "vcpus": 4,
+      "memMiB": 8192,
+      "hourly": 0.034,
+      "chosen": true
+    }
+  ]
+}
