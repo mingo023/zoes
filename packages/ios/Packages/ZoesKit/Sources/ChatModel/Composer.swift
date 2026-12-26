@@ -7,7 +7,7 @@ public enum Composer {
     public static let unreadableImage = "Couldn't read that image"
     static let stoppingPlaceholder = "Queue a follow-up…"
     public static let lineHeight: Double = 22
-    /// Past these the input scrolls, and offers the full-size editor.
+    /// Past these the input scrolls.
     public static let maxRows = 5
     /// How long after a send the button ignores Stop: the send turns it into Stop under the finger.
     public static let stopGuardMs = 1000

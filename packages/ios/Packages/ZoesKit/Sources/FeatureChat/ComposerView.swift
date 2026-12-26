@@ -30,12 +30,9 @@ struct ComposerView: View {
     @State private var keyboard = HardwareKeyboard.attached
     /// The draft the suggest list was closed on; it opens again once the draft changes.
     @State private var closedOn: String?
-    /// How far the box's top is from the screen's: the room the suggest list opens into.
+    /// How far the collapsed box's top is from the screen's: the room the suggest list opens into, and the box expands into.
     @State private var room = SuggestList.maxHeight
-    /// The draft's height laid out in full, and that of the most rows the input shows.
-    @State private var draftHeight: CGFloat = 0
-    @State private var fullHeight: CGFloat = 0
-    @State private var editing = false
+    @State private var expanded = false
     @State private var attachSource: AttachSource?
     @State private var accountOpen = false
     @State private var confirmingFull = false
@@ -106,8 +103,11 @@ struct ComposerView: View {
         }
         .onChange(of: outsideTaps) { _, _ in closedOn = store.draft.text }
         .onReceive(HardwareKeyboard.changes) { keyboard = HardwareKeyboard.attached }
-        // Here, not on the box, which goes away while the agent asks something.
-        .sheet(isPresented: $editing) { ComposerEditor(text: $store.draft.text, attach: attach) }
+        .onChange(of: store.mode) { _, _ in expanded = false }
+        .onChange(of: store.armed) { _, armed in if armed { expanded = false } }
+        // Its menus need the room above the box.
+        .onChange(of: overlay) { _, overlay in if overlay != nil { expanded = false } }
+        .onChange(of: expanded) { _, expanded in if expanded { overlay = nil } }
         .onChange(of: store.settingsMenu) { _, menu in
             guard let menu else { return }
             store.settingsMenu = nil
@@ -198,7 +198,8 @@ struct ComposerView: View {
 
     private var box: some View {
         ComposerBox(
-            plusLabel: "Attachments and settings", plusEnabled: !store.armed
+            plusLabel: "Attachments and settings", plusEnabled: !store.armed, text: store.draft.text,
+            maxRows: Composer.rows(height: Double(height)), headroom: store.armed ? 0 : room - RowHeight.topBar, expanded: $expanded
         ) {
             plusMenu
         } attached: {
@@ -210,16 +211,13 @@ struct ComposerView: View {
             }
         } editor: {
             input
-                .lineLimit(1...Composer.rows(height: Double(height)))
                 .font(ChatFont.bubble)
                 .textFieldStyle(.plain)
                 .focused(focus)
                 .disabled(store.armed)
-                .background(overflowProbe)
                 #if os(iOS)
                     .pastesImages(attach)
                 #endif
-                .padding(.trailing, overflows ? 24 : 0)
                 .onChange(of: store.draft.text) { _, _ in
                     store.drafted(cursor: cursor)
                     store.suggest.selected = shownRows?.lead ?? 0
@@ -227,7 +225,7 @@ struct ComposerView: View {
                 // Skills can arrive after an exact command was typed and push it down; keep it the one Return runs.
                 .onChange(of: shownRows?.lead) { _, lead in store.suggest.selected = lead ?? 0 }
                 .onKeyPress(.return, phases: .down) { press in
-                    guard !press.modifiers.contains(.shift) else { return .ignored }
+                    guard !press.modifiers.contains(.shift), !expanded || press.modifiers.contains(.command) else { return .ignored }
                     if let rows = shownRows, rows.count > 0 {
                         pick(store.suggest.selected)
                     } else {
@@ -245,9 +243,8 @@ struct ComposerView: View {
                     store.suggest.step(down: press.key == .downArrow, total: rows.count)
                     return .handled
                 }
-                .overlay(alignment: .topTrailing) {
-                    if overflows { expandButton }
-                }
+        } sizer: { text in
+            sizer(text).font(ChatFont.bubble).modifier(EditorLines())
         } trailing: {
             actions
         }
@@ -507,44 +504,10 @@ struct ComposerView: View {
         store.attach(data, name: name, thumbnail: thumbnail)
     }
 
-    private var overflows: Bool { draftHeight > fullHeight + 1 }
-
-    private var overflowProbe: some View {
-        ZStack(alignment: .topLeading) {
-            // A trailing newline counts as a line only with something after it.
-            draftProbe
-                .fixedSize(horizontal: false, vertical: true)
-                .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { draftHeight = $0 }
-            Text(Array(repeating: "A", count: Composer.rows(height: Double(height))).joined(separator: "\n"))
-                .fixedSize(horizontal: false, vertical: true)
-                .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { fullHeight = $0 }
-        }
-        .font(ChatFont.bubble)
-        .modifier(EditorLines())
-        .hidden()
-    }
-
-    /// The draft as the editor draws it: chips are mono, and wrap sooner than plain text.
-    private var draftProbe: Text {
-        if #available(iOS 26, macOS 26, *) { return Text(PromptEditor.styled(AttributedString(store.draft.text + " "))) }
-        return Text(store.draft.text + " ")
-    }
-
-    private var expandButton: some View {
-        Button {
-            #if os(iOS)
-                // The editor rewrites the draft, which leaves these indices pointing nowhere.
-                selection = nil
-            #endif
-            focus.wrappedValue = false
-            editing = true
-        } label: {
-            Image.named("fullscreen", size: 16).foregroundStyle(Palette.text3.color).hitTarget()
-        }
-        .buttonStyle(.plain)
-        .disabled(store.armed)
-        .offset(x: 8, y: -8)
-        .accessibilityLabel("Expand composer")
+    /// Text as the editor draws it: chips are mono, and wrap sooner than plain text.
+    private func sizer(_ text: String) -> Text {
+        if #available(iOS 26, macOS 26, *) { return Text(PromptEditor.styled(AttributedString(text))) }
+        return Text(text)
     }
 
     @ViewBuilder
@@ -552,9 +515,7 @@ struct ComposerView: View {
         let placeholder = Composer.placeholder(working: store.busy, stopping: store.stopping, canQueue: caps.sendWhileWorking)
         if #available(iOS 26, macOS 26, *) {
             PromptEditor(text: $store.draft.text, caret: $caret)
-                .frame(height: max(min(draftHeight, fullHeight), 1) + 2 * PromptEditor.inset)
                 .padding(.vertical, -PromptEditor.inset)
-                .clipped()
                 .overlay(alignment: .topLeading) {
                     if store.draft.text.isEmpty {
                         Text(placeholder).foregroundStyle(Palette.text3.color).padding(.leading, PromptEditor.lead).allowsHitTesting(false)
@@ -569,9 +530,9 @@ struct ComposerView: View {
         }
     }
 
-    /// The suggest list's rows, unless it was closed on this draft.
+    /// The suggest list's rows, unless it was closed on this draft or an expanded box leaves it no room.
     private var shownRows: SuggestRows? {
-        guard closedOn != store.draft.text, let rows = store.suggestions(cursor: cursor) else { return nil }
+        guard !expanded, closedOn != store.draft.text, let rows = store.suggestions(cursor: cursor) else { return nil }
         if case .servers = rows { return rows }
         return rows.count > 0 ? rows : nil
     }
@@ -694,7 +655,7 @@ extension View {
     }
 }
 
-/// The probe measures lines as tall as `PromptEditor` draws them.
+/// The sizer measures lines as tall as `PromptEditor` draws them.
 private struct EditorLines: ViewModifier {
     func body(content: Content) -> some View {
         if #available(iOS 26, macOS 26, *) {
