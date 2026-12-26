@@ -184,6 +184,27 @@ func TestANewSandboxSaysWhyItsInstallFailed(t *testing.T) {
 	}
 }
 
+func TestACommandOnASandboxLinkedForADayRenewsItsCertificateFirst(t *testing.T) {
+	r := newSandboxRig(t)
+	h := r.create(t)
+	r.installed(t, h.ID)
+	cert := r.m.paths.Certificate(h.ID)
+	for _, c := range []struct {
+		age     time.Duration
+		renewed bool
+	}{{22 * time.Hour, false}, {24 * time.Hour, true}} {
+		if err := os.WriteFile(cert, []byte("old"), 0o600); err != nil {
+			t.Fatal(err)
+		}
+		at := time.Now().Add(-c.age)
+		os.Chtimes(cert, at, at)
+		r.m.Run(t.Context(), h.ID, "true", nil)
+		if b, _ := os.ReadFile(cert); (string(b) != "old") != c.renewed {
+			t.Fatalf("after %s the certificate is %q", c.age, b)
+		}
+	}
+}
+
 func TestAPausedSandboxIsAsleepAndNeverRunsSSH(t *testing.T) {
 	r := newSandboxRig(t)
 	r.srv.Hold()

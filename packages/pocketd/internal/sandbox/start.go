@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"path/filepath"
 	"slices"
 	"strings"
 	"time"
@@ -11,6 +12,7 @@ import (
 	"pocketd/internal/hosts"
 	"pocketd/internal/instabox"
 	"pocketd/internal/move"
+	"pocketd/internal/ops"
 	"pocketd/internal/proto"
 )
 
@@ -223,7 +225,72 @@ func (s *Service) launch(ctx context.Context, sb Sandbox, m Machine) error {
 func (s *Service) open(ctx context.Context, sb Sandbox, m Machine) (string, error) {
 	spec := sb.Spec
 	spec.Project = sb.Tree
-	return s.Machines.Open(ctx, m.Host, fmt.Sprintf("%s-%d", sb.ID, sb.Attempt), spec)
+	before, _ := s.trees(ctx, m.Host, sb.Tree)
+	agent, err := s.Machines.Open(ctx, m.Host, fmt.Sprintf("%s-%d", sb.ID, sb.Attempt), spec)
+	if err != nil && before != nil && !hosts.Disconnected(err) {
+		logged("clean up", s.undo(ctx, sb, m, before))
+	}
+	return agent, err
+}
+
+// undo deletes the worktree a launch made before it failed, told from other sessions' by before and its name.
+func (s *Service) undo(ctx context.Context, sb Sandbox, m Machine, before map[string]string) error {
+	after, err := s.trees(ctx, m.Host, sb.Tree)
+	if err != nil {
+		return err
+	}
+	n := sb.Spec.Checkout.New
+	for path, branch := range after {
+		name := filepath.Base(path)
+		ours := name == n.Name || n.AutoName && strings.HasPrefix(name, n.Name+"-")
+		if n.Branch != "" {
+			ours = branch == n.Branch
+		}
+		if _, was := before[path]; was || !ours {
+			continue
+		}
+		sb.Place = path
+		if shared, err := s.shared(ctx, sb, m.Host); err != nil || shared {
+			return err
+		}
+		return s.deleteTree(ctx, m.Host, path, n.Branch == "" && n.PR == "")
+	}
+	return nil
+}
+
+// trees is the branch of each worktree of the repository at path on the host, by its folder.
+func (s *Service) trees(ctx context.Context, host, path string) (map[string]string, error) {
+	h, err := s.Machines.Host(ctx, host)
+	if err != nil {
+		return nil, err
+	}
+	r, err := h.Call(ops.Msg{Op: "exec", Cwd: path, Argv: []string{"git", "worktree", "list", "--porcelain"}, TimeoutMs: 60000})
+	if err != nil {
+		return nil, err
+	}
+	trees, at := map[string]string{}, ""
+	for line := range strings.Lines(string(r.Stdout)) {
+		kind, rest, _ := strings.Cut(strings.TrimSuffix(line, "\n"), " ")
+		switch kind {
+		case "worktree":
+			at = rest
+			trees[at] = ""
+		case "branch":
+			trees[at] = strings.TrimPrefix(rest, "refs/heads/")
+		}
+	}
+	return trees, nil
+}
+
+func (s *Service) deleteTree(ctx context.Context, host, path string, branch bool) error {
+	d := hosts.Deletion{DeleteBranch: branch, Force: true, Teardown: true, TeardownSecs: teardownSecs}
+	err := s.Machines.DeleteWorktree(ctx, host, path, nil, d)
+	if err != nil && ctx.Err() == nil {
+		logged("teardown", err)
+		d.Teardown = false
+		err = s.Machines.DeleteWorktree(ctx, host, path, nil, d)
+	}
+	return err
 }
 
 // teardownSecs bounds a project's teardown script.
@@ -249,9 +316,7 @@ func (s *Service) leave(ctx context.Context, sb Sandbox) error {
 		}
 		sb.Agent = agent
 	}
-	if at := s.place(ctx, sb.ID, sb.Agent); at != "" {
-		sb.Place = at
-	}
+	sb.Place = s.place(ctx, sb.ID, sb.Agent)
 	if err := s.Machines.Close(ctx, sb.Agent); err != nil {
 		return err
 	}
@@ -261,26 +326,23 @@ func (s *Service) leave(ctx context.Context, sb Sandbox) error {
 	if shared, err := s.shared(ctx, sb, m.Host); err != nil || shared {
 		return err
 	}
-	d := hosts.Deletion{DeleteBranch: true, Force: true, Teardown: true, TeardownSecs: teardownSecs}
-	err := s.Machines.DeleteWorktree(ctx, m.Host, sb.Place, nil, d)
-	if err != nil && ctx.Err() == nil {
-		logged("teardown", err)
-		d.Teardown = false
-		err = s.Machines.DeleteWorktree(ctx, m.Host, sb.Place, nil, d)
-	}
-	if err != nil {
+	if err := s.deleteTree(ctx, m.Host, sb.Place, true); err != nil {
 		return err
 	}
 	return s.changeMachine(m.ID, func(m *Machine) { m.Work = nil })
 }
 
-// place saves the worktree the session's agent works in, and is "" when the machine doesn't say.
+// place is the worktree the session began in, saved the first time the machine says: its agent may go elsewhere later.
 func (s *Service) place(ctx context.Context, id, agent string) string {
+	sb, ok := s.Get(id)
+	if ok && sb.Place != "" {
+		return sb.Place
+	}
 	at, err := s.Machines.Folder(ctx, agent)
 	if err != nil {
 		return ""
 	}
-	if sb, ok := s.Get(id); ok && sb.Place != at {
+	if ok {
 		logged("folder", s.change(id, func(sb *Sandbox) { sb.Place = at }))
 	}
 	return at
@@ -304,18 +366,22 @@ func (s *Service) shared(ctx context.Context, sb Sandbox, host string) (bool, er
 	}), err
 }
 
-// Check looks at what the session's machine holds that is nowhere else, when it is up; one that is paused keeps what
-// the look before the pause found.
+// Check looks at what the session's machine holds that is nowhere else. One that is paused keeps what the look before
+// the pause found; one that can't be reached may have changed since, so nobody knows.
 func (s *Service) Check(ctx context.Context, id string) (proto.Sandbox, error) {
 	sb, ok := s.Get(id)
 	if !ok {
 		return proto.Sandbox{}, ErrUnknown
 	}
 	m, _ := s.getMachine(sb.Machine)
-	if e, _ := s.entry(m.Host); e.Link.State == hosts.StateOnline {
-		total, each, err := s.unpushed(ctx, m)
-		if err != nil {
-			total, each = nil, nil
+	if e, linked := s.entry(m.Host); linked && e.Link.State != hosts.StateAsleep {
+		var total *proto.SandboxWork
+		var each map[string]*proto.SandboxWork
+		if e.Link.State == hosts.StateOnline {
+			var err error
+			if total, each, err = s.unpushed(ctx, m); err != nil {
+				total, each = nil, nil
+			}
 		}
 		if err := s.saw(m.ID, each, func(m *Machine) { m.Work = total }); err != nil {
 			return proto.Sandbox{}, err

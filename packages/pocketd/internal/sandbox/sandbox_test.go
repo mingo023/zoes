@@ -50,7 +50,9 @@ type world struct {
 	// launches is each launch's request id; refusals is how many of the next ones fail.
 	launches []string
 	refusals int
-	roused   int
+	// halfway is how many of the next launches fail once their worktree is made.
+	halfway int
+	roused  int
 	// agents is each session's folder by its tagged id, keys the session each launch made, and closed those ended.
 	agents map[string]string
 	keys   map[string]string
@@ -240,6 +242,10 @@ func (w *world) Open(_ context.Context, id, key string, spec proto.LaunchSpec) (
 	n := spec.Checkout.New
 	tree := w.home(id) + "/trees/" + n.Name
 	w.git(spec.Project, "worktree", "add", "-q", "-b", n.Name, tree, n.Base)
+	if w.halfway > 0 {
+		w.halfway--
+		return "", errors.New("setup exited 1")
+	}
 	w.keys[key], w.agents[agent] = agent, tree
 	return agent, nil
 }

@@ -182,15 +182,82 @@ func TestAWorktreeTwoSessionsWorkInStaysWhileOneDoes(t *testing.T) {
 	run(t, s)
 	startAll(t, w, s, "r1", "r2")
 	place := machinePlace(s, "r2")
-	first, _ := s.Get("r1")
-	w.mu.Lock()
-	w.agents[first.Agent] = place
-	w.mu.Unlock()
+	if err := s.change("r1", func(sb *Sandbox) { sb.Place = place }); err != nil {
+		t.Fatal(err)
+	}
 	if err := deleteSession(s, "r1"); err != nil {
 		t.Fatal(err)
 	}
 	if _, err := os.Stat(place); err != nil {
 		t.Fatal(err)
+	}
+}
+
+func TestClosingASessionDeletesItsWorktreeWhereverItsAgentWent(t *testing.T) {
+	w, s, _ := setup(t)
+	run(t, s)
+	startAll(t, w, s, "r1", "r2", "r3")
+	for id, to := range map[string]string{"r1": machinePlace(s, "r1") + "/packages", "r2": w.there + "/code/app"} {
+		sb, _ := s.Get(id)
+		w.mu.Lock()
+		w.agents[sb.Agent] = to
+		w.mu.Unlock()
+		if err := deleteSession(s, id); err != nil {
+			t.Fatal(err)
+		}
+		if _, err := os.Stat(sb.Place); !os.IsNotExist(err) {
+			t.Fatalf("%s is left: %v", sb.Place, err)
+		}
+	}
+}
+
+func TestALaunchThatFailedHalfwayLeavesNoWorktreeAndTakesNoOtherOne(t *testing.T) {
+	w, s, _ := setup(t)
+	run(t, s)
+	startAll(t, w, s, "r1")
+	tree := w.there + "/trees/"
+	fail := func(id string, spec proto.LaunchSpec) {
+		t.Helper()
+		if err := s.Start(id, spec); err != nil {
+			t.Fatal(err)
+		}
+		eventually(t, "failure", func() bool { return state(s, id) == proto.SandboxFailed })
+	}
+	w.mu.Lock()
+	w.halfway = 1
+	w.mu.Unlock()
+	fail("r2", w.named("r2"))
+	if _, err := os.Stat(tree + "r2"); !os.IsNotExist(err) {
+		t.Fatalf("its worktree is left: %v", err)
+	}
+	if err := s.Retry("r2"); err != nil {
+		t.Fatal(err)
+	}
+	eventually(t, "retry", func() bool { return state(s, "r2") == proto.SandboxStarted })
+	sb, _ := s.Get("r1")
+	w.git(sb.Tree, "worktree", "add", "-q", "-b", "mine", tree+"mine")
+	w.mu.Lock()
+	w.refusals = 1
+	w.mu.Unlock()
+	fail("r3", w.named("mine"))
+	if _, err := os.Stat(tree + "mine"); err != nil {
+		t.Fatalf("a worktree of that name from before went: %v", err)
+	}
+}
+
+func TestACheckOfAMachineOutOfReachKnowsNothing(t *testing.T) {
+	w, s, _ := setup(t)
+	run(t, s)
+	startAll(t, w, s, "r1")
+	for _, c := range []struct {
+		link  hosts.LinkState
+		knows bool
+	}{{hosts.StateOnline, true}, {hosts.StateAsleep, true}, {hosts.StateRetrying, false}, {hosts.StateFailed, false}} {
+		w.link(c.link)
+		got, err := s.Check(t.Context(), "r1")
+		if err != nil || (got.Work != nil) != c.knows {
+			t.Fatalf("%s: %+v, %v", c.link, got.Work, err)
+		}
 	}
 }
 

@@ -216,12 +216,12 @@ type Access struct {
 	} `json:"hostTrust"`
 }
 
-// certificateFor is the longest Instabox signs a key for.
-const certificateFor = 24 * time.Hour
+// CertificateFor is the longest Instabox signs a key for.
+const CertificateFor = 24 * time.Hour
 
 func (c *Client) Connect(ctx context.Context, id string, publicKey []byte) (Access, error) {
 	var out Access
-	err := c.do(ctx, "POST", machine(id)+"/connections", map[string]any{"publicKey": strings.TrimSpace(string(publicKey)), "ttlSeconds": int(certificateFor.Seconds())}, nil, &out)
+	err := c.do(ctx, "POST", machine(id)+"/connections", map[string]any{"publicKey": strings.TrimSpace(string(publicKey)), "ttlSeconds": int(CertificateFor.Seconds())}, nil, &out)
 	if err == nil && (out.Host == "" || out.Port == 0 || out.User == "" || out.Certificate == "" || out.Trust.Type != "ca" || out.Trust.CA == "") {
 		err = errors.New("instabox gave no way to reach the sandbox")
 	}

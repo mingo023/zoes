@@ -1,7 +1,6 @@
 package sandbox
 
 import (
-	"cmp"
 	"context"
 	"errors"
 	"slices"
@@ -384,7 +383,7 @@ func (s *Service) unpushed(ctx context.Context, m Machine) (*proto.SandboxWork, 
 	s.mu.Unlock()
 	var ids []string
 	for _, sb := range on {
-		if at := cmp.Or(s.place(ctx, sb.ID, sb.Agent), sb.Place); at != "" {
+		if at := s.place(ctx, sb.ID, sb.Agent); at != "" {
 			ids, argv = append(ids, sb.ID), append(argv, at)
 		}
 	}

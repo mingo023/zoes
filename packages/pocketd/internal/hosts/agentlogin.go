@@ -192,7 +192,7 @@ func (m *Manager) CancelAgentLogin(id string) error {
 // blocks until the CLI ends and takes the forward down.
 func (m *Manager) runLogin(ctx, runCtx context.Context, h Host, argv []string) (string, func() (bool, string), error) {
 	provider := argv[0]
-	cmd, err := m.command(runCtx, m.sshArgs(h, nil, "sh -lc "+shellQuote(loginScript(argv))))
+	cmd, err := m.command(runCtx, m.sshArgs(m.renewed(runCtx, h), nil, "sh -lc "+shellQuote(loginScript(argv))))
 	if err != nil {
 		return "", nil, err
 	}

@@ -537,7 +537,7 @@ var sshWithin = 10 * time.Minute
 
 // run is command's output on the host; an *SSHError only when ssh itself failed, which it says by exiting 255.
 func (m *Manager) run(ctx context.Context, h Host, command string, stdin []byte) (stdout, stderr []byte, code int, err error) {
-	code, stdout, stderr, err = hostop.Run(ctx, m.env(), "", append([]string{"ssh"}, m.sshArgs(h, nil, command)...), stdin, sshWithin)
+	code, stdout, stderr, err = hostop.Run(ctx, m.env(), "", append([]string{"ssh"}, m.sshArgs(m.renewed(ctx, h), nil, command)...), stdin, sshWithin)
 	switch {
 	case err != nil:
 		err = fmt.Errorf("Couldn't run ssh: %w", err)

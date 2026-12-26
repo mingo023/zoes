@@ -312,7 +312,7 @@ func (s *supervisor) sandboxAwake(ctx context.Context, h Host) (Host, end, Failu
 				}
 			}
 		case instabox.Running:
-			reached, err := s.authorize(ctx, c, h)
+			reached, err := m.authorize(ctx, c, h)
 			if err == nil {
 				m.mu.Lock()
 				delete(m.awake, s.id)
@@ -335,8 +335,7 @@ func (s *supervisor) sandboxAwake(ctx context.Context, h Host) (Host, end, Failu
 
 // authorize has Instabox sign the host's key, trusts the authority it names for the gateway's own key, and points the
 // host at the gateway.
-func (s *supervisor) authorize(ctx context.Context, c *instabox.Client, h Host) (Host, error) {
-	m := s.m
+func (m *Manager) authorize(ctx context.Context, c *instabox.Client, h Host) (Host, error) {
 	key, err := m.sandboxKey(ctx, h.ID)
 	if err != nil {
 		return h, err
@@ -367,6 +366,22 @@ func (s *supervisor) authorize(ctx context.Context, c *instabox.Client, h Host) 
 		return h, err
 	}
 	return m.setSandboxTarget(h.ID, target)
+}
+
+// renewed is h with a certificate a new ssh can use: a link outlives the one it was made with. When Instabox gives
+// none, ssh says what is wrong.
+func (m *Manager) renewed(ctx context.Context, h Host) Host {
+	at, err := os.Stat(m.paths.Certificate(h.ID))
+	c := m.instabox()
+	if err != nil || c == nil || time.Since(at.ModTime()) < instabox.CertificateFor-time.Hour {
+		return h
+	}
+	fresh, err := m.authorize(ctx, c, h)
+	if err != nil {
+		log.Printf("hosts: renew %s's certificate: %v", h.ID, err)
+		return h
+	}
+	return fresh
 }
 
 // sandboxKey is the key a sandbox signs in with, made the first time.
