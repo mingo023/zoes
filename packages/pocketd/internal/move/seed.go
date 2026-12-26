@@ -10,6 +10,9 @@ import (
 // CopiedRefs holds the branches Seed brought, as src has them, so the commits src has don't count as work only dst has.
 const CopiedRefs = "refs/zoes/copied"
 
+// ClonedTags holds the tags dst's clone came with, whose commits may be on no branch of the remote.
+const ClonedTags = "refs/zoes/tags"
+
 // Seed puts project on dst in ~/code, from its remote where dst can read it and from src where it can't, with base to
 // start from, the commits of branch that only src has, the name commits there carry, and the files a move copies. It
 // answers with the folder. Other sessions may be working in the same clone: their branches and commits stay as they are.
@@ -31,6 +34,9 @@ func Seed(src *Host, project string, dst *Host, base, branch, id string) (string
 			base = head
 		}
 		if _, err := CloneProject(src, project, dst, origin, into, base, id, false); err != nil {
+			return "", err
+		}
+		if _, err := dst.git(into, nil, "fetch", "-q", "--no-tags", ".", "+refs/tags/*:"+ClonedTags+"/*"); err != nil {
 			return "", err
 		}
 	}

@@ -910,23 +910,30 @@ func TestUnpushedWorkCountsEveryWorktreeBranchAndStash(t *testing.T) {
 	}
 }
 
-func TestUnpushedWorkCountsACommitOnlyATagHoldsButNotAFetchedTags(t *testing.T) {
-	w, s, repo := started(t, time.Minute)
+func TestUnpushedWorkCountsACommitOnlyATagHoldsButNotAClonedTags(t *testing.T) {
+	w, s, _ := setup(t)
+	remote := w.here + "/remote.git"
+	w.git(w.here, "clone", "-q", "--bare", w.project, remote)
+	w.git(w.project, "remote", "add", "origin", remote)
 	theirs := w.here + "/theirs"
-	w.git(w.here, "clone", "-q", w.here+"/remote.git", theirs)
+	w.git(w.here, "clone", "-q", remote, theirs)
 	w.git(theirs, "commit", "-q", "--allow-empty", "-m", "release")
 	w.git(theirs, "tag", "v1")
 	w.git(theirs, "push", "-q", "origin", "v1")
-	w.git(repo, "fetch", "-q", "--tags")
+	run(t, s)
+	startAll(t, w, s, "r1")
+	sb, _ := s.Get("r1")
+	w.git(sb.Tree, "rev-parse", "v1")
 	for _, want := range []int{0, 1} {
 		work, _, err := s.unpushed(context.Background(), machineOf(s, "r1"))
 		if err != nil || *work != (proto.SandboxWork{Commits: want}) {
 			t.Fatalf("work %+v, %v, want %d commits", work, err, want)
 		}
-		w.git(repo, "checkout", "-q", "--detach")
-		w.git(repo, "commit", "-q", "--allow-empty", "-m", "mine")
-		w.git(repo, "tag", "-f", "mine")
-		w.git(repo, "checkout", "-q", "main")
+		side := w.there + "/side"
+		w.git(sb.Tree, "worktree", "add", "-q", "--detach", side)
+		w.git(side, "commit", "-q", "--allow-empty", "-m", "mine")
+		w.git(side, "tag", "-f", "mine")
+		w.git(sb.Tree, "worktree", "remove", side)
 	}
 }
 

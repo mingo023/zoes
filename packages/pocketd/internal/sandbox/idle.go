@@ -345,7 +345,7 @@ while [ "$1" != -- ]; do
 done
 shift
 count() {
-  local trees heads changed tagged t
+  local trees heads changed t
   trees=$(git -C "$1" worktree list --porcelain)
   heads=$(printf '%s\n' "$trees" | sed -n 's/^HEAD //p' | grep -v '^0*$' || true)
   printf '%s\n' "$trees" | sed -n 's/^worktree //p' | while IFS= read -r t; do
@@ -354,10 +354,7 @@ count() {
     [ -z "$changed" ] || printf 'files %s\n' "$(printf '%s\n' "$changed" | wc -l)"
     git -C "$t" submodule --quiet foreach 'pwd' | while IFS= read -r t; do count "$t"; done
   done
-  printf 'commits %s\n' "$(git -C "$1" rev-list --count --branches $heads --not --remotes --glob=` + move.CopiedRefs + `)"
-  # A tag's commits count only when made here: a fetched one's are on a remote too.
-  tagged=$(git -C "$1" rev-list --tags --not --branches $heads --remotes --glob=` + move.CopiedRefs + `)
-  [ -z "$tagged" ] || printf 'commits %s\n' "$(git -C "$1" rev-list --no-walk --reflog | grep -cFx "$tagged" || true)"
+  printf 'commits %s\n' "$(git -C "$1" rev-list --count --branches --tags $heads --not --remotes --glob=` + move.CopiedRefs + ` --glob=` + move.ClonedTags + `)"
   if git -C "$1" show-ref -q --verify refs/stash; then printf 'commits %s\n' "$(git -C "$1" rev-list --walk-reflogs --count refs/stash)"; fi
 }
 {

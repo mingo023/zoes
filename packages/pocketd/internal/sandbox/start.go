@@ -291,7 +291,7 @@ func (s *Service) shared(ctx context.Context, sb Sandbox, host string) (bool, er
 	s.mu.Lock()
 	joined := slices.ContainsFunc(s.on(sb.Machine), func(o *Sandbox) bool {
 		n := o.Spec.Checkout.New
-		opens := o.Place == "" && o.Spec.Project == sb.Spec.Project && (n.Branch != "" || n.PR != "")
+		opens := o.State == proto.SandboxStarting && o.Place == "" && o.Spec.Project == sb.Spec.Project && (n.Branch != "" || n.PR != "")
 		return o.ID != sb.ID && (o.Place == sb.Place || opens)
 	})
 	s.mu.Unlock()
