@@ -807,7 +807,7 @@ func (c *conn) dispatch(m proto.ClientMessage) error {
 		return nil
 	case "host.list", "host.add", "host.edit", "host.remove", "host.retry", "host.install", "host.sign_in":
 		return c.host(m)
-	case "sandbox.status", "sandbox.connect", "sandbox.disconnect", "sandbox.signin", "sandbox.signin.cancel", "sandbox.size", "sandbox.start", "sandbox.retry", "sandbox.check", "sandbox.delete", "host.wake", "host.sleep", "host.agent_login", "host.agent_login.cancel":
+	case "sandbox.status", "sandbox.connect", "sandbox.disconnect", "sandbox.claude", "sandbox.claude.code", "sandbox.claude.cancel", "sandbox.github", "sandbox.signout", "sandbox.size", "sandbox.start", "sandbox.retry", "sandbox.check", "sandbox.delete", "host.wake", "host.agent_login", "host.agent_login.cancel":
 		return c.sandboxVerb(m)
 	case "cloud.status", "cloud.login", "cloud.cancel", "cloud.logout", "cloud.machines", "cloud.route", "cloud.deleteAccount", "cloud.devices", "cloud.revoke", "cloud.token":
 		return c.cloudVerb(m)

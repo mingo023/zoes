@@ -7,6 +7,7 @@ import (
 	"context"
 	"database/sql"
 	"errors"
+	"fmt"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -23,9 +24,10 @@ import (
 	"pocketd/internal/ops"
 	"pocketd/internal/proto"
 	"pocketd/internal/statedb"
+	"pocketd/internal/sysstat"
 )
 
-// world is this machine and at most one sandbox, each a folder here.
+// world is this machine and its sandboxes, each a folder here; there is the first sandbox's.
 type world struct {
 	t           *testing.T
 	here, there string
@@ -34,6 +36,7 @@ type world struct {
 
 	mu      sync.Mutex
 	hosts   []hosts.Entry
+	made    int
 	changed chan struct{}
 	used    time.Time
 	idle    time.Duration
@@ -48,6 +51,17 @@ type world struct {
 	launches []string
 	refusals int
 	roused   int
+	// agents is each session's folder by its tagged id, keys the session each launch made, and closed those ended.
+	agents map[string]string
+	keys   map[string]string
+	closed []string
+	// working is what each host last said is at work there, and stats its load.
+	working map[string]int
+	stats   map[string]sysstat.Stats
+	// teardowns is how many of the next worktree deletes fail in their script.
+	teardowns int
+	// commands is every command run, by host.
+	commands []string
 	// making, when set, gets a value as a create begins, then holds it until another is taken.
 	making chan struct{}
 	// running, when set, gets a value at each command, which then waits to be cut short. removing, when set, gets one as
@@ -59,6 +73,14 @@ func (w *world) env(home string) func() []string {
 	return func() []string { return []string{"HOME=" + home, "PATH=" + home + "/bin:/usr/bin:/bin"} }
 }
 
+// home is a sandbox's folder.
+func (w *world) home(id string) string {
+	if id == "h1" {
+		return w.there
+	}
+	return w.there + "-" + id
+}
+
 func (w *world) tell() { close(w.changed); w.changed = make(chan struct{}) }
 
 func (w *world) CreateSandbox(ctx context.Context, key, name string, size instabox.Size, failed func(error)) (string, error) {
@@ -67,15 +89,22 @@ func (w *world) CreateSandbox(ctx context.Context, key, name string, size instab
 		<-w.making
 	}
 	// As hosts does: what was asked for is made, whoever gave up.
-	id, err := instabox.New(w.srv.URL, "ibk_k").Create(context.WithoutCancel(ctx), key, "s-"+key, size)
+	made, err := instabox.New(w.srv.URL, "ibk_k").Create(context.WithoutCancel(ctx), key, "s-"+key, size)
 	if err != nil {
 		return "", err
 	}
 	w.mu.Lock()
 	defer w.mu.Unlock()
-	w.hosts = append(w.hosts, hosts.Entry{Host: hosts.Host{ID: "h1", Name: name, Sandbox: hosts.Sandbox{Provider: hosts.ProviderInstabox, ID: id}}, Link: hosts.Link{State: hosts.StateOnline}})
+	if i := slices.IndexFunc(w.hosts, func(e hosts.Entry) bool { return e.Sandbox.ID == made }); i >= 0 {
+		return w.hosts[i].ID, nil
+	}
+	w.made++
+	id := fmt.Sprintf("h%d", w.made)
+	os.MkdirAll(w.home(id), 0o755)
+	w.t.Cleanup(func() { os.RemoveAll(w.home(id)) })
+	w.hosts = append(w.hosts, hosts.Entry{Host: hosts.Host{ID: id, Name: name, Sandbox: hosts.Sandbox{Provider: hosts.ProviderInstabox, ID: made}}, Link: hosts.Link{State: hosts.StateOnline}})
 	w.tell()
-	return "h1", nil
+	return id, nil
 }
 
 func (w *world) List() []hosts.Entry {
@@ -88,22 +117,46 @@ func (w *world) Changed() <-chan struct{} { w.mu.Lock(); defer w.mu.Unlock(); re
 
 func (w *world) LastUsed(string) time.Time { w.mu.Lock(); defer w.mu.Unlock(); return w.used }
 
-func (w *world) link(state hosts.LinkState) {
+func (w *world) Working(id string) (int, time.Time) {
 	w.mu.Lock()
 	defer w.mu.Unlock()
-	w.hosts[0].Link.State = state
+	if n, ok := w.working[id]; ok {
+		return n, time.Now()
+	}
+	return 0, time.Time{}
+}
+
+func (w *world) Stats(_ context.Context, id string) (sysstat.Stats, error) {
+	w.mu.Lock()
+	defer w.mu.Unlock()
+	return w.stats[id], nil
+}
+
+func (w *world) link(state hosts.LinkState) { w.linkOf(w.List()[0].ID, state) }
+
+func (w *world) linkOf(id string, state hosts.LinkState) {
+	w.mu.Lock()
+	defer w.mu.Unlock()
+	for i := range w.hosts {
+		if w.hosts[i].ID == id {
+			w.hosts[i].Link.State = state
+		}
+	}
 	w.tell()
 }
 
-func (w *world) Rouse(string) error {
-	w.link(hosts.StateOnline)
+func (w *world) Rouse(id string) error {
+	w.linkOf(id, hosts.StateOnline)
 	w.mu.Lock()
 	defer w.mu.Unlock()
 	w.roused++
 	return nil
 }
 
-func (w *world) Sleep(context.Context, string) error { w.link(hosts.StateAsleep); return nil }
+func (w *world) Sleep(_ context.Context, id string) error {
+	w.linkOf(id, hosts.StateAsleep)
+	return nil
+}
 
 func (w *world) Remove(id string, _ bool) error {
 	if w.removing != nil {
@@ -112,23 +165,27 @@ func (w *world) Remove(id string, _ bool) error {
 	}
 	w.mu.Lock()
 	defer w.mu.Unlock()
-	if len(w.hosts) == 0 {
+	i := slices.IndexFunc(w.hosts, func(e hosts.Entry) bool { return e.ID == id })
+	if i < 0 {
 		return hosts.ErrUnknown
 	}
-	w.srv.Forget(w.hosts[0].Sandbox.ID)
-	w.hosts = nil
+	w.srv.Forget(w.hosts[i].Sandbox.ID)
+	w.hosts = slices.Delete(w.hosts, i, i+1)
 	w.tell()
 	return nil
 }
 
-func (w *world) Run(ctx context.Context, _, command string, stdin []byte) error {
+func (w *world) Run(ctx context.Context, id, command string, stdin []byte) error {
 	if w.running != nil {
 		w.running <- struct{}{}
 		<-ctx.Done()
 		return ctx.Err()
 	}
+	w.mu.Lock()
+	w.commands = append(w.commands, id)
+	w.mu.Unlock()
 	cmd := exec.CommandContext(ctx, "sh", "-c", command)
-	cmd.Env, cmd.Stdin = w.env(w.there)(), bytes.NewReader(stdin)
+	cmd.Env, cmd.Stdin = w.env(w.home(id))(), bytes.NewReader(stdin)
 	return cmd.Run()
 }
 
@@ -136,7 +193,7 @@ func (w *world) Host(ctx context.Context, id string) (*move.Host, error) {
 	if id == "" {
 		return move.Local(w.here, w.here+"/.zoes", w.env(w.here)), nil
 	}
-	h := move.Local(w.there, w.there+"/.zoes", w.env(w.there))
+	h := move.Local(w.home(id), w.home(id)+"/.zoes", w.env(w.home(id)))
 	call := h.Call
 	h.Call = func(m ops.Msg) (ops.Msg, error) {
 		if ctx.Err() != nil {
@@ -156,25 +213,66 @@ func (w *world) Host(ctx context.Context, id string) (*move.Host, error) {
 
 func (w *world) Projects(context.Context, string) ([]string, error) { return w.repos, nil }
 
+// Open makes the session's worktree, once per key.
 func (w *world) Open(_ context.Context, id, key string, spec proto.LaunchSpec) (string, error) {
 	w.mu.Lock()
 	defer w.mu.Unlock()
 	w.launches = append(w.launches, key)
+	i := slices.IndexFunc(w.hosts, func(e hosts.Entry) bool { return e.ID == id })
 	if w.drops > 0 {
 		w.drops--
-		w.hosts[0].Link.State = hosts.StateAsleep
+		w.hosts[i].Link.State = hosts.StateAsleep
 		return "", hosts.Offline{Name: "sandbox"}
 	}
-	if w.hosts[0].Link.State != hosts.StateOnline {
+	if w.hosts[i].Link.State != hosts.StateOnline {
 		return "", hosts.Offline{Name: "sandbox"}
 	}
 	if w.refusals > 0 {
 		w.refusals--
 		return "", errors.New("no room on the disk")
 	}
+	if agent := w.keys[key]; agent != "" {
+		return agent, nil
+	}
 	w.opened = append(w.opened, spec)
 	w.repos = []string{spec.Project}
-	return hosts.Tag(id, "a1"), nil
+	agent := hosts.Tag(id, fmt.Sprintf("a%d", len(w.keys)+1))
+	n := spec.Checkout.New
+	tree := w.home(id) + "/trees/" + n.Name
+	w.git(spec.Project, "worktree", "add", "-q", "-b", n.Name, tree, n.Base)
+	w.keys[key], w.agents[agent] = agent, tree
+	return agent, nil
+}
+
+func (w *world) Folder(_ context.Context, agent string) (string, error) {
+	w.mu.Lock()
+	defer w.mu.Unlock()
+	if at := w.agents[agent]; at != "" {
+		return at, nil
+	}
+	return "", errors.New("not running")
+}
+
+func (w *world) Close(_ context.Context, agent string) error {
+	w.mu.Lock()
+	defer w.mu.Unlock()
+	w.closed = append(w.closed, agent)
+	delete(w.agents, agent)
+	return nil
+}
+
+func (w *world) DeleteWorktree(_ context.Context, id, path string, _ []string, d hosts.Deletion) error {
+	w.mu.Lock()
+	defer w.mu.Unlock()
+	if d.Teardown && w.teardowns > 0 {
+		w.teardowns--
+		return errors.New("the teardown script failed")
+	}
+	repo := w.git(path, "rev-parse", "--path-format=absolute", "--git-common-dir")
+	branch := w.git(path, "branch", "--show-current")
+	w.git(repo, "worktree", "remove", "--force", path)
+	w.git(repo, "branch", "-q", "-D", branch)
+	return nil
 }
 
 func (w *world) git(dir string, args ...string) string {
@@ -198,7 +296,8 @@ func write(t *testing.T, path, text string, mode os.FileMode) {
 
 func setup(t *testing.T) (*world, *Service, *sql.DB) {
 	t.Helper()
-	w := &world{t: t, here: t.TempDir(), there: t.TempDir(), srv: instaboxtest.New("ibk_k"), changed: make(chan struct{})}
+	w := &world{t: t, here: t.TempDir(), there: t.TempDir(), srv: instaboxtest.New("ibk_k"), changed: make(chan struct{}),
+		agents: map[string]string{}, keys: map[string]string{}, working: map[string]int{}, stats: map[string]sysstat.Stats{}}
 	t.Cleanup(w.srv.Close)
 	w.project = w.here + "/code/app"
 	os.MkdirAll(w.project, 0o755)
@@ -232,7 +331,7 @@ func run(t *testing.T, s *Service) {
 	t.Cleanup(func() {
 		cancel()
 		<-done
-		eventually(t, "starts to end", func() bool { s.mu.Lock(); defer s.mu.Unlock(); return len(s.jobs) == 0 })
+		eventually(t, "starts to end", func() bool { s.mu.Lock(); defer s.mu.Unlock(); return len(s.jobs)+len(s.sending) == 0 })
 	})
 	eventually(t, "the service", func() bool { s.mu.Lock(); defer s.mu.Unlock(); return s.ctx != nil })
 }
@@ -253,6 +352,14 @@ func (w *world) spec(provider string) proto.LaunchSpec {
 
 func state(s *Service, id string) string { sb, _ := s.Get(id); return sb.State }
 
+func machineOf(s *Service, id string) Machine {
+	sb, _ := s.Get(id)
+	m, _ := s.getMachine(sb.Machine)
+	return m
+}
+
+func deleteSession(s *Service, id string) error { return s.Delete(context.Background(), id) }
+
 func TestAStartSignsInCopiesTheProjectAndRunsTheSession(t *testing.T) {
 	w, s, _ := setup(t)
 	run(t, s)
@@ -270,8 +377,8 @@ func TestAStartSignsInCopiesTheProjectAndRunsTheSession(t *testing.T) {
 	if sb.Agent != hosts.Tag("h1", "a1") || sb.Tree != w.there+"/code/app" || w.srv.Count() != 1 {
 		t.Fatalf("sandbox = %+v, %d made", sb, w.srv.Count())
 	}
-	if made, _ := w.srv.Get(w.hosts[0].Sandbox.ID); sb.Size != (instabox.Size{VCPUs: 4, MemMiB: 8192}) || made.VCPUs != 4 {
-		t.Fatalf("size %+v, made %+v", sb.Size, made)
+	if made, _ := w.srv.Get(w.hosts[0].Sandbox.ID); machineOf(s, "r1").Size != (instabox.Size{VCPUs: 4, MemMiB: 8192}) || made.VCPUs != 4 {
+		t.Fatalf("size %+v, made %+v", machineOf(s, "r1").Size, made)
 	}
 	if len(w.opened) != 1 || w.opened[0].Project != sb.Tree || w.opened[0].Checkout.New.Name != "fix" {
 		t.Fatalf("opened = %+v", w.opened)
@@ -289,8 +396,8 @@ func TestAStartSignsInCopiesTheProjectAndRunsTheSession(t *testing.T) {
 	if b, _ := os.ReadFile(w.there + "/.git-credentials"); string(b) != "https://x-access-token:gho_x@github.com\n" {
 		t.Fatalf(".git-credentials = %q", b)
 	}
-	if b, _ := os.ReadFile(w.there + "/.gitconfig"); !strings.Contains(string(b), "ada@example.com") {
-		t.Fatalf(".gitconfig = %q", b)
+	if got := w.git(w.agents[sb.Agent], "config", "--local", "user.email"); got != "ada@example.com" {
+		t.Fatalf("commits carry %q", got)
 	}
 }
 
@@ -384,7 +491,7 @@ func TestALostCreateThenRefusedIsAskedForAnew(t *testing.T) {
 		t.Fatal(err)
 	}
 	eventually(t, "a refusal", func() bool { return state(s, "r1") == proto.SandboxFailed })
-	if sb, _ := s.Get("r1"); sb.Lost {
+	if machineOf(s, "r1").Lost {
 		t.Fatal("still looks for a machine Instabox says it never made")
 	}
 }
@@ -411,7 +518,7 @@ func TestDeletingASandboxStillBeingMadeLeavesNothingBehind(t *testing.T) {
 		t.Fatal(err)
 	}
 	<-w.making
-	if err := s.Delete("r1"); err != nil {
+	if err := deleteSession(s, "r1"); err != nil {
 		t.Fatal(err)
 	}
 	w.making <- struct{}{}
@@ -433,7 +540,7 @@ func TestACreateWhoseAnswerWasLostNeverMakesOrLeavesASecondMachine(t *testing.T)
 	}
 	w.srv.LoseAnswers(false)
 	w.srv.SetKey("ibk_other")
-	if s.Delete("r2") == nil || state(s, "r2") != proto.SandboxFailed {
+	if deleteSession(s, "r2") == nil || state(s, "r2") != proto.SandboxFailed {
 		t.Fatal("forgot a machine that may be running")
 	}
 	if err := s.Retry("r1"); err != nil {
@@ -442,11 +549,11 @@ func TestACreateWhoseAnswerWasLostNeverMakesOrLeavesASecondMachine(t *testing.T)
 	eventually(t, "a refusal", func() bool { return state(s, "r1") == proto.SandboxFailed })
 	w.srv.SetKey("ibk_k")
 	w.srv.Refuse("rate_limited")
-	if s.Delete("r2") == nil || state(s, "r2") != proto.SandboxFailed {
+	if deleteSession(s, "r2") == nil || state(s, "r2") != proto.SandboxFailed {
 		t.Fatal("forgot a machine when asked too often")
 	}
 	w.srv.Refuse("")
-	if err := s.Delete("r2"); err != nil {
+	if err := deleteSession(s, "r2"); err != nil {
 		t.Fatal(err)
 	}
 	if err := s.Retry("r1"); err != nil {
@@ -466,7 +573,7 @@ func TestACreateWhoseAnswerIsLostAfterItsDeleteLeavesNoMachine(t *testing.T) {
 		t.Fatal(err)
 	}
 	<-w.making
-	if err := s.Delete("r1"); err != nil {
+	if err := deleteSession(s, "r1"); err != nil {
 		t.Fatal(err)
 	}
 	w.srv.LoseAnswers(true)
@@ -503,7 +610,7 @@ func TestADeleteUnderWayKeepsItsStartFromGoingOn(t *testing.T) {
 	}
 	<-w.running
 	done := make(chan error)
-	go func() { done <- s.Delete("r1") }()
+	go func() { done <- deleteSession(s, "r1") }()
 	<-w.removing
 	eventually(t, "job end", func() bool { s.mu.Lock(); defer s.mu.Unlock(); return len(s.jobs) == 0 })
 	select {
@@ -528,7 +635,8 @@ func TestAStartThatFailedPausesThenGoesLikeAnyOther(t *testing.T) {
 
 func failedStart(t *testing.T, link hosts.LinkState) {
 	w, s, _ := started(t, 0)
-	s.change("r1", func(sb *Sandbox) { sb.State, sb.Step, sb.Used = proto.SandboxFailed, proto.SandboxCopying, time.Now() })
+	s.change("r1", func(sb *Sandbox) { sb.State, sb.Step = proto.SandboxFailed, proto.SandboxCopying })
+	s.changeMachine("m1", func(m *Machine) { m.Ran, m.Used = false, time.Now() })
 	w.link(link)
 	at := time.Now()
 	s.look(context.Background(), at.Add(PauseAfter/2))
@@ -550,7 +658,7 @@ func TestDisconnectIsRefusedWhileASandboxWouldBeLeftRunning(t *testing.T) {
 	if s.Disconnect() == nil || s.Store.Load().Key == "" {
 		t.Fatal("disconnected")
 	}
-	if err := s.Delete("r1"); err != nil {
+	if err := deleteSession(s, "r1"); err != nil {
 		t.Fatal(err)
 	}
 	if err := s.Disconnect(); err != nil || s.Store.Load().Key != "" {
@@ -569,7 +677,7 @@ func TestAnotherAccountsKeyIsRefusedWhileThereAreSandboxes(t *testing.T) {
 	if s.Connect(context.Background(), "ibk_theirs") == nil || s.Store.Load().Key != "ibk_new" {
 		t.Fatal("took a key that can't see the sandbox")
 	}
-	if err := s.Delete("r1"); err != nil {
+	if err := deleteSession(s, "r1"); err != nil {
 		t.Fatal(err)
 	}
 	if err := s.Connect(context.Background(), "ibk_theirs"); err != nil {
@@ -612,11 +720,12 @@ func started(t *testing.T, ago time.Duration) (*world, *Service, string) {
 		t.Fatal(err)
 	}
 	w.used, w.idle = time.Now().Add(-ago), ago
-	sb := &Sandbox{ID: "r1", State: proto.SandboxStarted, Spec: w.spec("claude"), Host: id, Tree: repo, Agent: hosts.Tag(id, "a1"), Used: w.used, Since: 1}
-	if err := s.save(sb); err != nil {
+	m := &Machine{ID: "m1", Name: "zoes-1", Size: instabox.Size{VCPUs: 4, MemMiB: 8192}, Host: id, Ran: true, Used: w.used, Since: 1}
+	sb := &Sandbox{ID: "r1", State: proto.SandboxStarted, Spec: w.spec("claude"), Machine: "m1", Tree: repo, Agent: hosts.Tag(id, "a1")}
+	if err := errors.Join(s.saveMachine(m), s.save(sb)); err != nil {
 		t.Fatal(err)
 	}
-	s.all = append(s.all, sb)
+	s.machines, s.all = append(s.machines, m), append(s.all, sb)
 	return w, s, repo
 }
 
@@ -624,7 +733,7 @@ func TestATenMinuteIdleSandboxIsPausedAndRemembersWhatItHolds(t *testing.T) {
 	w, s, repo := started(t, PauseAfter+time.Second)
 	write(t, repo+"/new.txt", "x", 0o644)
 	s.look(context.Background(), time.Now())
-	sb, _ := s.Get("r1")
+	sb := machineOf(s, "r1")
 	if w.hosts[0].Link.State != hosts.StateAsleep || sb.Work == nil || *sb.Work != (proto.SandboxWork{Files: 1}) || sb.Kept || sb.Since != 0 {
 		t.Fatalf("link %s, sandbox %+v", w.hosts[0].Link.State, sb)
 	}
@@ -635,7 +744,7 @@ func TestASandboxWhoseRepositoriesReadTooSlowlyIsPausedAllTheSame(t *testing.T) 
 	defer func(d time.Duration) { scanWithin = d }(scanWithin)
 	scanWithin, w.slow = 50*time.Millisecond, true
 	s.look(context.Background(), time.Now())
-	if sb, _ := s.Get("r1"); w.hosts[0].Link.State != hosts.StateAsleep || sb.Since != 0 || sb.Work != nil {
+	if sb := machineOf(s, "r1"); w.hosts[0].Link.State != hosts.StateAsleep || sb.Since != 0 || sb.Work != nil {
 		t.Fatalf("link %s, work %+v", w.hosts[0].Link.State, sb.Work)
 	}
 }
@@ -644,8 +753,8 @@ func TestASandboxUsedWhileThisMachineWasOffIsNotDeleted(t *testing.T) {
 	w, s, _ := started(t, DeleteAfter+time.Hour)
 	w.idle, w.uptime = 3*time.Hour, 20*time.Hour
 	s.look(context.Background(), time.Now())
-	sb, _ := s.Get("r1")
-	if sb.State != proto.SandboxStarted || sb.Kept || w.hosts[0].Link.State != hosts.StateAsleep || time.Since(sb.Used) > 4*time.Hour {
+	sb := machineOf(s, "r1")
+	if state(s, "r1") != proto.SandboxStarted || sb.Kept || w.hosts[0].Link.State != hosts.StateAsleep || time.Since(sb.Used) > 4*time.Hour {
 		t.Fatalf("link %s, sandbox %+v", w.hosts[0].Link.State, sb)
 	}
 }
@@ -681,7 +790,7 @@ func TestATwelveHourIdleSandboxWithEverythingPushedIsDeletedAndSaysSo(t *testing
 	if sb, _ := s.Get("r1"); sb.State != proto.SandboxDeleted || len(w.hosts) != 0 || w.srv.Count() != 0 {
 		t.Fatalf("sandbox %+v, hosts %+v", sb, w.hosts)
 	}
-	if err := s.Delete("r1"); err != nil || len(s.List().Sandboxes) != 0 {
+	if err := deleteSession(s, "r1"); err != nil || len(s.List().Sandboxes) != 0 {
 		t.Fatalf("forgetting it: %v", err)
 	}
 }
@@ -698,7 +807,7 @@ func TestATwelveHourIdleSandboxWithUnpushedWorkIsKeptPaused(t *testing.T) {
 			w, s, repo := started(t, DeleteAfter+time.Second)
 			leave(w, repo)
 			s.look(context.Background(), time.Now())
-			if sb, _ := s.Get("r1"); sb.State != proto.SandboxStarted || !sb.Kept || w.hosts[0].Link.State != hosts.StateAsleep {
+			if sb := machineOf(s, "r1"); state(s, "r1") != proto.SandboxStarted || !sb.Kept || w.hosts[0].Link.State != hosts.StateAsleep {
 				t.Fatalf("sandbox %+v, hosts %+v", sb, w.hosts)
 			}
 			s.look(context.Background(), time.Now().Add(DeleteAfter))
@@ -731,10 +840,10 @@ func TestAPausedSandboxIsRousedForOneLastLookBeforeItIsDeleted(t *testing.T) {
 
 func TestUsingAKeptSandboxEndsItsKeeping(t *testing.T) {
 	w, s, _ := started(t, DeleteAfter+time.Second)
-	s.change("r1", func(sb *Sandbox) { sb.Kept = true })
+	s.changeMachine("m1", func(m *Machine) { m.Kept = true })
 	w.used, w.idle = time.Now(), 0
 	s.look(context.Background(), time.Now())
-	if sb, _ := s.Get("r1"); sb.Kept {
+	if machineOf(s, "r1").Kept {
 		t.Fatal("still kept")
 	}
 }
@@ -753,7 +862,7 @@ func TestUnpushedWorkCountsEveryWorktreeBranchAndStash(t *testing.T) {
 	w, s, repo := started(t, time.Minute)
 	count := func() proto.SandboxWork {
 		t.Helper()
-		work, err := s.unpushed(context.Background(), "h1")
+		work, _, err := s.unpushed(context.Background(), machineOf(s, "r1"))
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -798,7 +907,7 @@ func TestCommitsCopiedFromAProjectWithNoRemoteAreNotUnpushed(t *testing.T) {
 	sb, _ := s.Get("r1")
 	w.repos = []string{sb.Tree}
 	for _, want := range []int{0, 1} {
-		work, err := s.unpushed(context.Background(), sb.Host)
+		work, _, err := s.unpushed(context.Background(), machineOf(s, "r1"))
 		if err != nil || *work != (proto.SandboxWork{Commits: want}) {
 			t.Fatalf("work %+v, %v, want %d commits", work, err, want)
 		}
@@ -810,7 +919,7 @@ func TestUnpushedWorkCountsBareRepositoriesAndSubmodules(t *testing.T) {
 	w, s, repo := started(t, time.Minute)
 	count := func() proto.SandboxWork {
 		t.Helper()
-		work, err := s.unpushed(context.Background(), "h1")
+		work, _, err := s.unpushed(context.Background(), machineOf(s, "r1"))
 		if err != nil {
 			t.Fatal(err)
 		}

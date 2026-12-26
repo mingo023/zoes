@@ -487,6 +487,7 @@ func serve(sock, handed string) error {
 		if err != nil {
 			return err
 		}
+		ws.Sandboxes.GitHub = githubAPI()
 		go ws.Sandboxes.Run(ctx)
 	}
 	o.engine.Route = func(cmd orch.Command) (*orch.Receipt, error) {

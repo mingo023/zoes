@@ -528,7 +528,7 @@ type Deletion struct {
 }
 
 // DeleteWorktree deletes the worktree at path on host id as a phone's worktree.delete does, which takes its
-// subagents' there too, for the subagents named. One already gone, made since they closed, or that someone else
+// subagents' there too. Subagents named, it goes only as theirs. One already gone, made since they closed, or that someone else
 // works in counts as deleted.
 func (m *Manager) DeleteWorktree(ctx context.Context, id, path string, subagents []string, d Deletion) error {
 	c, err := m.worktrees(ctx, id)
@@ -536,8 +536,12 @@ func (m *Manager) DeleteWorktree(ctx context.Context, id, path string, subagents
 		return err
 	}
 	defer c.Close()
-	raw, err := c.Call(ctx, "ack", map[string]any{"type": "worktree.delete", "path": path, "deleteBranch": d.DeleteBranch, "force": d.Force, "subagents": subagents,
-		"trash": d.Trash, "teardownSecs": d.TeardownSecs, "teardown": d.Teardown})
+	msg := map[string]any{"type": "worktree.delete", "path": path, "deleteBranch": d.DeleteBranch, "force": d.Force,
+		"trash": d.Trash, "teardownSecs": d.TeardownSecs, "teardown": d.Teardown}
+	if subagents != nil {
+		msg["subagents"] = subagents
+	}
+	raw, err := c.Call(ctx, "ack", msg)
 	var e proto.Error
 	if err == nil || json.Unmarshal(raw, &e) != nil || e.Code == "" {
 		return err

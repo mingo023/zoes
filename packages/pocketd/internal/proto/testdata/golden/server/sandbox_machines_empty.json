@@ -1,0 +1,8 @@
+{
+  "type": "sandbox.machines",
+  "machines": [],
+  "next": {
+    "action": "make",
+    "name": "zoes-1"
+  }
+}

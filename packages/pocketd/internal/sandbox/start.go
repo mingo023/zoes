@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"slices"
 	"strings"
 	"time"
 
@@ -25,7 +26,7 @@ type signInError struct{ provider string }
 
 func (e signInError) Error() string { return "Sign in to " + e.provider + " on this sandbox" }
 
-// start takes the sandbox from the step it is at to a running session, saving each step so a restart goes on from it.
+// start takes the session from the step it is at to running, saving each step so a restart goes on from it.
 func (s *Service) start(ctx context.Context, id string) {
 	began := time.Now()
 	for {
@@ -33,11 +34,16 @@ func (s *Service) start(ctx context.Context, id string) {
 		if !ok || sb.State != proto.SandboxStarting {
 			return
 		}
-		// A failed start is paused while it waits for its retry, and Instabox may pause one whose machine here slept.
-		if e, _ := s.entry(sb.Host); e.Link.State == hosts.StateAsleep {
-			logged("rouse", s.Machines.Rouse(sb.Host))
+		m, ok := s.getMachine(sb.Machine)
+		err := error(ErrUnknown)
+		if ok {
+			// A machine is paused while a failed start waits for its retry, and Instabox may pause one whose machine here
+			// slept.
+			if e, _ := s.entry(m.Host); e.Link.State == hosts.StateAsleep {
+				logged("rouse", s.Machines.Rouse(m.Host))
+			}
+			err = s.step(ctx, sb, m)
 		}
-		err := s.step(ctx, sb)
 		if ctx.Err() != nil {
 			return
 		}
@@ -58,76 +64,108 @@ func (s *Service) start(ctx context.Context, id string) {
 			code = proto.CodeAgentLogin
 		}
 		logged("start", s.change(id, func(sb *Sandbox) {
-			sb.State, sb.Reason, sb.Code, sb.Used = proto.SandboxFailed, err.Error(), code, time.Now()
+			sb.State, sb.Reason, sb.Code = proto.SandboxFailed, err.Error(), code
 			if sb.Step == proto.SandboxLaunching && !hosts.Disconnected(err) {
 				sb.Attempt++
 			}
 		}))
+		logged("start", s.used(m.ID))
 		return
 	}
 }
 
-// step does the sandbox's current step, whatever of it was done before, and saves the next.
-func (s *Service) step(ctx context.Context, sb Sandbox) error {
+// used notes that the machine was just in use.
+func (s *Service) used(id string) error {
+	return s.changeMachine(id, func(m *Machine) { m.Used, m.Kept = time.Now(), false })
+}
+
+// step does the session's current step, whatever of it was done before, and saves the next.
+func (s *Service) step(ctx context.Context, sb Sandbox, m Machine) error {
 	switch sb.Step {
 	case proto.SandboxCreating:
-		return s.create(ctx, sb)
+		if err := s.create(ctx, m.ID); err != nil {
+			return err
+		}
+		return s.change(sb.ID, func(sb *Sandbox) { sb.Step = proto.SandboxSigningIn })
 	case proto.SandboxSigningIn:
-		if err := s.signIn(ctx, sb); err != nil {
+		if err := s.send(ctx, m); err != nil {
 			return err
 		}
 		return s.change(sb.ID, func(sb *Sandbox) { sb.Step = proto.SandboxCopying })
 	case proto.SandboxCopying:
-		tree, err := s.copyProject(ctx, sb)
+		tree, err := s.copyProject(ctx, sb, m)
 		if err != nil {
 			return err
 		}
 		return s.change(sb.ID, func(sb *Sandbox) { sb.Step, sb.Tree = proto.SandboxLaunching, tree })
 	}
-	return s.launch(ctx, sb)
+	return s.launch(ctx, sb, m)
 }
 
-func (s *Service) create(ctx context.Context, sb Sandbox) error {
-	failed := make(chan error, 1)
-	host := sb.Host
-	if host == "" {
-		var err error
-		host, err = s.Machines.CreateSandbox(ctx, sb.key(), name(sb.Spec), sb.Size, func(err error) {
-			select {
-			case failed <- err:
-			default:
-			}
-		})
-		if err != nil {
-			if instabox.NoneMade(err) {
-				logged("create", s.change(sb.ID, func(sb *Sandbox) { sb.Lost = false }))
-			} else if !instabox.Refused(err) && !errors.Is(err, hosts.ErrNoSandboxAccount) {
-				sb.Lost = true
-				if s.change(sb.ID, func(sb *Sandbox) { sb.Lost = true }) == ErrUnknown {
-					logged("remove", s.remove(sb))
-				}
-			}
-			return err
-		}
-		if err := s.change(sb.ID, func(sb *Sandbox) { sb.Host = host }); err != nil {
-			// Deleted while Instabox was making it.
-			logged("remove", s.Machines.Remove(host, false))
-			return err
-		}
-	} else if err := s.Machines.Rouse(host); err != nil {
+// create brings the machine up, making it when it isn't there yet. Sessions that share it take turns.
+func (s *Service) create(ctx context.Context, id string) error {
+	release, err := s.hold(ctx, id)
+	if err != nil {
 		return err
 	}
+	defer release()
+	m, ok := s.getMachine(id)
+	if !ok {
+		return ErrUnknown
+	}
+	if m.Host != "" {
+		return s.up(ctx, m.Host)
+	}
+	failed := make(chan error, 1)
+	host, err := s.Machines.CreateSandbox(ctx, m.ID, m.Name, m.Size, func(err error) {
+		select {
+		case failed <- err:
+		default:
+		}
+	})
+	if err != nil {
+		if instabox.NoneMade(err) {
+			logged("create", s.changeMachine(id, func(m *Machine) { m.Lost = false }))
+		} else if !instabox.Refused(err) && !errors.Is(err, hosts.ErrNoSandboxAccount) {
+			m.Lost = true
+			if s.changeMachine(id, func(m *Machine) { m.Lost = true }) == ErrUnknown {
+				logged("remove", s.remove(m))
+			}
+		}
+		return err
+	}
+	if err := s.changeMachine(id, func(m *Machine) { m.Host, m.Lost = host, false }); err != nil {
+		// Its last session was closed while Instabox was making it.
+		logged("remove", s.Machines.Remove(host, false))
+		return err
+	}
+	return s.online(ctx, host, false, failed)
+}
+
+// up wakes the host if it is paused, and waits for its link.
+func (s *Service) up(ctx context.Context, host string) error {
+	if e, _ := s.entry(host); e.Link.State == hosts.StateOnline {
+		return nil
+	}
+	if err := s.Machines.Rouse(host); err != nil {
+		return err
+	}
+	return s.online(ctx, host, true, nil)
+}
+
+// online waits for the host's link, or for failed to say why it won't come. stale is a link that may still show a
+// failure from before it was asked to try again.
+func (s *Service) online(ctx context.Context, host string, stale bool, failed <-chan error) error {
 	deadline := time.After(upWithin)
-	// A failure from before the rouse still shows until the link tries again.
-	for old := sb.Host != ""; ; old = false {
+	for ; ; stale = false {
 		changed := s.Machines.Changed()
 		e, ok := s.entry(host)
 		switch {
 		case !ok:
 			return ErrUnknown
 		case e.Link.State == hosts.StateOnline:
-			return s.change(sb.ID, func(sb *Sandbox) { sb.Step = proto.SandboxSigningIn })
-		case e.Link.State == hosts.StateFailed && !old:
+			return nil
+		case e.Link.State == hosts.StateFailed && !stale:
 			return errors.New("Couldn't connect to the sandbox")
 		}
 		select {
@@ -142,39 +180,12 @@ func (s *Service) create(ctx context.Context, sb Sandbox) error {
 	}
 }
 
-// signInScript keeps what its stdin holds, a line each: Claude's token, GitHub's token, and the name and email commits
-// carry. %s is pocketd's home on the sandbox.
-const signInScript = `umask 077
-IFS= read -r claude; IFS= read -r github; IFS= read -r name; IFS= read -r email
-if [ -n "$claude" ]; then
-  mkdir -p "$HOME/%[1]s" && printf %%s "$claude" > "$HOME/%[1]s/claude.token" || exit 1
-  [ -e "$HOME/.claude.json" ] || echo '{"hasCompletedOnboarding":true}' > "$HOME/.claude.json"
-fi
-if [ -n "$github" ]; then
-  mkdir -p "$HOME/.config/gh"
-  printf 'github.com:\n    oauth_token: %%s\n    git_protocol: https\n' "$github" > "$HOME/.config/gh/hosts.yml" || exit 1
-  printf 'https://x-access-token:%%s@github.com\n' "$github" > "$HOME/.git-credentials" || exit 1
-  git config --global credential.helper store || exit 1
-fi
-[ -z "$name" ] || git config --global user.name "$name"
-[ -z "$email" ] || git config --global user.email "$email"`
-
-func (s *Service) signIn(ctx context.Context, sb Sandbox) error {
-	a := s.Store.Load()
-	here, err := s.Machines.Host(ctx, "")
-	if err != nil {
-		return err
-	}
-	lines := []string{a.Claude, a.GitHub, here.GitConfig(sb.Spec.Project, "user.name"), here.GitConfig(sb.Spec.Project, "user.email")}
-	return s.Machines.Run(ctx, sb.Host, fmt.Sprintf(signInScript, s.Dir), []byte(strings.Join(lines, "\n")+"\n"))
-}
-
-func (s *Service) copyProject(ctx context.Context, sb Sandbox) (string, error) {
+func (s *Service) copyProject(ctx context.Context, sb Sandbox, m Machine) (string, error) {
 	here, err := s.Machines.Host(ctx, "")
 	if err != nil {
 		return "", err
 	}
-	there, err := s.Machines.Host(ctx, sb.Host)
+	there, err := s.Machines.Host(ctx, m.Host)
 	if err != nil {
 		return "", err
 	}
@@ -182,40 +193,142 @@ func (s *Service) copyProject(ctx context.Context, sb Sandbox) (string, error) {
 	if sb.Spec.Provider == "codex" && !move.SignedIn(there, "codex", true) {
 		return "", signInError{"Codex"}
 	}
+	release, err := s.hold(ctx, m.ID+" code")
+	if err != nil {
+		return "", err
+	}
+	defer release()
 	n := sb.Spec.Checkout.New
 	return move.Seed(here, sb.Spec.Project, there, strings.TrimPrefix(n.Base, "origin/"), n.Branch, sb.ID)
 }
 
-func (s *Service) launch(ctx context.Context, sb Sandbox) error {
-	spec := sb.Spec
-	spec.Project = sb.Tree
-	agent, err := s.Machines.Open(ctx, sb.Host, fmt.Sprintf("%s-%d", sb.ID, sb.Attempt), spec)
+func (s *Service) launch(ctx context.Context, sb Sandbox, m Machine) error {
+	if !m.Ran {
+		if err := s.changeMachine(m.ID, func(m *Machine) { m.Ran = true }); err != nil {
+			return err
+		}
+	}
+	agent, err := s.open(ctx, sb, m)
 	if err != nil {
 		return err
 	}
-	return s.change(sb.ID, func(sb *Sandbox) {
-		sb.State, sb.Step, sb.Agent, sb.Used = proto.SandboxStarted, "", agent, time.Now()
-	})
+	if err := s.change(sb.ID, func(sb *Sandbox) {
+		sb.State, sb.Step, sb.Agent, sb.Opened = proto.SandboxStarted, "", agent, time.Now()
+	}); err != nil {
+		return err
+	}
+	s.place(ctx, sb.ID, agent)
+	return s.used(m.ID)
 }
 
-// Check looks at what the sandbox holds that is nowhere else, when it is up; one that is paused keeps what the look
-// before the pause found.
+func (s *Service) open(ctx context.Context, sb Sandbox, m Machine) (string, error) {
+	spec := sb.Spec
+	spec.Project = sb.Tree
+	return s.Machines.Open(ctx, m.Host, fmt.Sprintf("%s-%d", sb.ID, sb.Attempt), spec)
+}
+
+// teardownSecs bounds a project's teardown script.
+const teardownSecs = 120
+
+// leave ends the session and takes its worktree and branch off a machine others are still on.
+func (s *Service) leave(ctx context.Context, sb Sandbox) error {
+	launching := sb.State == proto.SandboxStarting && sb.Step == proto.SandboxLaunching
+	m, ok := s.getMachine(sb.Machine)
+	if !ok || m.Host == "" || sb.Agent == "" && !launching {
+		return nil
+	}
+	if err := s.up(ctx, m.Host); err != nil {
+		return err
+	}
+	if launching {
+		// The launch may have worked unheard; asked for again, it says which session it made.
+		agent, err := s.open(ctx, sb, m)
+		if hosts.Disconnected(err) {
+			return err
+		} else if err != nil {
+			return nil
+		}
+		sb.Agent = agent
+	}
+	if at := s.place(ctx, sb.ID, sb.Agent); at != "" {
+		sb.Place = at
+	}
+	if err := s.Machines.Close(ctx, sb.Agent); err != nil {
+		return err
+	}
+	if sb.Place == "" || s.shared(sb) {
+		return nil
+	}
+	d := hosts.Deletion{DeleteBranch: true, Force: true, Teardown: true, TeardownSecs: teardownSecs}
+	err := s.Machines.DeleteWorktree(ctx, m.Host, sb.Place, nil, d)
+	if err != nil && ctx.Err() == nil {
+		logged("teardown", err)
+		d.Teardown = false
+		err = s.Machines.DeleteWorktree(ctx, m.Host, sb.Place, nil, d)
+	}
+	if err != nil {
+		return err
+	}
+	return s.changeMachine(m.ID, func(m *Machine) { m.Work = nil })
+}
+
+// place saves the worktree the session's agent works in, and is "" when the machine doesn't say.
+func (s *Service) place(ctx context.Context, id, agent string) string {
+	at, err := s.Machines.Folder(ctx, agent)
+	if err != nil {
+		return ""
+	}
+	if sb, ok := s.Get(id); ok && sb.Place != at {
+		logged("folder", s.change(id, func(sb *Sandbox) { sb.Place = at }))
+	}
+	return at
+}
+
+// shared is whether another session works in sb's worktree, as when both opened one branch.
+func (s *Service) shared(sb Sandbox) bool {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	return slices.ContainsFunc(s.on(sb.Machine), func(o *Sandbox) bool { return o.ID != sb.ID && o.Place == sb.Place })
+}
+
+// Check looks at what the session's machine holds that is nowhere else, when it is up; one that is paused keeps what
+// the look before the pause found.
 func (s *Service) Check(ctx context.Context, id string) (proto.Sandbox, error) {
 	sb, ok := s.Get(id)
 	if !ok {
 		return proto.Sandbox{}, ErrUnknown
 	}
-	if e, _ := s.entry(sb.Host); e.Link.State == hosts.StateOnline {
-		work, err := s.unpushed(ctx, sb.Host)
+	m, _ := s.getMachine(sb.Machine)
+	if e, _ := s.entry(m.Host); e.Link.State == hosts.StateOnline {
+		total, each, err := s.unpushed(ctx, m)
 		if err != nil {
-			work = nil
+			total, each = nil, nil
 		}
-		if err := s.change(id, func(sb *Sandbox) { sb.Work = work }); err != nil {
+		if err := s.saw(m.ID, each, func(m *Machine) { m.Work = total }); err != nil {
 			return proto.Sandbox{}, err
 		}
 	}
-	if sb, ok = s.Get(id); !ok {
-		return proto.Sandbox{}, ErrUnknown
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if sb := s.find(id); sb != nil {
+		return s.wire(sb), nil
 	}
-	return wire(&sb), nil
+	return proto.Sandbox{}, ErrUnknown
+}
+
+// saw saves what each session's worktree was last seen to hold, by the session's id, and what f does to the machine.
+func (s *Service) saw(id string, each map[string]*proto.SandboxWork, f func(*Machine)) error {
+	s.mu.Lock()
+	for _, sb := range s.on(id) {
+		if next := *sb; next.Work != each[sb.ID] {
+			next.Work = each[sb.ID]
+			if err := s.save(&next); err != nil {
+				s.mu.Unlock()
+				return err
+			}
+			*sb = next
+		}
+	}
+	s.mu.Unlock()
+	return s.changeMachine(id, f)
 }

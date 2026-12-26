@@ -70,8 +70,10 @@ type Manager struct {
 	summaries map[string]proto.AgentSummary
 	refusals  map[string]*refusal
 	// awake is the sandboxes asked to wake, until they run, and used when each was last worked in or asked awake.
-	awake       map[string]bool
-	used        map[string]time.Time
+	awake map[string]bool
+	used  map[string]time.Time
+	// working is how many agents each host last said were at work.
+	working     map[string]heardWorking
 	sandboxPoll time.Duration
 	// logins is each host's vendor sign-in under way.
 	logins map[string]*login
@@ -84,7 +86,7 @@ func Open(db *sql.DB, paths Paths, env func() []string, version, name string) (*
 	}
 	m := &Manager{db: db, paths: paths, env: env, version: version, name: name, hosts: saved,
 		links: map[string]Link{}, sups: map[string]*supervisor{}, installs: map[string]bool{}, creating: map[string]bool{}, work: map[string]*work{}, changed: make(chan struct{}),
-		remotes: map[string]*remote{}, last: map[string]*remote{}, summaries: map[string]proto.AgentSummary{}, refusals: map[string]*refusal{}, awake: map[string]bool{}, used: map[string]time.Time{}, sandboxPoll: 3 * time.Second, logins: map[string]*login{}}
+		remotes: map[string]*remote{}, last: map[string]*remote{}, summaries: map[string]proto.AgentSummary{}, refusals: map[string]*refusal{}, awake: map[string]bool{}, used: map[string]time.Time{}, working: map[string]heardWorking{}, sandboxPoll: 3 * time.Second, logins: map[string]*login{}}
 	for _, h := range saved {
 		m.links[h.ID] = Link{State: StateConnecting}
 	}
@@ -306,6 +308,7 @@ func (m *Manager) Remove(id string, uninstall bool) error {
 	delete(m.links, id)
 	delete(m.awake, id)
 	delete(m.used, id)
+	delete(m.working, id)
 	m.forgetRefusals(id)
 	_, done := m.begin(id)
 	m.work[id].removed = true

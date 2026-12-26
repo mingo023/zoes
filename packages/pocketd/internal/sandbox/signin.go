@@ -10,7 +10,6 @@ import (
 	"regexp"
 	"slices"
 	"strings"
-	"sync"
 	"time"
 
 	"pocketd/internal/envdir"
@@ -22,22 +21,20 @@ const (
 	linkWithin   = 30 * time.Second
 )
 
-var (
-	claudeToken = regexp.MustCompile(`(sk-ant-oat01-[A-Za-z0-9_-]+)[^A-Za-z0-9_-]`)
-	githubCode  = regexp.MustCompile(`one-time code: ([A-Z0-9-]+)`)
-	githubLink  = regexp.MustCompile(`https://\S+/login/device`)
-)
+var claudeToken = regexp.MustCompile(`(sk-ant-oat01-[A-Za-z0-9_-]+)[^A-Za-z0-9_-]`)
 
-// Prompt is where the user finishes a sign-in, and for GitHub the code to type there.
-type Prompt struct{ URL, Code string }
+type signin struct {
+	cancel context.CancelFunc
+	// codes takes the code the page gave.
+	codes chan string
+}
 
-type signin struct{ cancel context.CancelFunc }
-
-// SignIn runs provider's own sign-in on this machine, apart from the login the user has here, and answers with where to
-// finish it. done runs once the token is saved or the sign-in ends without one, and not when it was cancelled.
-func (s *Service) SignIn(ctx context.Context, provider string, done func(error)) (Prompt, error) {
+// SignInClaude runs Claude's own sign-in on this machine, apart from the login the user has here, and answers with the
+// page that gives a code for ClaudeCode. done runs once the token is saved or the sign-in ends without one, and not
+// when it was cancelled.
+func (s *Service) SignInClaude(ctx context.Context, done func(error)) (string, error) {
 	run, cancel := context.WithTimeout(context.Background(), signInWithin)
-	cur := &signin{cancel}
+	cur := &signin{cancel, make(chan string)}
 	s.mu.Lock()
 	if s.signin != nil {
 		s.signin.cancel()
@@ -55,16 +52,12 @@ func (s *Service) SignIn(ctx context.Context, provider string, done func(error))
 	dir, err := os.MkdirTemp("", "zoes-signin-")
 	if err != nil {
 		end()
-		return Prompt{}, err
+		return "", err
 	}
-	begin, column := claudeSignIn, "claude_token = ?"
-	if provider == "github" {
-		begin, column = githubSignIn, "github_token = ?"
-	}
-	found := make(chan Prompt, 1)
+	found := make(chan string, 1)
 	ended := make(chan error, 1)
 	go func() {
-		token, err := begin(run, s.Env(), dir, func(p Prompt) { found <- p })
+		token, err := claudeSignIn(run, s.Env(), dir, func(url string) { found <- url }, cur.codes)
 		os.RemoveAll(dir)
 		cancelled := errors.Is(run.Err(), context.Canceled)
 		if errors.Is(run.Err(), context.DeadlineExceeded) {
@@ -72,29 +65,52 @@ func (s *Service) SignIn(ctx context.Context, provider string, done func(error))
 		}
 		end()
 		if err == nil && !cancelled {
-			err = s.Store.set(column, token)
+			err = s.setSignIn("claude_token = ?", token)
 		}
 		ended <- err
 	}()
 	select {
-	case p := <-found:
+	case url := <-found:
 		go func() {
 			if err := <-ended; !errors.Is(err, context.Canceled) {
 				done(err)
 			}
 		}()
-		return p, nil
+		return url, nil
 	case err := <-ended:
 		if err == nil {
 			err = errors.New("The sign-in ended before it gave a link")
 		}
-		return Prompt{}, err
+		return "", err
 	case <-time.After(linkWithin):
 		cancel()
-		return Prompt{}, errors.New("The sign-in gave no link")
+		return "", errors.New("The sign-in gave no link")
 	case <-ctx.Done():
 		cancel()
-		return Prompt{}, ctx.Err()
+		return "", ctx.Err()
+	}
+}
+
+// ClaudeCode gives the sign-in under way the code its page showed.
+func (s *Service) ClaudeCode(ctx context.Context, code string) error {
+	code = strings.TrimSpace(code)
+	// Claude Code asks again for one like this, and would take what comes next as a code of its own.
+	if code == "" || !strings.Contains(code, "#") || strings.ContainsFunc(code, func(r rune) bool { return r <= ' ' || r > '~' }) {
+		return errors.New("That isn't the whole code. Copy all of it, with the # in the middle.")
+	}
+	s.mu.Lock()
+	cur := s.signin
+	s.mu.Unlock()
+	if cur == nil {
+		return errors.New("That sign-in is over. Start again.")
+	}
+	select {
+	case cur.codes <- code:
+		return nil
+	case <-time.After(linkWithin):
+		return errors.New("The sign-in isn't waiting for a code")
+	case <-ctx.Done():
+		return ctx.Err()
 	}
 }
 
@@ -121,38 +137,6 @@ func without(env []string, names ...string) []string {
 		name, _, _ := strings.Cut(kv, "=")
 		return slices.Contains(names, name)
 	})
-}
-
-func githubSignIn(ctx context.Context, env []string, dir string, found func(Prompt)) (string, error) {
-	exe, err := lookPath(env, "gh", "Install the GitHub CLI (gh) on this machine first")
-	if err != nil {
-		return "", err
-	}
-	// gh refuses to sign in while a token is in its environment.
-	env = append(without(env, "GH_TOKEN", "GITHUB_TOKEN", "GH_CONFIG_DIR"), "GH_CONFIG_DIR="+dir)
-	cmd := exec.CommandContext(ctx, exe, "auth", "login", "--hostname", "github.com", "--git-protocol", "https", "--web", "--insecure-storage", "--skip-ssh-key")
-	cmd.Env = env
-	var once sync.Once
-	cmd.Stderr = &watched{see: func(out []byte) {
-		code, link := githubCode.FindSubmatch(out), githubLink.Find(out)
-		if code != nil && link != nil {
-			once.Do(func() { found(Prompt{string(link), string(code[1])}) })
-		}
-	}}
-	cmd.Stdout = cmd.Stderr
-	if err := cmd.Run(); err != nil {
-		if ctx.Err() != nil {
-			return "", ctx.Err()
-		}
-		return "", errors.New("GitHub sign-in ended before it finished")
-	}
-	read := exec.CommandContext(ctx, exe, "auth", "token", "--hostname", "github.com")
-	read.Env = env
-	token, err := read.Output()
-	if err != nil {
-		return "", errors.New("Couldn't read the GitHub sign-in")
-	}
-	return strings.TrimSpace(string(token)), nil
 }
 
 // watched shows see everything written so far, at each write.

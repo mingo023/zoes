@@ -360,6 +360,7 @@ func (s *supervisor) watch(ctx context.Context, socket, token string, tunnel int
 			if st.IdleSecs < st.Uptime {
 				s.m.heardIdle(s.id, time.Duration(st.IdleSecs)*time.Second)
 			}
+			s.m.heardAgents(s.id, st.Agents["working"]+st.Agents["needsYou"])
 			port := pv.sync(ctx, st, socket, token)
 			s.m.report(s, Link{State: StateOnline, Version: st.Version, Uptime: uint64(max(st.Uptime, 0)), Preview: port, PreviewKey: pv.key})
 		case errors.Is(err, errClosed):

@@ -11,8 +11,8 @@ import (
 const CopiedRefs = "refs/zoes/copied"
 
 // Seed puts project on dst in ~/code, from its remote where dst can read it and from src where it can't, with base to
-// start from, the commits of branch that only src has, and the files a move copies. It answers with the folder. Other
-// sessions may be working in the same clone: their branches and commits stay as they are.
+// start from, the commits of branch that only src has, the name commits there carry, and the files a move copies. It
+// answers with the folder. Other sessions may be working in the same clone: their branches and commits stay as they are.
 func Seed(src *Host, project string, dst *Host, base, branch, id string) (string, error) {
 	origin, _ := src.origin(project)
 	into, err := claim(dst, project)
@@ -47,6 +47,13 @@ func Seed(src *Host, project string, dst *Host, base, branch, id string) (string
 		// A clone has only its default branch, and a new worktree starts from a branch of its own. With no base on the
 		// remote either, the launch says so.
 		_, _ = dst.git(into, nil, "branch", "-q", "--no-track", "--", base, "refs/remotes/origin/"+base)
+	}
+	for _, key := range []string{"user.name", "user.email"} {
+		if v := src.GitConfig(project, key); v != "" {
+			if _, err := dst.git(into, nil, "config", key, v); err != nil {
+				return "", err
+			}
+		}
 	}
 	_, err = CopyFiles(src, project, dst, into)
 	return into, err

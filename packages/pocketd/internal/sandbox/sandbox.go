@@ -1,14 +1,14 @@
-// Package sandbox runs a session in a cloud machine made for it: it starts the machine, pauses it when idle, and
-// deletes it once it is done with.
+// Package sandbox runs sessions on cloud machines it makes: it finds each a machine with room, pauses a machine when
+// idle, and deletes it once it is done with.
 package sandbox
 
 import (
 	"cmp"
 	"context"
+	"crypto/rand"
 	"database/sql"
 	"encoding/json"
 	"errors"
-	"fmt"
 	"log"
 	"slices"
 	"strings"
@@ -20,6 +20,7 @@ import (
 	"pocketd/internal/instabox"
 	"pocketd/internal/move"
 	"pocketd/internal/proto"
+	"pocketd/internal/sysstat"
 )
 
 // Machines is what the service does with hosts; "" is this one.
@@ -35,32 +36,32 @@ type Machines interface {
 	Host(ctx context.Context, id string) (*move.Host, error)
 	Projects(ctx context.Context, id string) ([]string, error)
 	Open(ctx context.Context, id, key string, spec proto.LaunchSpec) (string, error)
+	// Close ends a session, and Folder is where it works.
+	Close(ctx context.Context, agent string) error
+	Folder(ctx context.Context, agent string) (string, error)
+	DeleteWorktree(ctx context.Context, id, path string, sessions []string, d hosts.Deletion) error
+	// Working is how many agents were at work on the host when it last said, and when that was.
+	Working(id string) (int, time.Time)
+	Stats(ctx context.Context, id string) (sysstat.Stats, error)
 }
 
-// Sandbox is one session's machine, from the request that started it until it is deleted.
+// Sandbox is one session on a machine, from the request that started it until it is closed.
 type Sandbox struct {
 	ID    string
 	State string
 	// Step is where a start is, and where a failed one goes on from.
 	Step         string
 	Reason, Code string
-	// Attempt keeps a retry of a create that made nothing, or of a launch that failed, from getting the old answer again.
+	// Attempt keeps a retry of a launch that failed from getting the old answer again.
 	Attempt int
-	// Lost is a create whose answer never came, or said nothing: the machine may be running.
-	Lost bool
-	Spec proto.LaunchSpec
-	Size instabox.Size
-	Host string
-	// Tree is the project's folder on the sandbox.
-	Tree  string
-	Agent string
-	// Since is when the current run of the sandbox began, 0 while it is paused or nobody has asked.
-	Since int64
-	Used  time.Time
-	// Work is what isn't on a remote, as last looked at; nil when nobody has looked since it last ran.
+	Spec    proto.LaunchSpec
+	Machine string
+	// Tree is the project's folder on the machine, and Place the session's own worktree.
+	Tree, Place string
+	Agent       string
+	Opened      time.Time
+	// Work is what its worktree holds that isn't on a remote, as Machine.Work is.
 	Work *proto.SandboxWork
-	// Kept is a sandbox idle long enough to delete, but for its Work.
-	Kept bool
 }
 
 type Service struct {
@@ -68,8 +69,8 @@ type Service struct {
 	Machines Machines
 	// Dir is where the pocketd home is on a sandbox, under its user's.
 	Dir string
-	// API is Instabox's address.
-	API string
+	// API is Instabox's address, and GitHub its API's.
+	API, GitHub string
 	// Env is the user's login environment, for the sign-ins.
 	Env func() []string
 
@@ -77,48 +78,76 @@ type Service struct {
 	feed *hub.Hub
 	mu   sync.Mutex
 	ctx  context.Context
-	// all is in the order started.
-	all []*Sandbox
-	// jobs is each start under way, and roused when each sandbox was last woken for a look.
-	jobs   map[string]context.CancelFunc
-	roused map[string]time.Time
-	// unreached counts the looks in a row that couldn't reach each sandbox; only look uses it.
+	// all and machines are in the order started.
+	all      []*Sandbox
+	machines []*Machine
+	// free is an account with room for one machine, as Instabox last said.
+	free bool
+	// told is the machine list last published.
+	told string
+	// jobs is each start under way, and closing each session being closed.
+	jobs    map[string]context.CancelFunc
+	closing map[string]bool
+	// going is each machine being deleted, which takes no session.
+	going map[string]bool
+	turns map[string]chan struct{}
+	// tight is each machine short of memory or disk, sent the sign-ins each has, sending those being sent some, roused when each was last woken for a
+	// look, and unreached how many looks in a row couldn't reach it.
+	tight     map[string]bool
+	sent      map[string]string
+	sending   map[string]bool
+	roused    map[string]time.Time
 	unreached map[string]int
-	deleting  map[string]bool
 	signin    *signin
 }
 
 func Open(db *sql.DB, machines Machines, api, dir string, env func() []string) (*Service, error) {
-	s := &Service{Store: NewStore(db), Machines: machines, API: api, Dir: dir, Env: env, db: db, feed: hub.New(), jobs: map[string]context.CancelFunc{}, roused: map[string]time.Time{}, unreached: map[string]int{}, deleting: map[string]bool{}}
-	rows, err := db.Query(`SELECT saved FROM sandboxes ORDER BY rowid`)
+	s := &Service{Store: NewStore(db), Machines: machines, API: api, GitHub: GitHubAPI, Dir: dir, Env: env, db: db, feed: hub.New(), jobs: map[string]context.CancelFunc{}, closing: map[string]bool{},
+		going: map[string]bool{}, turns: map[string]chan struct{}{}, tight: map[string]bool{}, sent: map[string]string{}, sending: map[string]bool{}, roused: map[string]time.Time{}, unreached: map[string]int{}}
+	var err error
+	if s.machines, err = load[Machine](db, "sandbox_machines"); err != nil {
+		return nil, err
+	}
+	s.all, err = load[Sandbox](db, "sandboxes")
+	return s, err
+}
+
+func load[T any](db *sql.DB, table string) ([]*T, error) {
+	rows, err := db.Query(`SELECT saved FROM ` + table + ` ORDER BY rowid`)
 	if err != nil {
 		return nil, err
 	}
 	defer rows.Close()
+	var out []*T
 	for rows.Next() {
 		var raw []byte
-		var sb Sandbox
+		v := new(T)
 		if err := rows.Scan(&raw); err != nil {
 			return nil, err
 		}
-		if err := json.Unmarshal(raw, &sb); err != nil {
+		if err := json.Unmarshal(raw, v); err != nil {
 			return nil, err
 		}
-		s.all = append(s.all, &sb)
+		out = append(out, v)
 	}
-	return s, rows.Err()
+	return out, rows.Err()
 }
 
-// Run goes on with the starts a restart cut short, then watches for idle sandboxes until ctx ends.
+// Run goes on with the starts a restart cut short, then looks after the machines until ctx ends.
 func (s *Service) Run(ctx context.Context) {
 	s.mu.Lock()
 	s.ctx = ctx
+	for _, m := range slices.Clone(s.machines) {
+		s.tidy(m.ID)
+	}
 	for _, sb := range s.all {
 		if sb.State == proto.SandboxStarting {
 			s.goOn(sb.ID)
 		}
 	}
 	s.mu.Unlock()
+	go s.follow(ctx)
+	go s.Account(ctx, "")
 	tick := time.NewTicker(lookEvery)
 	defer tick.Stop()
 	for {
@@ -127,6 +156,22 @@ func (s *Service) Run(ctx context.Context) {
 			return
 		case <-tick.C:
 			s.look(ctx, time.Now())
+		}
+	}
+}
+
+// follow sends the sign-ins to each machine as it connects, and tells of what changes there.
+func (s *Service) follow(ctx context.Context) {
+	for {
+		changed := s.Machines.Changed()
+		s.mu.Lock()
+		s.tellMachines()
+		s.mu.Unlock()
+		s.sendAll(ctx)
+		select {
+		case <-ctx.Done():
+			return
+		case <-changed:
 		}
 	}
 }
@@ -144,17 +189,30 @@ func (s *Service) List() proto.SandboxList {
 func (s *Service) listLocked() proto.SandboxList {
 	out := make([]proto.Sandbox, len(s.all))
 	for i, sb := range s.all {
-		out[i] = wire(sb)
+		out[i] = s.wire(sb)
 	}
 	return proto.NewSandboxList(out)
 }
 
-func wire(sb *Sandbox) proto.Sandbox {
-	out := proto.Sandbox{RequestID: sb.ID, State: sb.State, Step: sb.Step, Reason: sb.Reason, Code: sb.Code, HostID: sb.Host, AgentID: sb.Agent, Project: sb.Spec.Project, Provider: sb.Spec.Provider,
-		Prompt: sb.Spec.Prompt, VCPUs: sb.Size.VCPUs, MemMiB: sb.Size.MemMiB, Hourly: sb.Size.Hourly(), Since: sb.Since, Work: sb.Work, Kept: sb.Kept}
+// wire is sb as clients see it; s.mu is held.
+func (s *Service) wire(sb *Sandbox) proto.Sandbox {
+	out := proto.Sandbox{RequestID: sb.ID, State: sb.State, Step: sb.Step, Reason: sb.Reason, Code: sb.Code, AgentID: sb.Agent, Project: sb.Spec.Project, Provider: sb.Spec.Provider,
+		Prompt: sb.Spec.Prompt, Work: sb.Work}
 	if n := sb.Spec.Checkout.New; n != nil {
 		out.Branch = cmp.Or(n.Branch, n.Name)
 	}
+	m := s.machine(sb.Machine)
+	if m == nil {
+		return out
+	}
+	out.HostID, out.Machine, out.VCPUs, out.MemMiB, out.Hourly, out.Since = m.Host, m.Name, m.Size.VCPUs, m.Size.MemMiB, m.Size.Hourly(), m.Since
+	on := s.on(m.ID)
+	if len(on) == 1 {
+		// Closing it deletes the machine, with whatever else is there.
+		out.Work = m.Work
+	}
+	holds := func(sb *Sandbox) bool { return sb.Work != nil && *sb.Work != proto.SandboxWork{} }
+	out.Kept = m.Kept && (holds(sb) || !slices.ContainsFunc(on, holds))
 	return out
 }
 
@@ -191,7 +249,8 @@ func (s *Service) change(id string, f func(*Sandbox)) error {
 		return err
 	}
 	*sb = next
-	s.feed.Publish(proto.NewSandboxUpdate("", wire(sb)))
+	s.feed.Publish(proto.NewSandboxUpdate("", s.wire(sb)))
+	s.tellMachines()
 	return nil
 }
 
@@ -204,23 +263,24 @@ func (s *Service) save(sb *Sandbox) error {
 	return err
 }
 
+// forget drops the session; s.mu is held.
 func (s *Service) forget(id string) error {
-	s.mu.Lock()
-	defer s.mu.Unlock()
-	return s.forgetLocked(id)
-}
-
-func (s *Service) forgetLocked(id string) error {
+	sb := s.find(id)
+	if sb == nil {
+		return nil
+	}
 	if _, err := s.db.Exec(`DELETE FROM sandboxes WHERE id = ?`, id); err != nil {
 		return err
 	}
 	s.all = slices.DeleteFunc(s.all, func(sb *Sandbox) bool { return sb.ID == id })
+	s.tidy(sb.Machine)
 	s.feed.Publish(s.listLocked())
+	s.tellMachines()
 	return nil
 }
 
-// Start makes a sandbox for spec, whose project is a folder here, and starts its session there. The same id again is
-// the same start.
+// Start runs spec, whose project is a folder here, as a session on a machine with room, making one when none has. The
+// same id again is the same start.
 func (s *Service) Start(id string, spec proto.LaunchSpec) error {
 	a := s.Store.Load()
 	switch {
@@ -238,44 +298,74 @@ func (s *Service) Start(id string, spec proto.LaunchSpec) error {
 	if s.find(id) != nil {
 		return nil
 	}
-	sb := &Sandbox{ID: id, State: proto.SandboxStarting, Step: proto.SandboxCreating, Spec: spec, Size: a.Size, Used: time.Now()}
+	m, err := s.seat(a.Size)
+	if err != nil {
+		return err
+	}
+	sb := &Sandbox{ID: id, State: proto.SandboxStarting, Step: proto.SandboxCreating, Spec: spec, Machine: m.ID}
 	if err := s.save(sb); err != nil {
+		s.tidy(m.ID)
 		return err
 	}
 	s.all = append(s.all, sb)
-	s.feed.Publish(proto.NewSandboxUpdate("", wire(sb)))
+	s.feed.Publish(proto.NewSandboxUpdate("", s.wire(sb)))
+	s.tellMachines()
 	s.goOn(id)
 	return nil
 }
 
-// Retry goes on with a failed start from the step that failed.
+// Retry goes on with a failed start from the step that failed, on another machine when its own was never made.
 func (s *Service) Retry(id string) error {
-	if sb, ok := s.Get(id); ok && sb.State != proto.SandboxFailed {
-		return errors.New("This sandbox hasn't failed")
-	}
-	err := s.change(id, func(sb *Sandbox) {
-		sb.State, sb.Reason, sb.Code = proto.SandboxStarting, "", ""
-		if sb.Host == "" && !sb.Lost {
-			sb.Attempt++
-			sb.Size = s.Store.Load().Size
-		}
-	})
-	if err == nil {
-		s.mu.Lock()
-		s.goOn(id)
-		s.mu.Unlock()
-	}
-	return err
-}
-
-// Delete ends the sandbox and everything on it. One that is already deleted is forgotten.
-func (s *Service) Delete(id string) error {
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	s.deleting[id] = true
+	sb := s.find(id)
+	if sb == nil {
+		return ErrUnknown
+	}
+	if sb.State != proto.SandboxFailed {
+		return errors.New("This sandbox hasn't failed")
+	}
+	if s.closing[id] || s.going[sb.Machine] {
+		return ErrUnknown
+	}
+	next, old := *sb, sb.Machine
+	next.State, next.Reason, next.Code = proto.SandboxStarting, "", ""
+	if m := s.machine(old); m == nil || m.Host == "" && !m.Lost {
+		m, err := s.seat(s.Store.Load().Size)
+		if err != nil {
+			return err
+		}
+		next.Machine = m.ID
+	}
+	if err := s.save(&next); err != nil {
+		return err
+	}
+	*sb = next
+	if old != sb.Machine {
+		s.tidy(old)
+	}
+	s.feed.Publish(proto.NewSandboxUpdate("", s.wire(sb)))
+	s.tellMachines()
+	s.goOn(id)
+	return nil
+}
+
+// Delete closes the session: its worktree goes, or the whole machine when no other session is on it. One whose machine
+// is already deleted is forgotten.
+func (s *Service) Delete(ctx context.Context, id string) error {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	sb := s.find(id)
+	if sb == nil || s.closing[id] {
+		return ErrUnknown
+	}
+	if s.going[sb.Machine] {
+		return errors.New("Its machine is being deleted")
+	}
+	s.closing[id] = true
 	defer func() {
-		delete(s.deleting, id)
-		// One that couldn't be deleted goes on with its start.
+		delete(s.closing, id)
+		// One that couldn't be closed goes on with its start.
 		if sb := s.find(id); sb != nil && sb.State == proto.SandboxStarting {
 			s.goOn(id)
 		}
@@ -283,54 +373,28 @@ func (s *Service) Delete(id string) error {
 	if stop := s.jobs[id]; stop != nil {
 		stop()
 	}
-	for {
-		sb := s.find(id)
-		if sb == nil {
-			return ErrUnknown
-		}
-		gone := *sb
-		s.mu.Unlock()
-		err := s.remove(gone)
-		s.mu.Lock()
-		if err != nil {
-			return err
-		}
-		// Its start may have got a machine meanwhile.
-		if sb := s.find(id); sb == nil || sb.Host == gone.Host && sb.Lost == gone.Lost {
-			return s.forgetLocked(id)
-		}
+	if s.machine(sb.Machine) == nil {
+		return s.forget(id)
 	}
-}
-
-// remove deletes the sandbox's machine, asking Instabox for it first when nobody knows whether there is one.
-func (s *Service) remove(sb Sandbox) error {
-	if sb.State == proto.SandboxDeleted {
-		return nil
+	if !slices.ContainsFunc(s.on(sb.Machine), func(sb *Sandbox) bool { return !s.closing[sb.ID] }) {
+		s.going[sb.Machine] = true
+		on := sb.Machine
+		return s.end(on, func() error { return s.forgetAll(on) })
 	}
-	if sb.Host == "" && sb.Lost {
-		host, err := s.Machines.CreateSandbox(context.Background(), sb.key(), name(sb.Spec), sb.Size, func(error) {})
-		if instabox.NoneMade(err) {
-			return nil
-		} else if err != nil {
-			return err
-		}
-		sb.Host = host
-	}
-	if sb.Host == "" {
-		return nil
-	}
-	if err := s.Machines.Remove(sb.Host, false); err != nil && !errors.Is(err, hosts.ErrUnknown) {
+	gone := *sb
+	s.mu.Unlock()
+	err := s.leave(ctx, gone)
+	s.mu.Lock()
+	// Another's close may have taken the whole machine meanwhile.
+	if err != nil && s.find(id) != nil {
 		return err
 	}
-	return nil
+	return s.forget(id)
 }
-
-// key is the same for every ask that may be answered with the same machine.
-func (sb *Sandbox) key() string { return fmt.Sprintf("%s-%d", sb.ID, sb.Attempt) }
 
 // goOn runs the start's job unless it runs already; s.mu is held.
 func (s *Service) goOn(id string) {
-	if s.ctx == nil || s.jobs[id] != nil || s.deleting[id] {
+	if s.ctx == nil || s.jobs[id] != nil || s.closing[id] {
 		return
 	}
 	ctx, cancel := context.WithCancel(s.ctx)
@@ -356,14 +420,7 @@ func (s *Service) entry(host string) (hosts.Entry, bool) {
 	return hosts.Entry{}, false
 }
 
-// name is the prompt's first words, else the project.
-func name(spec proto.LaunchSpec) string {
-	words := strings.Fields(spec.Prompt)
-	if len(words) == 0 {
-		return spec.Project[strings.LastIndexAny(spec.Project, `/\`)+1:]
-	}
-	return strings.Join(words[:min(len(words), 5)], " ")
-}
+func newID() string { return strings.ToLower(rand.Text()) }
 
 func logged(what string, err error) {
 	if err != nil {

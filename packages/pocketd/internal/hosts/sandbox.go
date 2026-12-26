@@ -181,6 +181,25 @@ func (m *Manager) heardIdle(id string, idle time.Duration) {
 	}
 }
 
+type heardWorking struct {
+	n  int
+	at time.Time
+}
+
+func (m *Manager) heardAgents(id string, working int) {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	m.working[id] = heardWorking{working, time.Now()}
+}
+
+// Working is how many agents were working or waiting on the user when the host last said, and when that was.
+func (m *Manager) Working(id string) (int, time.Time) {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	h := m.working[id]
+	return h.n, h.at
+}
+
 // LastUsed is when the host was last worked in or asked awake, as far as this pocketd has heard since it started.
 func (m *Manager) LastUsed(id string) time.Time {
 	m.mu.Lock()

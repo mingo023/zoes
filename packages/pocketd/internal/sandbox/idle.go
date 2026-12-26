@@ -1,8 +1,10 @@
 package sandbox
 
 import (
+	"cmp"
 	"context"
 	"errors"
+	"slices"
 	"strconv"
 	"strings"
 	"time"
@@ -12,36 +14,37 @@ import (
 	"pocketd/internal/move"
 	"pocketd/internal/ops"
 	"pocketd/internal/proto"
+	"pocketd/internal/sysstat"
 )
 
 const (
-	// PauseAfter is how long a sandbox may sit idle before it is paused, and DeleteAfter before it is deleted.
+	// PauseAfter is how long a machine may sit idle before it is paused, and DeleteAfter before it is deleted.
 	PauseAfter  = 10 * time.Minute
 	DeleteAfter = 12 * time.Hour
 
 	lookEvery = 30 * time.Second
-	// rouseWithin is how long a paused sandbox roused for a last look gets before another try.
+	// rouseWithin is how long a paused machine roused for a last look gets before another try.
 	rouseWithin = time.Hour
 	lookWithin  = 2 * time.Minute
-	// unreachedLooks is how many looks in a row may find a sandbox unreachable before it is paused.
+	// unreachedLooks is how many looks in a row may find a machine unreachable before it is paused.
 	unreachedLooks = 60
 )
 
-// scanWithin bounds reading a sandbox's repositories, and leaves the look time to pause it when they take longer.
+// scanWithin bounds reading a machine's repositories, and leaves the look time to pause it when they take longer.
 var scanWithin = time.Minute
 
 type act int
 
 const (
 	leave act = iota
-	// settle looks at what the sandbox holds, then pauses it, or deletes it when it has been idle long enough and
+	// settle looks at what the machine holds, then pauses it, or deletes it when it has been idle long enough and
 	// nothing would be lost.
 	settle
-	// rouse wakes a paused sandbox so settle can look at it: what was seen before the pause may be out of date.
+	// rouse wakes a paused machine so settle can look at it: what was seen before the pause may be out of date.
 	rouse
 )
 
-// next is what to do with a sandbox that has been idle for that long; kept is one settle has already spared.
+// next is what to do with a machine that has been idle for that long; kept is one settle has already spared.
 func next(state hosts.LinkState, idle time.Duration, kept bool) act {
 	switch {
 	case state == hosts.StateOnline && idle >= PauseAfter:
@@ -52,99 +55,158 @@ func next(state hosts.LinkState, idle time.Duration, kept bool) act {
 	return leave
 }
 
-// look goes over every sandbox once, but those still starting and those gone.
+// look goes over every machine once, but those a session is starting on.
 func (s *Service) look(ctx context.Context, now time.Time) {
 	// Drops the monotonic reading, which stands still while this machine sleeps.
 	now = now.Round(0)
 	s.mu.Lock()
-	var up []Sandbox
-	for _, sb := range s.all {
-		if sb.State == proto.SandboxStarted || sb.State == proto.SandboxFailed && (sb.Host != "" || sb.Lost) {
-			up = append(up, *sb)
+	var quiet []Machine
+	for _, m := range s.machines {
+		if !s.busy(m.ID) {
+			quiet = append(quiet, *m)
 		}
 	}
 	s.mu.Unlock()
-	for _, sb := range up {
+	for _, m := range quiet {
 		ctx, cancel := context.WithTimeout(ctx, lookWithin)
-		logged("look", s.lookAt(ctx, sb, now))
+		logged("look", s.lookAt(ctx, m, now))
 		cancel()
+	}
+	s.weighAll(ctx)
+	s.sendAll(ctx)
+}
+
+// busy is whether a session is starting on the machine, or it is being deleted; s.mu is held.
+func (s *Service) busy(id string) bool {
+	return s.going[id] || slices.ContainsFunc(s.on(id), func(sb *Sandbox) bool { return sb.State == proto.SandboxStarting })
+}
+
+// weighAll notes which machines are short of memory or disk.
+func (s *Service) weighAll(ctx context.Context) {
+	s.mu.Lock()
+	all := make([]Machine, len(s.machines))
+	for i, m := range s.machines {
+		all[i] = *m
+	}
+	s.mu.Unlock()
+	for _, m := range all {
+		if e, _ := s.entry(m.Host); e.Link.State != hosts.StateOnline {
+			continue
+		}
+		ctx, cancel := context.WithTimeout(ctx, lookWithin)
+		st, err := s.Machines.Stats(ctx, m.Host)
+		cancel()
+		logged("load", err)
+		s.mu.Lock()
+		if s.machine(m.ID) != nil {
+			s.tight[m.ID] = err == nil && tight(st)
+			s.tellMachines()
+		}
+		s.mu.Unlock()
 	}
 }
 
-func (s *Service) lookAt(ctx context.Context, sb Sandbox, now time.Time) error {
-	if sb.Host == "" {
-		if now.Sub(sb.Used) >= DeleteAfter {
-			return s.deleted(sb, "")
+func tight(st sysstat.Stats) bool {
+	var used uint64
+	for _, p := range st.Mem.Parts {
+		if !p.Cache {
+			used += p.Bytes
+		}
+	}
+	if float64(used) > fullMemory*float64(st.Mem.Total) {
+		return true
+	}
+	return slices.ContainsFunc(st.Disk.Volumes, func(v sysstat.Volume) bool { return v.Mount == "/" && v.Used+minDisk > v.Total })
+}
+
+func (s *Service) lookAt(ctx context.Context, m Machine, now time.Time) error {
+	if m.Host == "" {
+		if m.Lost && now.Sub(m.Used) >= DeleteAfter {
+			return s.deleted(m.ID, "")
 		}
 		return nil
 	}
-	e, ok := s.entry(sb.Host)
+	e, ok := s.entry(m.Host)
 	if !ok {
-		return s.forget(sb.ID)
+		s.mu.Lock()
+		defer s.mu.Unlock()
+		if s.busy(m.ID) {
+			return nil
+		}
+		s.going[m.ID] = true
+		return s.end(m.ID, func() error { return s.forgetAll(m.ID) })
 	}
-	if used := s.Machines.LastUsed(sb.Host); used.After(sb.Used) {
+	if used := s.Machines.LastUsed(m.Host); used.After(m.Used) {
 		// Saved by the minute: one at work is used at every look.
-		if used.Sub(sb.Used) >= time.Minute || sb.Kept {
-			if err := s.change(sb.ID, func(sb *Sandbox) { sb.Used, sb.Kept = used, false }); err != nil {
+		if used.Sub(m.Used) >= time.Minute || m.Kept {
+			if err := s.changeMachine(m.ID, func(m *Machine) { m.Used, m.Kept = used, false }); err != nil {
 				return err
 			}
 		}
-		sb.Used, sb.Kept = used, false
+		m.Used, m.Kept = used, false
 	}
 	if e.Link.State == hosts.StateFailed {
-		if gone, err := s.missing(ctx, sb, e); gone || err != nil {
+		if gone, err := s.missing(ctx, m, e); gone || err != nil {
 			return err
 		}
 	}
-	idle := now.Sub(sb.Used)
-	if sb.State == proto.SandboxFailed && sb.Step != proto.SandboxLaunching {
+	idle := now.Sub(m.Used)
+	if !m.Ran {
 		// No agent has run on it, so there is nothing to lose.
 		switch {
 		case idle >= DeleteAfter:
-			return s.deleted(sb, "")
+			return s.deleted(m.ID, "")
 		case idle >= PauseAfter && e.Link.State != hosts.StateAsleep:
-			return s.Machines.Sleep(ctx, sb.Host)
+			return s.sleep(ctx, m)
 		}
 		return nil
 	}
 	switch e.Link.State {
 	case hosts.StateOnline, hosts.StateAsleep, hosts.StateWaking:
-		delete(s.unreached, sb.ID)
-	default:
-		if s.unreached[sb.ID]++; s.unreached[sb.ID] < unreachedLooks {
-			return nil
-		}
-		// Trying to reach it keeps Instabox from pausing it, so it would run for ever.
-		delete(s.unreached, sb.ID)
-		return s.pause(ctx, sb, nil, idle >= DeleteAfter)
-	}
-	switch next(e.Link.State, idle, sb.Kept) {
-	case settle:
-		return s.settle(ctx, sb, now)
-	case rouse:
 		s.mu.Lock()
-		again := now.Sub(s.roused[sb.ID]) >= rouseWithin
-		if again {
-			s.roused[sb.ID] = now
+		delete(s.unreached, m.ID)
+		s.mu.Unlock()
+	default:
+		s.mu.Lock()
+		s.unreached[m.ID]++
+		again := s.unreached[m.ID] < unreachedLooks
+		if !again {
+			delete(s.unreached, m.ID)
 		}
 		s.mu.Unlock()
 		if again {
-			return s.Machines.Rouse(sb.Host)
+			return nil
+		}
+		// Trying to reach it keeps Instabox from pausing it, so it would run for ever.
+		return s.pause(ctx, m, nil, nil, idle >= DeleteAfter)
+	}
+	switch next(e.Link.State, idle, m.Kept) {
+	case settle:
+		return s.settle(ctx, m, now)
+	case rouse:
+		s.mu.Lock()
+		again := now.Sub(s.roused[m.ID]) >= rouseWithin
+		if again {
+			s.roused[m.ID] = now
+		}
+		s.mu.Unlock()
+		if again {
+			return s.Machines.Rouse(m.Host)
 		}
 	case leave:
 		switch {
-		case e.Link.State == hosts.StateOnline && sb.Since == 0:
-			return s.running(ctx, sb, e)
-		case e.Link.State == hosts.StateAsleep && sb.Since != 0:
+		case e.Link.State == hosts.StateOnline && m.Since == 0:
+			return s.running(ctx, m, e)
+		case e.Link.State == hosts.StateAsleep && m.Since != 0:
 			// Instabox paused it, and nobody looked at what it held.
-			return s.change(sb.ID, func(sb *Sandbox) { sb.Since, sb.Work = 0, nil })
+			return s.saw(m.ID, nil, func(m *Machine) { m.Since, m.Work = 0, nil })
 		}
 	}
 	return nil
 }
 
-// running notes when the sandbox's current run began, and that what was seen before it no longer holds.
-func (s *Service) running(ctx context.Context, sb Sandbox, e hosts.Entry) error {
+// running notes when the machine's current run began, and that what was seen before it no longer holds.
+func (s *Service) running(ctx context.Context, m Machine, e hosts.Entry) error {
 	c := s.Store.Client(s.API)
 	if c == nil {
 		return hosts.ErrNoSandboxAccount
@@ -157,11 +219,11 @@ func (s *Service) running(ctx context.Context, sb Sandbox, e hosts.Entry) error 
 	if since.IsZero() {
 		since = time.Now()
 	}
-	return s.change(sb.ID, func(sb *Sandbox) { sb.Since, sb.Work, sb.Size = since.UnixMilli(), nil, at.Size })
+	return s.saw(m.ID, nil, func(m *Machine) { m.Since, m.Work, m.Size = since.UnixMilli(), nil, at.Size })
 }
 
-// missing settles a sandbox that was deleted on Instabox's side, and says whether it was.
-func (s *Service) missing(ctx context.Context, sb Sandbox, e hosts.Entry) (bool, error) {
+// missing settles a machine that was deleted on Instabox's side, and says whether it was.
+func (s *Service) missing(ctx context.Context, m Machine, e hosts.Entry) (bool, error) {
 	c := s.Store.Client(s.API)
 	if c == nil {
 		return false, nil
@@ -170,44 +232,54 @@ func (s *Service) missing(ctx context.Context, sb Sandbox, e hosts.Entry) (bool,
 	if !instabox.NotFound(err) && (err != nil || at.State() != instabox.Gone) {
 		return false, nil
 	}
-	return true, s.deleted(sb, "It was deleted on Instabox")
+	return true, s.deleted(m.ID, "It was deleted on Instabox")
 }
 
-func (s *Service) settle(ctx context.Context, sb Sandbox, now time.Time) error {
-	work, err := s.unpushed(ctx, sb.Host)
+func (s *Service) settle(ctx context.Context, m Machine, now time.Time) error {
+	work, each, err := s.unpushed(ctx, m)
 	if err != nil {
 		logged("unpushed work", err)
-		work = nil
+		work, each = nil, nil
 	}
-	// Asked last, and of the sandbox: what is known here is out of date once this machine has slept.
-	idle, used, err := s.idle(ctx, sb.Host)
+	// Asked last, and of the machine: what is known here is out of date once this one has slept.
+	idle, used, err := s.idle(ctx, m.Host)
 	if err != nil {
 		return err
 	}
 	if used {
-		if at := now.Add(-idle); at.After(sb.Used) {
-			sb.Used = at
+		if at := now.Add(-idle); at.After(m.Used) {
+			m.Used = at
 		}
 	}
-	if idle < PauseAfter || s.Machines.LastUsed(sb.Host).After(sb.Used) {
+	if idle < PauseAfter || s.Machines.LastUsed(m.Host).After(m.Used) {
 		return nil
 	}
-	if at, ok := s.Get(sb.ID); !ok || at.State != sb.State {
-		return nil
-	}
-	old := now.Sub(sb.Used) >= DeleteAfter
+	old := now.Sub(m.Used) >= DeleteAfter
 	if old && work != nil && *work == (proto.SandboxWork{}) {
-		return s.deleted(sb, "")
+		return s.deleted(m.ID, "")
 	}
-	return s.pause(ctx, sb, work, old)
+	return s.pause(ctx, m, work, each, old)
 }
 
-func (s *Service) pause(ctx context.Context, seen Sandbox, work *proto.SandboxWork, kept bool) error {
-	if err := s.Machines.Sleep(ctx, seen.Host); err != nil {
+func (s *Service) pause(ctx context.Context, seen Machine, work *proto.SandboxWork, each map[string]*proto.SandboxWork, kept bool) error {
+	if err := s.sleep(ctx, seen); err != nil {
 		return err
 	}
-	return s.change(seen.ID, func(sb *Sandbox) { sb.Since, sb.Work, sb.Kept, sb.Used = 0, work, kept, seen.Used })
+	return s.saw(seen.ID, each, func(m *Machine) { m.Since, m.Work, m.Kept, m.Used = 0, work, kept, seen.Used })
 }
+
+// sleep pauses the machine, unless a session has come to it since it was looked at.
+func (s *Service) sleep(ctx context.Context, m Machine) error {
+	s.mu.Lock()
+	busy := s.busy(m.ID)
+	s.mu.Unlock()
+	if busy {
+		return errBusy
+	}
+	return s.Machines.Sleep(ctx, m.Host)
+}
+
+var errBusy = errors.New("a session is starting on the machine")
 
 // idle is how long nothing has run or been typed on the host, and whether anything has since its pocketd started.
 func (s *Service) idle(ctx context.Context, host string) (idle time.Duration, used bool, err error) {
@@ -225,20 +297,54 @@ func (s *Service) idle(ctx context.Context, host string) (idle time.Duration, us
 	return time.Duration(r.Status.IdleSecs) * time.Second, r.Status.IdleSecs < r.Status.Uptime, nil
 }
 
-// deleted removes the sandbox and keeps the record, so the user hears of it.
-func (s *Service) deleted(sb Sandbox, reason string) error {
-	if err := s.remove(sb); err != nil {
-		return err
+// deleted removes the machine and keeps its sessions' records, so the user hears of it.
+func (s *Service) deleted(id, reason string) error {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if s.busy(id) {
+		return errBusy
 	}
-	return s.change(sb.ID, func(sb *Sandbox) { sb.State, sb.Reason, sb.Since = proto.SandboxDeleted, reason, 0 })
+	s.going[id] = true
+	return s.end(id, func() error {
+		for _, sb := range s.on(id) {
+			next := *sb
+			next.State, next.Reason, next.Machine, next.Work = proto.SandboxDeleted, reason, "", nil
+			if err := s.save(&next); err != nil {
+				return err
+			}
+			*sb = next
+			s.feed.Publish(proto.NewSandboxUpdate("", s.wire(sb)))
+		}
+		return nil
+	})
+}
+
+// forgetAll drops every session on the machine; s.mu is held.
+func (s *Service) forgetAll(id string) error {
+	for _, sb := range s.on(id) {
+		if err := s.forget(sb.ID); err != nil {
+			return err
+		}
+	}
+	return nil
 }
 
 // unpushedScript prints, for the repositories holding the folders in its arguments and every other one in the home that
 // is its first, how many files are uncommitted in its worktrees and how many commits and stashes neither a remote nor
-// the machine they were copied from has. It fails if any of it can't be read. Hidden folders are left out: tools keep
-// clones of their own there.
+// the machine they were copied from has. The folders before a "--" are the sessions' own worktrees, each also printed
+// by its place in the list, with what it holds. It fails if any of it can't be read. Hidden folders are left out: tools
+// keep clones of their own there.
 const unpushedScript = `set -e
 home=$1; shift
+n=0
+while [ "$1" != -- ]; do
+  if [ -d "$1" ]; then
+    changed=$(git -C "$1" status --porcelain)
+    printf 'at %s %s %s\n' "$n" "$(printf %s "$changed" | grep -c '' || true)" "$(git -C "$1" rev-list --count HEAD --not --remotes --glob=` + move.CopiedRefs + `)"
+  fi
+  n=$((n+1)); shift
+done
+shift
 count() {
   local trees heads changed t
   trees=$(git -C "$1" worktree list --porcelain)
@@ -258,42 +364,65 @@ count() {
 } | sort -u | while IFS= read -r p; do count "$p"; done
 echo done`
 
-// unpushed is the work on the host that is only there.
-func (s *Service) unpushed(ctx context.Context, host string) (*proto.SandboxWork, error) {
+// unpushed is the work on the machine that is only there, and each session's own by its id.
+func (s *Service) unpushed(ctx context.Context, m Machine) (*proto.SandboxWork, map[string]*proto.SandboxWork, error) {
 	ctx, cancel := context.WithTimeout(ctx, scanWithin)
 	defer cancel()
-	projects, err := s.Machines.Projects(ctx, host)
+	projects, err := s.Machines.Projects(ctx, m.Host)
 	if err != nil {
-		return nil, err
+		return nil, nil, err
 	}
-	h, err := s.Machines.Host(ctx, host)
+	h, err := s.Machines.Host(ctx, m.Host)
 	if err != nil {
-		return nil, err
+		return nil, nil, err
 	}
-	r, err := h.Call(ops.Msg{Op: "exec", Cwd: h.Home, Argv: append([]string{"bash", "-o", "pipefail", "-c", unpushedScript, "unpushed", h.Home}, projects...), TimeoutMs: int(scanWithin.Milliseconds())})
+	argv := []string{"bash", "-o", "pipefail", "-c", unpushedScript, "unpushed", h.Home}
+	var on []Sandbox
+	s.mu.Lock()
+	for _, sb := range s.on(m.ID) {
+		on = append(on, *sb)
+	}
+	s.mu.Unlock()
+	var ids []string
+	for _, sb := range on {
+		if at := cmp.Or(s.place(ctx, sb.ID, sb.Agent), sb.Place); at != "" {
+			ids, argv = append(ids, sb.ID), append(argv, at)
+		}
+	}
+	r, err := h.Call(ops.Msg{Op: "exec", Cwd: h.Home, Argv: append(append(argv, "--"), projects...), TimeoutMs: int(scanWithin.Milliseconds())})
 	if err != nil {
-		return nil, err
+		return nil, nil, err
 	}
-	return countWork(string(r.Stdout))
+	return countWork(string(r.Stdout), ids)
 }
 
-func countWork(out string) (*proto.SandboxWork, error) {
+func countWork(out string, ids []string) (*proto.SandboxWork, map[string]*proto.SandboxWork, error) {
 	lines := strings.Split(strings.TrimSpace(out), "\n")
 	if lines[len(lines)-1] != "done" {
-		return nil, errors.New("Couldn't read the sandbox's repositories")
+		return nil, nil, errors.New("Couldn't read the sandbox's repositories")
 	}
-	var w proto.SandboxWork
+	var total proto.SandboxWork
+	each := map[string]*proto.SandboxWork{}
 	for _, line := range lines[:len(lines)-1] {
-		kind, count, _ := strings.Cut(line, " ")
-		n, err := strconv.Atoi(strings.TrimSpace(count))
-		if err != nil {
-			return nil, err
+		kind, rest, _ := strings.Cut(line, " ")
+		var n []int
+		for _, f := range strings.Fields(rest) {
+			v, err := strconv.Atoi(f)
+			if err != nil {
+				return nil, nil, err
+			}
+			n = append(n, v)
 		}
-		if kind == "files" {
-			w.Files += n
-		} else {
-			w.Commits += n
+		switch {
+		case kind == "at" && len(n) == 3 && n[0] < len(ids):
+			each[ids[n[0]]] = &proto.SandboxWork{Files: n[1], Commits: n[2]}
+		case kind == "files" && len(n) == 1:
+			total.Files += n[0]
+		case kind == "commits" && len(n) == 1:
+			total.Commits += n[0]
+		default:
+			return nil, nil, errors.New("Couldn't read the sandbox's repositories")
 		}
 	}
-	return &w, nil
+	return &total, each, nil
 }

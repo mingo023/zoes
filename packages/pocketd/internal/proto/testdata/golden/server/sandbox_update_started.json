@@ -3,8 +3,9 @@
   "sandbox": {
     "requestId": "r1",
     "state": "started",
-    "hostId": "fix-the-login",
-    "agentId": "fix-the-login/a1",
+    "hostId": "zoes-1",
+    "machine": "zoes-1",
+    "agentId": "zoes-1/a1",
     "project": "/Users/me/code/zoes",
     "branch": "fix-login",
     "provider": "claude",

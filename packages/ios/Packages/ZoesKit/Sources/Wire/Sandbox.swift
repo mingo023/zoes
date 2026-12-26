@@ -7,8 +7,23 @@ extension ClientMessage {
         }
     }
 
+    /// The code Claude's page gave.
+    public struct SandboxClaudeCode: Codable, Hashable, Sendable {
+        public var code: String
+        public init(code: String) {
+            self.code = code
+        }
+    }
+
+    public struct SandboxGitHubToken: Codable, Hashable, Sendable {
+        public var token: String
+        public init(token: String) {
+            self.token = token
+        }
+    }
+
     /// `provider` is claude or github.
-    public struct SandboxSigninStart: Codable, Hashable, Sendable {
+    public struct SandboxSignOut: Codable, Hashable, Sendable {
         public var provider: String
         public init(provider: String) {
             self.provider = provider
@@ -44,7 +59,7 @@ extension ClientMessage {
     }
 }
 
-/// A size the account may make: `hourly` is dollars while it runs, `chosen` the one new sandboxes get.
+/// A size the account may make: `hourly` is dollars while it runs, `chosen` the one new machines get.
 public struct SandboxSize: Codable, Hashable, Sendable {
     public var vcpus: Int
     public var memMiB: Int
@@ -58,15 +73,29 @@ public struct SandboxSize: Codable, Hashable, Sendable {
     }
 }
 
-/// `sandbox.account`: `claude` and `github` say whether new sandboxes sign in to each.
+/// Whose token machines are sent. `expires` is in milliseconds, missing for never.
+public struct SandboxGitHub: Codable, Hashable, Sendable {
+    public var login: String
+    public var name: String?
+    public var avatar: String?
+    public var expires: Int64?
+    public init(login: String, name: String? = nil, avatar: String? = nil, expires: Int64? = nil) {
+        self.login = login
+        self.name = name
+        self.avatar = avatar
+        self.expires = expires
+    }
+}
+
+/// `sandbox.account`: `claude` says whether machines are signed in to it, and `github` to whose account.
 public struct SandboxAccount: Codable, Hashable, Sendable {
     public var connected: Bool
     public var name: String?
     public var free: Bool?
     public var claude: Bool?
-    public var github: Bool?
+    public var github: SandboxGitHub?
     public var sizes: [SandboxSize]
-    public init(connected: Bool, name: String? = nil, free: Bool? = nil, claude: Bool? = nil, github: Bool? = nil, sizes: [SandboxSize]) {
+    public init(connected: Bool, name: String? = nil, free: Bool? = nil, claude: Bool? = nil, github: SandboxGitHub? = nil, sizes: [SandboxSize]) {
         self.connected = connected
         self.name = name
         self.free = free
@@ -76,19 +105,15 @@ public struct SandboxAccount: Codable, Hashable, Sendable {
     }
 }
 
-/// `sandbox.signin`: the address to open in a browser, and for GitHub the code to type there.
-public struct SandboxSignin: Codable, Hashable, Sendable {
-    public var provider: String
+/// `sandbox.claude`: the page to open in a browser, whose code goes back in `sandbox.claude.code`.
+public struct SandboxClaude: Codable, Hashable, Sendable {
     public var url: String
-    public var code: String?
-    public init(provider: String, url: String, code: String? = nil) {
-        self.provider = provider
+    public init(url: String) {
         self.url = url
-        self.code = code
     }
 }
 
-/// What a sandbox holds that is on no remote.
+/// What a machine or a session's worktree holds that is on no remote.
 public struct SandboxWork: Codable, Hashable, Sendable {
     public var files: Int
     public var commits: Int
@@ -98,7 +123,7 @@ public struct SandboxWork: Codable, Hashable, Sendable {
     }
 }
 
-/// One session's cloud machine.
+/// One session on a cloud machine, which others may share.
 public struct Sandbox: Codable, Hashable, Sendable {
     public var requestId: String
     /// starting, failed, started or deleted.
@@ -108,6 +133,8 @@ public struct Sandbox: Codable, Hashable, Sendable {
     public var reason: String?
     public var code: String?
     public var hostId: String?
+    /// The machine's name.
+    public var machine: String?
     public var agentId: String?
     public var project: String
     public var branch: String?
@@ -116,19 +143,20 @@ public struct Sandbox: Codable, Hashable, Sendable {
     public var vcpus: Int
     public var memMiB: Int
     public var hourly: Double
-    /// When it began to run, in milliseconds; missing while paused.
+    /// When the machine began to run, in milliseconds; missing while paused.
     public var since: Int64?
-    /// Missing while nobody knows.
+    /// What closing the session would lose; missing while nobody knows.
     public var work: SandboxWork?
-    /// Idle for long enough to delete, but for its `work`.
+    /// Its machine was idle for long enough to delete, but for this `work`.
     public var kept: Bool?
-    public init(requestId: String, state: String, step: String? = nil, reason: String? = nil, code: String? = nil, hostId: String? = nil, agentId: String? = nil, project: String, branch: String? = nil, provider: String, prompt: String? = nil, vcpus: Int, memMiB: Int, hourly: Double, since: Int64? = nil, work: SandboxWork? = nil, kept: Bool? = nil) {
+    public init(requestId: String, state: String, step: String? = nil, reason: String? = nil, code: String? = nil, hostId: String? = nil, machine: String? = nil, agentId: String? = nil, project: String, branch: String? = nil, provider: String, prompt: String? = nil, vcpus: Int, memMiB: Int, hourly: Double, since: Int64? = nil, work: SandboxWork? = nil, kept: Bool? = nil) {
         self.requestId = requestId
         self.state = state
         self.step = step
         self.reason = reason
         self.code = code
         self.hostId = hostId
+        self.machine = machine
         self.agentId = agentId
         self.project = project
         self.branch = branch
@@ -156,5 +184,47 @@ public struct SandboxUpdate: Codable, Hashable, Sendable {
     public var sandbox: Sandbox
     public init(sandbox: Sandbox) {
         self.sandbox = sandbox
+    }
+}
+
+/// A machine sessions share. `hostId` is missing while it is made; `seats` is how many agents may work on it at once.
+public struct SandboxMachine: Codable, Hashable, Sendable {
+    public var hostId: String?
+    public var name: String
+    public var vcpus: Int
+    public var memMiB: Int
+    public var hourly: Double
+    public var seats: Int
+    public var working: Int
+    public var paused: Bool?
+    public init(hostId: String? = nil, name: String, vcpus: Int, memMiB: Int, hourly: Double, seats: Int, working: Int, paused: Bool? = nil) {
+        self.hostId = hostId
+        self.name = name
+        self.vcpus = vcpus
+        self.memMiB = memMiB
+        self.hourly = hourly
+        self.seats = seats
+        self.working = working
+        self.paused = paused
+    }
+}
+
+/// Where the next session goes: `action` is join, wake, make or full.
+public struct SandboxNext: Codable, Hashable, Sendable {
+    public var action: String
+    public var name: String
+    public init(action: String, name: String) {
+        self.action = action
+        self.name = name
+    }
+}
+
+/// `sandbox.machines`: every machine, and where the next session goes.
+public struct SandboxMachines: Codable, Hashable, Sendable {
+    public var machines: [SandboxMachine]
+    public var next: SandboxNext
+    public init(machines: [SandboxMachine], next: SandboxNext) {
+        self.machines = machines
+        self.next = next
     }
 }

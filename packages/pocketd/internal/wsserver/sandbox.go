@@ -12,8 +12,8 @@ import (
 	"pocketd/internal/proto"
 )
 
-// sandboxWithin bounds a verb's calls to the provider.
-const sandboxWithin = 2 * time.Minute
+// sandboxWithin bounds a verb's calls to the provider, and closing a session on a machine that has to wake first.
+const sandboxWithin = 5 * time.Minute
 
 func (c *conn) sandboxes() bool {
 	return c.s.Sandboxes != nil && c.s.Hosts != nil && c.who.Has(peer.Own) && slices.Contains(c.caps, proto.CapSandbox)
@@ -29,6 +29,7 @@ func (c *conn) sandboxHello() {
 		go c.forward(feed)
 	}
 	c.send(c.s.Sandboxes.List())
+	c.send(c.s.Sandboxes.MachineList())
 }
 
 // sandboxVerb serves sandbox.v1 to the owner; most verbs call the provider or the sandbox, so all answer off the conn's
@@ -70,10 +71,23 @@ func (c *conn) sandboxAnswer(ctx context.Context, m proto.ClientMessage) any {
 		if err = sb.SetSize(instabox.Size{VCPUs: m.VCPUs, MemMiB: m.MemMiB}); err == nil {
 			return c.sandboxAccount(ctx, m.ID)
 		}
-	case "sandbox.signin":
-		return c.sandboxSignin(ctx, m)
-	case "sandbox.signin.cancel":
+	case "sandbox.claude":
+		return c.sandboxClaude(ctx, m)
+	case "sandbox.claude.code":
+		if err := sb.ClaudeCode(ctx, m.Password); err != nil {
+			return proto.NewErrorCode(m.ID, proto.CodeSandboxSignin, err.Error())
+		}
+	case "sandbox.claude.cancel":
 		sb.CancelSignIn()
+	case "sandbox.github":
+		if err := sb.SignInGitHub(ctx, m.Password); err != nil {
+			return proto.NewErrorCode(m.ID, proto.CodeSandboxSignin, err.Error())
+		}
+		return c.sandboxAccount(ctx, m.ID)
+	case "sandbox.signout":
+		if err = sb.SignOut(m.Provider); err == nil {
+			return c.sandboxAccount(ctx, m.ID)
+		}
 	case "sandbox.start":
 		hs.UseDist(m.ArchiveDir)
 		err = sb.Start(m.RequestID, *m.Spec)
@@ -86,11 +100,9 @@ func (c *conn) sandboxAnswer(ctx context.Context, m proto.ClientMessage) any {
 		}
 		return proto.NewSandboxUpdate(m.ID, found)
 	case "sandbox.delete":
-		err = sb.Delete(m.RequestID)
+		err = sb.Delete(ctx, m.RequestID)
 	case "host.wake":
 		err = hs.Wake(m.HostID)
-	case "host.sleep":
-		err = hs.Sleep(ctx, m.HostID)
 	case "host.agent_login":
 		return c.agentLogin(ctx, m)
 	case "host.agent_login.cancel":
@@ -110,8 +122,8 @@ func (c *conn) sandboxAccount(ctx context.Context, id string) proto.SandboxAccou
 	return a
 }
 
-func (c *conn) sandboxSignin(ctx context.Context, m proto.ClientMessage) any {
-	p, err := c.s.Sandboxes.SignIn(ctx, m.Provider, func(err error) {
+func (c *conn) sandboxClaude(ctx context.Context, m proto.ClientMessage) any {
+	url, err := c.s.Sandboxes.SignInClaude(ctx, func(err error) {
 		if err != nil {
 			c.send(proto.NewErrorCode(m.ID, proto.CodeSandboxSignin, err.Error()))
 			return
@@ -123,7 +135,7 @@ func (c *conn) sandboxSignin(ctx context.Context, m proto.ClientMessage) any {
 	if err != nil {
 		return proto.NewErrorCode(m.ID, proto.CodeSandboxSignin, err.Error())
 	}
-	return proto.NewSandboxSignin(m.ID, m.Provider, p.URL, p.Code)
+	return proto.NewSandboxClaude(m.ID, url)
 }
 
 // agentLogin signs provider in on the host with its own login, forwarding the callback here.

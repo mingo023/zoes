@@ -129,12 +129,14 @@ public enum ClientMessage: Codable, Hashable, Sendable {
     case hostInstall(ClientMessage.HostInstall)
     case hostSignIn(ClientMessage.HostSignIn)
     case hostWake(ClientMessage.HostRef)
-    case hostSleep(ClientMessage.HostRef)
     case sandboxStatus
     case sandboxConnect(ClientMessage.SandboxConnect)
     case sandboxDisconnect
-    case sandboxSignin(ClientMessage.SandboxSigninStart)
-    case sandboxSigninCancel
+    case sandboxClaude
+    case sandboxClaudeCode(ClientMessage.SandboxClaudeCode)
+    case sandboxClaudeCancel
+    case sandboxGitHub(ClientMessage.SandboxGitHubToken)
+    case sandboxSignOut(ClientMessage.SandboxSignOut)
     case sandboxSize(ClientMessage.SandboxSizeSet)
     case sandboxStart(ClientMessage.SandboxStart)
     case sandboxRetry(ClientMessage.SandboxRef)
@@ -283,12 +285,14 @@ public enum ClientMessage: Codable, Hashable, Sendable {
         case "host.install": self = .hostInstall(try ClientMessage.HostInstall(from: decoder))
         case "host.sign_in": self = .hostSignIn(try ClientMessage.HostSignIn(from: decoder))
         case "host.wake": self = .hostWake(try ClientMessage.HostRef(from: decoder))
-        case "host.sleep": self = .hostSleep(try ClientMessage.HostRef(from: decoder))
         case "sandbox.status": self = .sandboxStatus
         case "sandbox.connect": self = .sandboxConnect(try ClientMessage.SandboxConnect(from: decoder))
         case "sandbox.disconnect": self = .sandboxDisconnect
-        case "sandbox.signin": self = .sandboxSignin(try ClientMessage.SandboxSigninStart(from: decoder))
-        case "sandbox.signin.cancel": self = .sandboxSigninCancel
+        case "sandbox.claude": self = .sandboxClaude
+        case "sandbox.claude.code": self = .sandboxClaudeCode(try ClientMessage.SandboxClaudeCode(from: decoder))
+        case "sandbox.claude.cancel": self = .sandboxClaudeCancel
+        case "sandbox.github": self = .sandboxGitHub(try ClientMessage.SandboxGitHubToken(from: decoder))
+        case "sandbox.signout": self = .sandboxSignOut(try ClientMessage.SandboxSignOut(from: decoder))
         case "sandbox.size": self = .sandboxSize(try ClientMessage.SandboxSizeSet(from: decoder))
         case "sandbox.start": self = .sandboxStart(try ClientMessage.SandboxStart(from: decoder))
         case "sandbox.retry": self = .sandboxRetry(try ClientMessage.SandboxRef(from: decoder))
@@ -436,10 +440,12 @@ public enum ClientMessage: Codable, Hashable, Sendable {
         case .hostRetry(let m): try m.encode(to: encoder)
         case .hostInstall(let m): try m.encode(to: encoder)
         case .hostSignIn(let m): try m.encode(to: encoder)
-        case .hostWake(let m), .hostSleep(let m): try m.encode(to: encoder)
-        case .sandboxStatus, .sandboxDisconnect, .sandboxSigninCancel: break
+        case .hostWake(let m): try m.encode(to: encoder)
+        case .sandboxStatus, .sandboxDisconnect, .sandboxClaude, .sandboxClaudeCancel: break
         case .sandboxConnect(let m): try m.encode(to: encoder)
-        case .sandboxSignin(let m): try m.encode(to: encoder)
+        case .sandboxClaudeCode(let m): try m.encode(to: encoder)
+        case .sandboxGitHub(let m): try m.encode(to: encoder)
+        case .sandboxSignOut(let m): try m.encode(to: encoder)
         case .sandboxSize(let m): try m.encode(to: encoder)
         case .sandboxStart(let m): try m.encode(to: encoder)
         case .sandboxRetry(let m), .sandboxCheck(let m), .sandboxDelete(let m): try m.encode(to: encoder)
@@ -583,12 +589,14 @@ public enum ClientMessage: Codable, Hashable, Sendable {
         case .hostInstall: "host.install"
         case .hostSignIn: "host.sign_in"
         case .hostWake: "host.wake"
-        case .hostSleep: "host.sleep"
         case .sandboxStatus: "sandbox.status"
         case .sandboxConnect: "sandbox.connect"
         case .sandboxDisconnect: "sandbox.disconnect"
-        case .sandboxSignin: "sandbox.signin"
-        case .sandboxSigninCancel: "sandbox.signin.cancel"
+        case .sandboxClaude: "sandbox.claude"
+        case .sandboxClaudeCode: "sandbox.claude.code"
+        case .sandboxClaudeCancel: "sandbox.claude.cancel"
+        case .sandboxGitHub: "sandbox.github"
+        case .sandboxSignOut: "sandbox.signout"
         case .sandboxSize: "sandbox.size"
         case .sandboxStart: "sandbox.start"
         case .sandboxRetry: "sandbox.retry"

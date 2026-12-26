@@ -4,6 +4,7 @@ import (
 	"cmp"
 	"context"
 	"database/sql"
+	"encoding/json"
 	"errors"
 	"slices"
 
@@ -17,7 +18,9 @@ type Account struct {
 	Org    string
 	Claude string
 	GitHub string
-	// Size is what new sandboxes get.
+	// User is whose GitHub is.
+	User proto.SandboxGitHub
+	// Size is what new machines get.
 	Size instabox.Size
 }
 
@@ -27,7 +30,9 @@ func NewStore(db *sql.DB) *Store { return &Store{db} }
 
 func (s *Store) Load() Account {
 	var a Account
-	s.db.QueryRow(`SELECT api_key, org, claude_token, github_token, vcpus, mem_mib FROM sandbox_account WHERE id = 1`).Scan(&a.Key, &a.Org, &a.Claude, &a.GitHub, &a.Size.VCPUs, &a.Size.MemMiB)
+	var user string
+	s.db.QueryRow(`SELECT api_key, org, claude_token, github_token, github_user, vcpus, mem_mib FROM sandbox_account WHERE id = 1`).Scan(&a.Key, &a.Org, &a.Claude, &a.GitHub, &user, &a.Size.VCPUs, &a.Size.MemMiB)
+	json.Unmarshal([]byte(user), &a.User)
 	return a
 }
 
@@ -36,7 +41,7 @@ func (s *Store) set(assignment string, values ...any) error {
 	return err
 }
 
-// Connect keeps key once Instabox takes it. Another account's is refused while there are sandboxes, which it can't see.
+// Connect keeps key once Instabox takes it. Another account's is refused while there are machines, which it can't see.
 func (s *Service) Connect(ctx context.Context, key string) error {
 	a, err := instabox.New(s.API, key).Account(ctx)
 	if err != nil {
@@ -52,25 +57,40 @@ func (s *Service) Connect(ctx context.Context, key string) error {
 	if !slices.Contains(a.Sizes, size) && len(a.Sizes) > 0 {
 		size = a.Sizes[0]
 	}
+	s.free = a.Free
 	return s.Store.set("api_key = ?, org = ?, vcpus = ?, mem_mib = ?", key, a.Org, size.VCPUs, size.MemMiB)
 }
 
-// Disconnect forgets the key and the logins kept for new sandboxes. It is refused while there are sandboxes, which
-// nothing here could pause or delete without the key.
+// Disconnect forgets the key and the sign-ins. It is refused while there are machines, which nothing here could pause or
+// delete without the key.
 func (s *Service) Disconnect() error {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	if s.anyLeft() {
 		return errors.New("Delete your sandboxes first. Instabox bills for them until then.")
 	}
-	return s.Store.set("api_key = '', org = '', claude_token = '', github_token = '', vcpus = 0, mem_mib = 0")
+	return s.Store.set("api_key = '', org = '', claude_token = '', github_token = '', github_user = '', vcpus = 0, mem_mib = 0")
 }
 
-// anyLeft is whether a sandbox may still have a machine; s.mu is held.
-func (s *Service) anyLeft() bool {
-	return slices.ContainsFunc(s.all, func(sb *Sandbox) bool {
-		return sb.State != proto.SandboxDeleted && (sb.Host != "" || sb.Lost || sb.State == proto.SandboxStarting)
-	})
+// anyLeft is whether Instabox may still have a machine; s.mu is held.
+func (s *Service) anyLeft() bool { return slices.ContainsFunc(s.machines, s.exists) }
+
+// SignOut forgets the provider's sign-in; the machines lose it as they hear.
+func (s *Service) SignOut(provider string) error {
+	cleared := "claude_token = ''"
+	if provider == "github" {
+		cleared = "github_token = '', github_user = ''"
+	}
+	return s.setSignIn(cleared)
+}
+
+// setSignIn saves a change to the tokens and sends it on.
+func (s *Service) setSignIn(assignment string, values ...any) error {
+	err := s.Store.set(assignment, values...)
+	if err == nil {
+		s.sendNow()
+	}
+	return err
 }
 
 func (s *Service) SetSize(size instabox.Size) error {
@@ -97,11 +117,18 @@ func (s *Service) Account(ctx context.Context, id string) proto.SandboxAccount {
 	if instabox.Unauthorized(err) {
 		return out
 	}
-	out.Connected, out.Claude, out.GitHub = true, saved.Claude != "", saved.GitHub != ""
+	out.Connected, out.Claude = true, saved.Claude != ""
+	if saved.GitHub != "" {
+		out.GitHub = &saved.User
+	}
 	if err != nil {
 		return out
 	}
 	out.Name, out.Free = a.Name, a.Free
+	s.mu.Lock()
+	s.free = a.Free
+	s.tellMachines()
+	s.mu.Unlock()
 	size := saved.Size
 	if !slices.Contains(a.Sizes, size) && len(a.Sizes) > 0 {
 		size = a.Sizes[0]

@@ -1,5 +1,4 @@
--- Boat machines were made by hand and shared; a sandbox belongs to the session it was started for. The machines stay
--- in the user's Boat account.
+-- Boat machines were made by hand; Zoes makes a sandbox's itself. They stay in the user's Boat account.
 DELETE FROM hosts WHERE boat != '';
 ALTER TABLE hosts DROP COLUMN boat;
 DROP TABLE boat;
@@ -13,6 +12,7 @@ CREATE TABLE sandbox_account (
 	org          TEXT    NOT NULL DEFAULT '',
 	claude_token TEXT    NOT NULL DEFAULT '',
 	github_token TEXT    NOT NULL DEFAULT '',
+	github_user  TEXT    NOT NULL DEFAULT '',
 	vcpus        INTEGER NOT NULL DEFAULT 0,
 	mem_mib      INTEGER NOT NULL DEFAULT 0
 );
@@ -20,6 +20,11 @@ CREATE TABLE sandbox_account (
 INSERT INTO sandbox_account (id) VALUES (1);
 
 CREATE TABLE sandboxes (
+	id    TEXT PRIMARY KEY,
+	saved TEXT NOT NULL
+);
+
+CREATE TABLE sandbox_machines (
 	id    TEXT PRIMARY KEY,
 	saved TEXT NOT NULL
 );

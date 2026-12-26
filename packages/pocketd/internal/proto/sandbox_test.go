@@ -2,7 +2,7 @@ package proto
 
 import "testing"
 
-var sandboxHost = Host{ID: "fix-the-login", Name: "Fix the login", Sandbox: HostSandbox{"instabox", "m_k7m2p9qa"}, Socket: "/Users/me/.zoes/hosts/fix-the-login.sock",
+var sandboxHost = Host{ID: "zoes-1", Name: "zoes-1", Sandbox: HostSandbox{"instabox", "m_k7m2p9qa"}, Socket: "/Users/me/.zoes/hosts/zoes-1.sock",
 	Target: HostTarget{Kind: "address", Addr: "ssh.instabox.sh", Port: 2222, User: "m_k7m2p9qa"}}
 
 func linked(state string) HostUpdate {
@@ -13,7 +13,7 @@ func linked(state string) HostUpdate {
 
 func sandboxAccount(id string) SandboxAccount {
 	a := NewSandboxAccount(id)
-	a.Connected, a.Name, a.Claude, a.Sizes = true, "mingo", true, []SandboxSize{{2, 4096, 0.017, false}, {4, 8192, 0.034, true}}
+	a.Connected, a.Name, a.Claude, a.GitHub, a.Sizes = true, "mingo", true, &SandboxGitHub{"mingo", "Mingo", "https://avatars.githubusercontent.com/u/1", 1777000000000}, []SandboxSize{{2, 4096, 0.017, false}, {4, 8192, 0.034, true}}
 	return a
 }
 
@@ -26,22 +26,26 @@ func sandboxIn(state string, f func(*Sandbox)) Sandbox {
 var sandboxServerGolden = map[string]any{
 	"sandbox_account":              sandboxAccount("b1"),
 	"sandbox_account_disconnected": NewSandboxAccount("b2"),
-	"sandbox_signin_claude":        NewSandboxSignin("s1", "claude", "https://claude.com/cai/oauth/authorize?code=true&redirect_uri=http%3A%2F%2Flocalhost%3A52114%2Fcallback", ""),
-	"sandbox_signin_github":        NewSandboxSignin("s2", "github", "https://github.com/login/device", "AB12-CD34"),
-	"error_sandbox_signin":         NewErrorCode("s1", CodeSandboxSignin, "Install Claude Code on this machine first"),
-	"sandbox_list":                 NewSandboxList([]Sandbox{sandboxIn(SandboxStarting, func(sb *Sandbox) { sb.Step = SandboxCreating })}),
-	"sandbox_list_empty":           NewSandboxList(nil),
+	"sandbox_claude":               NewSandboxClaude("s1", "https://claude.ai/oauth/authorize?Zk3-_example"),
+	"sandbox_machines": NewSandboxMachines([]SandboxMachine{
+		{HostID: "zoes-1", Name: "zoes-1", VCPUs: 4, MemMiB: 8192, Hourly: 0.034, Seats: 8, Working: 2},
+		{HostID: "zoes-2", Name: "zoes-2", VCPUs: 2, MemMiB: 4096, Hourly: 0.017, Seats: 4, Paused: true},
+	}, SandboxNext{SandboxJoin, "zoes-1"}),
+	"sandbox_machines_empty": NewSandboxMachines([]SandboxMachine{}, SandboxNext{SandboxMake, "zoes-1"}),
+	"error_sandbox_signin":   NewErrorCode("s1", CodeSandboxSignin, "Install Claude Code on this machine first"),
+	"sandbox_list":           NewSandboxList([]Sandbox{sandboxIn(SandboxStarting, func(sb *Sandbox) { sb.Step = SandboxCreating })}),
+	"sandbox_list_empty":     NewSandboxList(nil),
 	"sandbox_update_started": NewSandboxUpdate("", sandboxIn(SandboxStarted, func(sb *Sandbox) {
-		sb.HostID, sb.AgentID, sb.Since, sb.Work = "fix-the-login", "fix-the-login/a1", 1766000000000, &SandboxWork{Files: 2, Commits: 1}
+		sb.HostID, sb.Machine, sb.AgentID, sb.Since, sb.Work = "zoes-1", "zoes-1", "zoes-1/a1", 1766000000000, &SandboxWork{Files: 2, Commits: 1}
 	})),
 	"sandbox_update_failed": NewSandboxUpdate("c1", sandboxIn(SandboxFailed, func(sb *Sandbox) {
-		sb.Step, sb.Reason, sb.Code, sb.HostID = SandboxCopying, "Sign in to Codex on this sandbox", CodeAgentLogin, "fix-the-login"
+		sb.Step, sb.Reason, sb.Code, sb.HostID, sb.Machine = SandboxCopying, "Sign in to Codex on this sandbox", CodeAgentLogin, "zoes-1", "zoes-1"
 	})),
 	"sandbox_update_kept": NewSandboxUpdate("", sandboxIn(SandboxStarted, func(sb *Sandbox) {
-		sb.HostID, sb.AgentID, sb.Work, sb.Kept = "fix-the-login", "fix-the-login/a1", &SandboxWork{Commits: 1}, true
+		sb.HostID, sb.Machine, sb.AgentID, sb.Work, sb.Kept = "zoes-1", "zoes-1", "zoes-1/a1", &SandboxWork{Commits: 1}, true
 	})),
 	"sandbox_update_deleted": NewSandboxUpdate("", sandboxIn(SandboxDeleted, func(sb *Sandbox) {
-		sb.HostID, sb.AgentID, sb.Work = "fix-the-login", "fix-the-login/a1", &SandboxWork{}
+		sb.AgentID = "zoes-1/a1"
 	})),
 	"host_agent_login":        NewHostAgentLogin("l1", "cloud-1", "claude", "https://claude.com/cai/oauth/authorize?code=true&redirect_uri=http%3A%2F%2Flocalhost%3A52114%2Fcallback"),
 	"host_agent_login_done":   NewHostAgentLoginDone("cloud-1", "claude", true, ""),
@@ -55,7 +59,9 @@ func TestSandboxVerbsRefuseWhatTheyCantActOn(t *testing.T) {
 	for _, raw := range []string{
 		`{"type":"sandbox.connect","id":"1"}`,
 		`{"type":"sandbox.connect","id":"1","key":""}`,
-		`{"type":"sandbox.signin","id":"1","provider":"codex"}`,
+		`{"type":"sandbox.claude.code","id":"1","code":""}`,
+		`{"type":"sandbox.github","id":"1"}`,
+		`{"type":"sandbox.signout","id":"1","provider":"codex"}`,
 		`{"type":"sandbox.size","id":"1","vcpus":0,"memMiB":4096}`,
 		`{"type":"sandbox.size","id":"1","vcpus":4}`,
 		`{"type":"sandbox.start","id":"1",` + spec + `}`,

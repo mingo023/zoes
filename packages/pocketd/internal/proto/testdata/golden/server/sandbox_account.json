@@ -4,6 +4,12 @@
   "connected": true,
   "name": "mingo",
   "claude": true,
+  "github": {
+    "login": "mingo",
+    "name": "Mingo",
+    "avatar": "https://avatars.githubusercontent.com/u/1",
+    "expires": 1777000000000
+  },
   "sizes": [
     {
       "vcpus": 2,
