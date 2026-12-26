@@ -80,7 +80,9 @@ struct NewSessionView: View {
     @State var providersError: String?
     @State var effortOpen = false
     @State var attachSource: AttachSource?
-    @State var composerTop: CGFloat?
+    @State private var composerTop: CGFloat?
+    /// How much taller the composer can get, with the note still over it.
+    @State var headroom: CGFloat = 0
     @State var composerExpanded = false
     /// The project picked before the machine changed, until the new one lists its own.
     @State private var wantedProject: String?
@@ -218,10 +220,13 @@ struct NewSessionView: View {
             }
             .frame(maxHeight: .infinity)
             VStack(spacing: Space.m) {
-                if !starting { note }
+                if !starting {
+                    note.offset(y: composerExpanded ? -headroom : 0).animation(reduceMotion ? nil : .composer, value: composerExpanded)
+                }
                 composer
                     .onGeometryChange(for: CGFloat.self) { $0.frame(in: .named(Self.screenSpace)).minY } action: { composerTop = $0 }
             }
+            .onGeometryChange(for: CGFloat.self) { $0.frame(in: .named(Self.screenSpace)).minY } action: { headroom = max($0 - RowHeight.topBar - Space.s, 0) }
             .padding(.horizontal, Space.l)
             .padding(.bottom, Space.s)
             .frame(maxWidth: 744)

@@ -10,7 +10,7 @@ extension NewSessionView {
     var composer: some View {
         ComposerBox(
             plusLabel: "Attachments and access", plusEnabled: !starting, text: starting ? next : draft.prompt, maxRows: 8,
-            headroom: (composerTop ?? 0) - RowHeight.topBar - Space.s, expanded: $composerExpanded
+            headroom: headroom, expanded: $composerExpanded
         ) {
             AttachButtons { attachSource = $0 }
             Section { accessChoice }

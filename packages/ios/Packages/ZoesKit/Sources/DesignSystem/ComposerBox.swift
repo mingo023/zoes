@@ -109,7 +109,8 @@ public struct ComposerBox<Plus: View, Attached: View, Editor: View, Sizer: View,
 }
 
 extension Animation {
-    fileprivate static let composer = Animation.smooth(duration: 0.25)
+    /// The composer growing and shrinking.
+    public static let composer = Animation.smooth(duration: 0.25)
 }
 
 /// Subviews: +, the editor, the action, then the draft's two measures. One layout for both places the editor can stand
