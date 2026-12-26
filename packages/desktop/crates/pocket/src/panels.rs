@@ -668,15 +668,20 @@ fn strip_end(caption: Div) -> Div {
     caption.self_stretch().mr(px(-STRIP_PAD))
 }
 
-/// The main area's frame: a bordered card holding `card`, with `beside` to its right, the window's background showing round it.
+const CARD_INSET: f32 = 8.;
+/// The width a page loses to its card: the inset and the border, either side.
+pub(crate) const CARD_FRAME: f32 = 2. * (CARD_INSET + 1.);
+
+/// The main area's frame: a bordered card holding `card`, with `beside` to its right, the window's background showing round it. Every
+/// screen sits in it, so a page draws no frame of its own.
 pub(crate) fn shell(card: impl IntoIterator<Item = AnyElement>, beside: impl IntoIterator<Item = AnyElement>) -> Div {
-    div().relative().flex_1().min_h_0().flex().flex_col().bg(nav_fill()).child(
+    div().relative().flex_1().min_w_0().min_h_0().flex().flex_col().bg(nav_fill()).child(
         div()
             .relative()
             .flex_1()
             .min_h_0()
-            .m(px(8.))
-            .mt(px(card_top(strip_shown(), 8.)))
+            .m(px(CARD_INSET))
+            .mt(px(card_top(strip_shown(), CARD_INSET)))
             .flex()
             .child(
                 div()

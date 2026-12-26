@@ -1,7 +1,7 @@
 use crate::accounts::Key;
 use crate::actions::{ResetZoom, ToggleFocus, ToggleSidebar, ZoomIn, ZoomOut};
 use crate::desktop::Desktop;
-use crate::desktop::caption::{self, HAS_CAPTION, card_top, strip_shown};
+use crate::desktop::caption;
 use crate::removal::{Inspection, Removal};
 use crate::settings::Section;
 use crate::sidebar::column::{changes_dot, has_changes};
@@ -26,30 +26,11 @@ pub use store::Layout;
 
 pub(crate) const SEAM: f32 = 20.;
 
-const INSET: f32 = 8.;
 pub(crate) const CARD_RADIUS: f32 = 12.;
 
 /// The page's own colour: dark pages are glass, so the solid window colour stands in.
 pub(crate) fn card_fill() -> Hsla {
     if is_dark() { WINDOW_SOLID.into() } else { PAGE.into() }
-}
-
-/// A screen's page, inset and outlined as the panes' card is while the window shows through, where the page's fill alone draws no
-/// edge, and on Windows, whose caption buttons sit in the card's corner as they do on the panes'.
-pub(crate) fn page_frame(page: Div) -> AnyElement {
-    if theme::see_through() || HAS_CAPTION {
-        div()
-            .flex_1()
-            .min_w_0()
-            .h_full()
-            .flex()
-            .p(px(INSET))
-            .pt(px(card_top(strip_shown(), INSET)))
-            .child(page.border_1().border_color(SEPARATOR).rounded(px(CARD_RADIUS)))
-            .into_any_element()
-    } else {
-        page.into_any_element()
-    }
 }
 
 /// Where content starts to clear the window's traffic lights, at 100%.

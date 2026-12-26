@@ -44,7 +44,7 @@ With an `accent`, the app works out these keys from it and ignores what the file
 
 ## Dark themes and glass
 
-The dark window is glass: the desktop shows through it as far as **Window opacity** allows. Graphite Dark gets that by leaving `page`, `canvas`, `side` and `surface.sunken` clear (`#00000000`) and by making `surface`, `well` and the `fill.*` keys a little of the text colour (`#ebebeb0d` to `#ebebeb1f`). Give those keys solid colours and the glass is covered.
+The dark window is glass: the desktop shows through it as far as **Window opacity** allows. Graphite Dark gets that by leaving `page`, `canvas` and `surface.sunken` clear (`#00000000`) and by making `surface`, `well` and the `fill.*` keys a little of the text colour (`#ebebeb0d` to `#ebebeb1f`). Give those keys solid colours and the glass is covered.
 
 `window`'s alpha is ignored in dark themes; the slider sets it. A dark theme's `sidebar` shows only with **Window opacity** at 100%; below that the sidebar is clear glass.
 
@@ -75,7 +75,6 @@ The dark window is glass: the desktop shows through it as far as **Window opacit
 | `surface.sunken` | The terminal, the diff and other recessed panes |
 | `page`, `canvas` | The page behind a diff, a commit or the git graph, and behind the Board and Activity |
 | `well` | A recessed block inside a page, such as a chat's code block |
-| `side` | Side panels |
 | `sidebar`, `sidebar.cutout`, `sidebar.notice` | The left sidebar, the ring around a badge on it, and its "What's new" card |
 | `popover`, `popover.glass`, `glass` | Menus and floating panels |
 | `highlight`, `shadow`, `cutout` | The top-edge sheen and shadow of a raised surface, and the ring around a badge |

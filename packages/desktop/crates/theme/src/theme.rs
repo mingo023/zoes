@@ -303,7 +303,6 @@ themed! {
     pub CANVAS "canvas" = Token::new(0xffffffff, 0x00000000);
     /// A recessed block inside a page: tables, code blocks.
     pub WELL "well" = Token::new(0xf4f4f5ff, 0xebebeb0d);
-    pub SIDE "side" = Token::new(0xfafafbb3, 0x00000000);
     /// The left sidebar, and the rail it folds to; read it through `nav_fill`.
     NAV "sidebar" = Token::new(0xfafafbb3, 0x0e0e0eff);
     /// Opaque, for floating surfaces with no blur behind them.
@@ -1214,7 +1213,7 @@ mod tests {
     use super::{
         ACCENT, ACCENT_BG, ACCENT_LINK, ACCENT_SWATCHES, BRANDS, BUBBLE, COMPOSER_SURFACE, DANGER, DIFF_ADD_BG, DIFF_ADD_TEXT, DIFF_DEL_TEXT, DIFF_DEL_WORD,
         FAILED, FAILED_TEXT, FILL_1, FILL_2, FILL_3, FILL_4, GOAL_TEXT, HAIRLINE, INDIGO, Look, MATERIAL, MATRIX_CROSS, MATRIX_FULL, MODIFIED, NAV, ON_PRIMARY,
-        ON_TEXT, PAGE, PIXEL_PACK, POPOVER, PRIMARY, PROVIDER_NAMES, SELECTION, SEPARATOR, SEPARATOR_STRONG, SIDE, SPRING, SUCCESS, SUCCESS_TEXT, SURFACE,
+        ON_TEXT, PAGE, PIXEL_PACK, POPOVER, PRIMARY, PROVIDER_NAMES, SELECTION, SEPARATOR, SEPARATOR_STRONG, SPRING, SUCCESS, SUCCESS_TEXT, SURFACE,
         SURFACE_SOLID, SURFACE_SUNKEN, SYN_COMMENT, SYN_FN, SYN_KEYWORD, SYN_STRING, SYNTAX_THEMES, TEXT, TEXT_2, TEXT_3, TEXT_BODY, Token, WAITING,
         WAITING_TEXT, WHITE, WINDOW, WINDOW_SOLID, WORKING, accent_rgba, glass_alpha, gradient_delay, gradient_opacity, highlight_theme_with, lit_at, material,
         material_icon, nav_rgba, pixel_icon, provider_glyph, provider_name, provider_svg, scale_alpha, shows_through,
@@ -1251,8 +1250,8 @@ mod tests {
             ("SURFACE", on_window(SURFACE)),
             ("SURFACE_SUNKEN", on_window(SURFACE_SUNKEN)),
             ("PAGE", on_window(PAGE)),
+            ("NAV", on_window(NAV)),
             ("POPOVER", on_window(POPOVER)),
-            ("SIDE", on_window(SIDE)),
         ]
     }
 
