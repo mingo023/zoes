@@ -1,4 +1,4 @@
-//! The page of a sandbox with no session to show: what it was asked, over how its start goes or why it is gone.
+//! The page of a session on a shared machine that isn't listed: what it was asked, over how its start goes or why it is gone.
 
 use super::{Act, tray};
 use crate::chat::composer::MAX_WIDTH;
@@ -25,10 +25,11 @@ fn bubble(prompt: &str) -> Div {
 }
 
 /// What the composer says while nothing can be sent.
-fn waits_for(state: State) -> &'static str {
+fn waits_for(state: State, machine: &str) -> String {
     match state {
-        State::Deleted => "This sandbox is gone. Continue in a new one",
-        _ => "You can reply once the sandbox is ready",
+        State::Deleted => i18n::t("This machine is gone. Continue in a new session").into(),
+        State::Started => i18n::tf("You can reply once {} is awake", &[machine]),
+        _ => i18n::t("You can reply once the session starts").into(),
     }
 }
 
@@ -38,20 +39,20 @@ impl Desktop {
         self.shown_create(cx).is_some() || self.shown_sandbox(cx).is_some()
     }
 
-    /// The sandbox on screen, while no session of its own is.
+    /// The session on screen that has a page of its own, as it isn't listed.
     pub(crate) fn shown_sandbox(&self, cx: &App) -> Option<&Sandbox> {
         let tree = self.session_tree(cx)?;
         self.sandbox_at(&tree)
     }
 
     fn names_of(&self, s: &Sandbox) -> tray::Names {
-        tray::Names { project: self.repo_name(&s.project), agent: self.agent_name(&s.provider) }
+        let machine = s.machine.clone().unwrap_or_else(|| "Instabox".into());
+        tray::Names { machine, project: self.repo_name(&s.project), agent: self.agent_name(&s.provider) }
     }
 
     pub(crate) fn sandbox_tray(&self, s: &Sandbox, listed: bool) -> Option<tray::Tray> {
         let link = s.host.as_deref().and_then(|h| self.fleet.hosts.links.get(h));
-        let state = &self.fleet.sandboxes.state;
-        tray::tray(s, link, &self.names_of(s), listed, state.waits(s), state.is_deleting(&s.request))
+        tray::tray(s, link, &self.names_of(s), listed, self.fleet.sandboxes.state.wait(s))
     }
 
     pub(crate) fn sandbox_page(&mut self, window: &mut Window, cx: &mut Context<Self>) -> Div {
@@ -83,7 +84,7 @@ impl Desktop {
             .gap(px(6.))
             .child(icon("folder", 13., TEXT_3))
             .child(div().font_weight(FontWeight::MEDIUM).text_color(TEXT).child(self.repo_name(&s.project)));
-        let machine = div().px(px(6.)).flex().items_center().gap(px(6.)).child(icon("package", 13., TEXT_3)).child(i18n::t("Instabox sandbox"));
+        let machine = div().px(px(6.)).flex().items_center().gap(px(6.)).child(icon("cloud", 13., TEXT_3)).child(self.names_of(&s).machine);
         let input = div()
             .min_h(px(84.))
             .px(px(14.))
@@ -92,7 +93,7 @@ impl Desktop {
             .bg(SURFACE)
             .text_size(px(14.))
             .text_color(TEXT_4)
-            .child(i18n::t(waits_for(s.state)));
+            .child(waits_for(s.state, &self.names_of(&s).machine));
         let context = crate::composer::well::context_row([project.into_any_element()], [machine.into_any_element()]);
         let composer = crate::composer::well::well(context, input);
         let column = || div().w_full().max_w(px(MAX_WIDTH)).mx_auto();

@@ -37,6 +37,7 @@ var sandboxServerGolden = map[string]any{
 	"sandbox_list_empty":     NewSandboxList(nil),
 	"sandbox_update_started": NewSandboxUpdate("", sandboxIn(SandboxStarted, func(sb *Sandbox) {
 		sb.HostID, sb.Machine, sb.AgentID, sb.Since, sb.Work = "zoes-1", "zoes-1", "zoes-1/a1", 1766000000000, &SandboxWork{Files: 2, Commits: 1}
+		sb.Folder, sb.Worktree = "/home/me/code/zoes", "/home/me/.zoes/worktrees/zoes/fix-login"
 	})),
 	"sandbox_update_failed": NewSandboxUpdate("c1", sandboxIn(SandboxFailed, func(sb *Sandbox) {
 		sb.Step, sb.Reason, sb.Code, sb.HostID, sb.Machine = SandboxCopying, "Sign in to Codex on this sandbox", CodeAgentLogin, "zoes-1", "zoes-1"

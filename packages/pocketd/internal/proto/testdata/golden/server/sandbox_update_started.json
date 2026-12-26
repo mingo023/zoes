@@ -7,6 +7,8 @@
     "machine": "zoes-1",
     "agentId": "zoes-1/a1",
     "project": "/Users/me/code/zoes",
+    "folder": "/home/me/code/zoes",
+    "worktree": "/home/me/.zoes/worktrees/zoes/fix-login",
     "branch": "fix-login",
     "provider": "claude",
     "prompt": "Fix the login",

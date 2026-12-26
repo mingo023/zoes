@@ -191,7 +191,7 @@ impl Section {
             Section::Cloud => "An optional account that lets your machines and phones find each other.",
             Section::Phone => "Phones that can follow your sessions and answer for you.",
             Section::Hosts => "Machines your agents run on, signed in or over SSH. Each one is a space in the sidebar.",
-            Section::Sandboxes => "A fresh cloud machine for one session, deleted when you\u{2019}re done.",
+            Section::Sandboxes => "Cloud machines for your sessions, made when you need one.",
             Section::Projects => "Where code lives on disk, per-project setup, and what happens when a worktree is deleted.",
             Section::Sidebar => "How sessions are listed in the sidebar, the right panel and the Inbox.",
             Section::Terminal => "The terminal that every shell and agent runs in.",
@@ -375,17 +375,17 @@ pub(crate) enum HostsAct {
 
 #[derive(Clone, Debug)]
 pub(crate) enum SandboxAct {
-    Connect,
-    ClearKey,
-    SignIn(::agents::sandbox::Login),
-    CancelSignIn,
-    /// The page the sign-in under way went on at.
-    OpenAgain,
-    Disconnect,
+    /// Opens a part's field; Claude's also opens its page in the browser.
+    Open(crate::sandbox::Part),
+    Save,
+    Cancel,
+    Forget(crate::sandbox::Part),
     Size {
         vcpus: u32,
         mem_mib: u32,
     },
+    /// Goes to New session with Instabox picked.
+    Use,
 }
 
 pub(crate) enum AccountsAct {
@@ -419,8 +419,6 @@ pub struct Settings {
     every: fields::NumberField,
     /// The dropdown row whose menu is open.
     menu: Option<&'static str>,
-    /// Sandboxes' API key field is open.
-    sandbox_key: bool,
     /// The project whose GitHub account menu is open, while `menu` is `git::ACCOUNT_MENU`.
     pub(crate) account_menu: Option<String>,
     pub(crate) host: host::Host,
@@ -524,7 +522,6 @@ impl Settings {
             numbers,
             every,
             menu: None,
-            sandbox_key: false,
             account_menu: None,
             host,
             cloud: Default::default(),
@@ -1366,6 +1363,7 @@ impl Settings {
             Section::Provider(i) => self.provider_actions(i, cx),
             Section::Hosts if !self.side.hosts.read_only => vec![self.add_machine_button(cx)],
             Section::Accounts => self.accounts_actions(cx),
+            Section::Sandboxes => self.sandbox_progress().into_iter().collect(),
             _ => Vec::new(),
         }
     }
@@ -1602,6 +1600,7 @@ impl Desktop {
             self.check_gh(cx);
         }
         self.models.retry();
+        self.fleet.sandboxes.state.just_ready = false;
         match section {
             // Agents counts every installed agent's models.
             Section::Agents => self.load_models(cx),

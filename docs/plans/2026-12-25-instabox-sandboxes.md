@@ -7,7 +7,7 @@ Provider plugins, a prebuilt machine and one Codex sign-in for every machine com
 ## Decisions
 
 1. **A sandbox is a linked host with `sandbox: {provider, id}`**, in place of `boat`. The wake, sleep, install and
-   reinstall paths in `internal/hosts/boat.go` stay and act on it. Existing Boat hosts are dropped by the migration; the
+   reinstall paths Boat's hosts had stay and act on it. Existing Boat hosts are dropped by the migration; the
    machines themselves stay in the user's Boat account.
 2. **API key only.** pocketd keeps it in `pocketd.db`; no frame or log holds it. Connecting checks that it can list,
    and says which scope is missing when a later call is refused.
@@ -55,7 +55,7 @@ still being made.
 ## Steps
 
 1. pocketd: `Host.Boat` → `Host.Sandbox`; Instabox client and fake; Boat's client, OAuth, `boatenv`, `idlestop` removed.
-2. Protocol: `sandbox.v1` in place of `boat.v1`, with `host.wake`, `host.sleep` and `host.agent_login` under it; Go
+2. Protocol: `sandbox.v1` in place of `boat.v1`, with `host.wake` and `host.agent_login` under it; Go
    goldens, TypeScript, Swift.
 3. pocketd: idle pause and delete; sign-ins; `sandbox.start`.
 4. Desktop: Settings › Sandboxes; the machine picker; the tray and the session's machine menu.

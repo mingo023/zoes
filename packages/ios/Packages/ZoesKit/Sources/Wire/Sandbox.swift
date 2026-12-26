@@ -137,6 +137,10 @@ public struct Sandbox: Codable, Hashable, Sendable {
     public var machine: String?
     public var agentId: String?
     public var project: String
+    /// The project's copy on the machine.
+    public var folder: String?
+    /// Where the session works on the machine.
+    public var worktree: String?
     public var branch: String?
     public var provider: String
     public var prompt: String?
@@ -149,7 +153,7 @@ public struct Sandbox: Codable, Hashable, Sendable {
     public var work: SandboxWork?
     /// Its machine was idle for long enough to delete, but for this `work`.
     public var kept: Bool?
-    public init(requestId: String, state: String, step: String? = nil, reason: String? = nil, code: String? = nil, hostId: String? = nil, machine: String? = nil, agentId: String? = nil, project: String, branch: String? = nil, provider: String, prompt: String? = nil, vcpus: Int, memMiB: Int, hourly: Double, since: Int64? = nil, work: SandboxWork? = nil, kept: Bool? = nil) {
+    public init(requestId: String, state: String, step: String? = nil, reason: String? = nil, code: String? = nil, hostId: String? = nil, machine: String? = nil, agentId: String? = nil, project: String, folder: String? = nil, worktree: String? = nil, branch: String? = nil, provider: String, prompt: String? = nil, vcpus: Int, memMiB: Int, hourly: Double, since: Int64? = nil, work: SandboxWork? = nil, kept: Bool? = nil) {
         self.requestId = requestId
         self.state = state
         self.step = step
@@ -159,6 +163,8 @@ public struct Sandbox: Codable, Hashable, Sendable {
         self.machine = machine
         self.agentId = agentId
         self.project = project
+        self.folder = folder
+        self.worktree = worktree
         self.branch = branch
         self.provider = provider
         self.prompt = prompt

@@ -136,10 +136,7 @@ impl Render for NewForm {
         let Some(side) = &self.side else { return div() };
         let f = &self.draft;
         let on_sandbox = side.sandbox.as_ref().filter(|s| s.on);
-        let machine = match &side.sandbox {
-            Some(sandbox) => self.run_switch(side, sandbox, cx),
-            None => self.machine_select(side, cx),
-        };
+        let machine = self.machine_select(side, cx);
         let notice = match on_sandbox {
             Some(sandbox) => Some(self.sandbox_line(side, sandbox, cx)),
             None => self.machine_notice(side, cx),

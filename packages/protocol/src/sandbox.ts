@@ -35,6 +35,9 @@ export const Sandbox = Schema.Struct({
   machine: Schema.optional(Schema.String),
   agentId: Schema.optional(Schema.String),
   project: Schema.String,
+  /** The project's copy on the machine, and the worktree there the session works in. */
+  folder: Schema.optional(Schema.String),
+  worktree: Schema.optional(Schema.String),
   branch: Schema.optional(Schema.String),
   provider: Schema.String,
   prompt: Schema.optional(Schema.String),
@@ -58,7 +61,7 @@ export const SandboxClient = [
   /** `key` is the user's Instabox API key. */
   Schema.Struct({ type: Schema.Literal("sandbox.connect"), id: Schema.String, key: Schema.NonEmptyString }),
   Schema.Struct({ type: Schema.Literal("sandbox.disconnect"), id: Schema.String }),
-  /** Answered with `sandbox.claude`; ends in a `sandbox.account` push, or an error with this id. A new one replaces the old. */
+  /** Answered with `sandbox.claude`; ends in a `sandbox.account` or an error with this id. A new one replaces the old. */
   Schema.Struct({ type: Schema.Literal("sandbox.claude"), id: Schema.String }),
   /** Answered with an ack once Claude has the code its page gave. */
   Schema.Struct({ type: Schema.Literal("sandbox.claude.code"), id: Schema.String, code: Schema.NonEmptyString }),

@@ -72,7 +72,7 @@ pub(crate) fn colour(space: &Space, saved: &HashMap<String, u32>, position: usiz
 
 pub(crate) fn glyph(space: &Space, saved: &HashMap<String, String>, sandbox: bool) -> &'static str {
     let Some(id) = space.host() else { return LOCAL_ICON };
-    let fallback = if sandbox { "package" } else { HOST_ICONS[0] };
+    let fallback = if sandbox { "cloud" } else { HOST_ICONS[0] };
     saved.get(id).and_then(|s| HOST_ICONS.into_iter().find(|i| i == s)).unwrap_or(fallback)
 }
 
@@ -307,12 +307,12 @@ mod tests {
     }
 
     #[test]
-    fn a_host_takes_its_saved_icon_else_the_server_or_a_package_for_a_sandbox_and_this_mac_keeps_its_own() {
+    fn a_host_takes_its_saved_icon_else_the_server_or_a_cloud_for_a_sandbox_and_this_mac_keeps_its_own() {
         let saved: HashMap<String, String> = [("build".to_string(), "cloud".to_string()), ("old".to_string(), "rocket".to_string())].into();
         assert_eq!(glyph(&host("build"), &saved, false), "cloud");
         assert_eq!(glyph(&host("devbox"), &saved, false), HOST_ICONS[0]);
         assert_eq!(glyph(&host("old"), &saved, false), HOST_ICONS[0]);
-        assert_eq!(glyph(&host("box"), &saved, true), "package");
+        assert_eq!(glyph(&host("box"), &saved, true), "cloud");
         assert_eq!(glyph(&Space::Local, &saved, false), crate::util::LOCAL_ICON);
     }
 }

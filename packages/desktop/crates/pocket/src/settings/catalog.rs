@@ -592,7 +592,7 @@ pub(super) mod tests {
         };
         let two = agents::Agents::default();
         assert!(found("hermes", &two).is_empty(), "pocketd named only Claude Code and Codex");
-        assert_eq!(found("codex", &two), ["default-agent", "automation-agent", "ai-agent"]);
+        assert_eq!(found("codex", &two), ["default-agent", "automation-agent", "sandbox-codex", "ai-agent"]);
         let installed = agents::providers::IDS.map(|id| agents::providers::ProviderInfo { id: id.into(), available: true, ..Default::default() }).to_vec();
         let ten = agents::Agents { providers: installed, ..Default::default() };
         assert_eq!(found("hermes", &ten), ["default-agent", "automation-agent"], "Hermes writes no commit messages");

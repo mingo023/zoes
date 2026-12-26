@@ -130,7 +130,7 @@ func (c *conn) sandboxClaude(ctx context.Context, m proto.ClientMessage) any {
 		}
 		ctx, cancel := context.WithTimeout(context.Background(), sandboxWithin)
 		defer cancel()
-		c.sandboxAccount(ctx, "")
+		c.send(c.sandboxAccount(ctx, m.ID))
 	})
 	if err != nil {
 		return proto.NewErrorCode(m.ID, proto.CodeSandboxSignin, err.Error())

@@ -15,6 +15,7 @@ use gpui_kit::Div;
 use gpui_kit::SharedString;
 use gpui_kit::{Entity, component::input::InputState};
 use hosts::checklist::Checklist;
+use std::path::PathBuf;
 use std::sync::Arc;
 
 pub(crate) struct Side {
@@ -169,10 +170,16 @@ pub(crate) struct PasswordSide {
 pub(crate) struct SandboxSide {
     pub(crate) offered: bool,
     pub(crate) account: Option<agents::sandbox::Account>,
-    pub(crate) busy: Option<crate::sandbox::Ask>,
+    /// Each with how many sessions it holds.
+    pub(crate) machines: Vec<(agents::sandbox::Machine, usize)>,
+    pub(crate) form: Option<crate::sandbox::Part>,
+    pub(crate) field: Option<Entity<InputState>>,
+    /// What was pasted is being checked.
+    pub(crate) checking: bool,
+    pub(crate) wants_code: bool,
     pub(crate) error: Option<String>,
-    pub(crate) page: Option<crate::sandbox::Page>,
-    pub(crate) key: Option<Entity<InputState>>,
+    pub(crate) just_ready: bool,
+    pub(crate) avatar: Option<PathBuf>,
 }
 
 #[derive(Default)]
@@ -326,10 +333,14 @@ impl Desktop {
         SandboxSide {
             offered: self.agents.sandboxes_offered(),
             account: state.account.clone(),
-            busy: state.busy(),
+            machines: state.machines.machines.iter().map(|m| (m.clone(), state.list.iter().filter(|s| s.machine.as_ref() == Some(&m.name)).count())).collect(),
+            form: state.form,
+            field: Some(self.fleet.sandboxes.field.clone()),
+            checking: state.checking(),
+            wants_code: state.wants_code(),
             error: state.error.clone(),
-            page: state.page.clone(),
-            key: Some(self.fleet.sandboxes.key.clone()),
+            just_ready: state.just_ready,
+            avatar: self.fleet.sandboxes.avatar.as_ref().map(|(_, path)| path.clone()),
         }
     }
 

@@ -131,8 +131,8 @@ pub enum Confirm {
         name: String,
         uninstall: bool,
     },
-    /// The sandbox this start made, with its machine and what is on it.
-    DeleteSandbox(String),
+    /// The session this start made on a shared machine, which goes too when it is the last there.
+    CloseSandbox(String),
     /// Windows' pocketd restarts to update, closing its terminals.
     UpdateHost {
         id: String,

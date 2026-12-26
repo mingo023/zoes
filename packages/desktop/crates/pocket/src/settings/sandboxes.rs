@@ -1,42 +1,96 @@
-//! Settings › Sandboxes: the Instabox account sandboxes are made on, the sign-ins they get, and the size of a new one.
+//! Settings › Sandboxes: the Instabox account machines are made on, what they are signed in to, and the machines there are.
 
 use super::catalog::Setting;
 use super::cloud::{icon_tile, tiled_row};
 use super::machines::{Item, form_error, input, more, small};
-use super::{SandboxAct, Section, Settings, SettingsEvent, footnote, row, segmented_control};
-use crate::sandbox::{Ask, login_name, price, size_label};
-use agents::sandbox::{Account, Login};
+use super::{SandboxAct, Section, Settings, SettingsEvent, card, footnote, row, segmented_control, titled};
+use crate::desktop::chrome::Screen;
+use crate::sandbox::{Part, agents_working, price, seats, size_label};
+use agents::sandbox::{Account, Github, Machine};
+use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::*;
 use i18n::{t, tf};
 use theme::*;
 
-const SIGN_INS: &str = "Signed in to Claude Code and GitHub.";
-const NO_ACCOUNT: &str = "Machines from your Instabox account. Needs an API key.";
+const DOCS: &str = "https://zoes.dev/docs/sandboxes";
+const PROVIDER: &str = "Provider";
+const SIGN_INS: &str = "Sign-ins";
+const MACHINES: &str = "Machines";
 const OLD_SERVICE: &str = "Update Zoes\u{2019}s background service to use sandboxes";
+const NEVER_EXPIRES: &str = "This token never expires. A dated one is safer.";
 
 pub(super) const ROWS: &[Setting] = &[
-    Setting::custom("sandbox-instabox", "Providers", "Instabox", |d, _, cx| d.instabox_row(cx)).hint(NO_ACCOUNT),
-    Setting::custom("sandbox-size", "New sandboxes", "Size", |d, s, cx| d.sandbox_size_row(s, cx)).hint("How big a machine each session gets."),
+    Setting::custom("sandbox-instabox", PROVIDER, "Instabox", |d, _, cx| d.part_row(Part::Key, cx)).hint(words(Part::Key).hint),
+    Setting::custom("sandbox-claude", SIGN_INS, "Claude Code", |d, _, cx| d.part_row(Part::Claude, cx)).hint(words(Part::Claude).hint),
+    Setting::custom("sandbox-github", SIGN_INS, "GitHub", |d, _, cx| d.part_row(Part::Github, cx)).hint(words(Part::Github).hint),
+    Setting::custom("sandbox-codex", SIGN_INS, "Codex", |_, s, _| codex_row(s)).hint("For now, sign in on each machine when a session asks."),
+    Setting::custom("sandbox-size", MACHINES, "Size of new machines", |d, s, cx| d.sandbox_size_row(s, cx)),
 ];
 
-/// Where a provider's row stands.
-#[derive(Debug, PartialEq)]
-enum Stage {
-    Unsupported,
-    Checking,
-    AddKey,
-    SignIns,
-    Ready,
+/// How a part of the setup reads.
+struct Words {
+    id: &'static str,
+    name: &'static str,
+    glyph: &'static str,
+    hint: &'static str,
+    anchor: &'static str,
+    begin: &'static str,
+    save: &'static str,
+    again: &'static str,
+    forget: &'static str,
+    done: &'static str,
 }
 
-fn stage(offered: bool, account: Option<&Account>) -> Stage {
-    match account {
-        _ if !offered => Stage::Unsupported,
-        None => Stage::Checking,
-        Some(a) if !a.connected => Stage::AddKey,
-        Some(a) if a.claude && a.github => Stage::Ready,
-        Some(_) => Stage::SignIns,
+const fn words(part: Part) -> Words {
+    match part {
+        Part::Key => Words {
+            id: "key",
+            name: "Instabox",
+            glyph: "cloud",
+            hint: "Rents the machines and bills you directly.",
+            anchor: "instabox",
+            begin: "Add API key",
+            save: "Connect",
+            again: "Replace key\u{2026}",
+            forget: "Disconnect",
+            done: "Connected",
+        },
+        Part::Claude => Words {
+            id: "claude",
+            name: "Claude Code",
+            glyph: "claude",
+            hint: "Runs on your Claude plan.",
+            anchor: "claude",
+            begin: "Sign in with Claude",
+            save: "Check and save",
+            again: "Sign in again\u{2026}",
+            forget: "Sign out",
+            done: "Signed in",
+        },
+        Part::Github => Words {
+            id: "github",
+            name: "GitHub",
+            glyph: "github-mark",
+            hint: "Clones your repos, pushes branches and opens pull requests.",
+            anchor: "github",
+            begin: "Add a token",
+            save: "Check and save",
+            again: "Replace token\u{2026}",
+            forget: "Sign out",
+            done: "Signed in",
+        },
     }
+}
+
+/// The first part still to do, whose button leads.
+fn next_part(account: Option<&Account>) -> Option<Part> {
+    Part::ALL.into_iter().find(|p| !p.done(account))
+}
+
+/// "1 of 3 steps done"; none before pocketd answers or once all are.
+fn progress(account: Option<&Account>) -> Option<String> {
+    let done = Part::ALL.iter().filter(|p| p.done(account)).count();
+    (account.is_some() && done < Part::ALL.len()).then(|| tf("{} of {} steps done", &[&done.to_string(), &Part::ALL.len().to_string()]))
 }
 
 /// Only a paid account has more than one size to pick.
@@ -44,140 +98,149 @@ fn picks_size(account: Option<&Account>) -> bool {
     account.is_some_and(|a| a.connected && a.sizes.len() > 1)
 }
 
-fn ready_tag() -> Div {
-    ui::tag(t("Ready")).gap(px(6.)).child(ui::dot(6., SUCCESS))
+/// The GitHub row's name and line, and whether the line warns.
+fn github_lines(g: &Github) -> (String, String, bool) {
+    let login = format!("@{}", g.login);
+    let name = g.name.as_ref().filter(|n| !n.is_empty()).map_or_else(|| login.clone(), |n| format!("{n} {login}"));
+    let date = g.expires.and_then(chrono::DateTime::from_timestamp_millis).map(|d| d.with_timezone(&chrono::Local).format("%-d %b %Y").to_string());
+    match date {
+        Some(d) => (name, tf("Token expires {}", &[&d]), false),
+        None => (name, t(NEVER_EXPIRES).into(), true),
+    }
 }
 
 fn note(text: impl Into<SharedString>) -> AnyElement {
     div().text_size(px(12.)).text_color(TEXT_3).child(text.into()).into_any_element()
 }
 
+fn codex_row(setting: &'static Setting) -> Div {
+    tiled_row(icon_tile("openai"), setting.label, t(setting.hint.unwrap_or_default()), [ui::tag(t("Later version")).into_any_element()])
+}
+
+fn machine_row(m: &Machine, sessions: usize) -> Div {
+    let sessions = if sessions == 1 { t("1 session").to_string() } else { tf("{} sessions", &[&sessions.to_string()]) };
+    let working = if m.paused { t("Paused").to_string() } else { agents_working(m) };
+    let hint = format!("{}, {sessions}", size_label(m.vcpus, m.mem_mib));
+    row(m.name.clone(), Some(&hint), div().flex().items_center().gap(px(8.)).children(seats::seats(m, false)).child(note(working)))
+}
+
 impl Settings {
     pub(super) fn sandboxes_page(&mut self, cx: &mut Context<Self>) -> Div {
-        let providers = self.setting_group(Section::Sandboxes, "Providers", cx);
-        let sizes = picks_size(self.side.sandbox.account.as_ref()).then(|| self.setting_group(Section::Sandboxes, "New sandboxes", cx)).flatten();
-        let foot = footnote(tf(
-            "Sandboxes pause after 10 idle minutes and are deleted after 12 idle hours.\nOne with work you haven\u{2019}t pushed is kept. Your sign-ins on {} aren\u{2019}t copied to them.",
+        let ready = self.side.sandbox.just_ready.then(|| self.ready_card(cx));
+        let provider = self.setting_group(Section::Sandboxes, PROVIDER, cx);
+        let sign_ins = self.setting_group(Section::Sandboxes, SIGN_INS, cx);
+        let kept = footnote(tf(
+            "Zoes keeps these on {} and sends them to a machine each time it connects, so a change here reaches every machine.",
             &[t(channel::this_machine!(lower))],
         ));
-        div().flex().flex_col().gap(px(22.)).children(providers).children(sizes).child(foot)
+        let connected = self.side.sandbox.account.as_ref().is_some_and(|a| a.connected);
+        let machines = connected.then(|| self.sandbox_machines(cx));
+        div().flex().flex_col().gap(px(22.)).children(ready).children(provider).children(sign_ins).child(kept).children(machines.into_iter().flatten())
     }
 
-    fn sandbox_button(&self, id: &'static str, v: ui::Variant, label: &'static str, act: SandboxAct, cx: &mut Context<Self>) -> AnyElement {
+    pub(super) fn sandbox_progress(&self) -> Option<AnyElement> {
+        progress(self.side.sandbox.account.as_ref()).map(note)
+    }
+
+    fn sandbox_machines(&mut self, cx: &mut Context<Self>) -> [Div; 2] {
+        let side = &self.side.sandbox;
+        let mut rows: Vec<Div> = side.machines.iter().map(|(m, sessions)| machine_row(m, *sessions)).collect();
+        let size = picks_size(side.account.as_ref()).then(|| ROWS.iter().find(|r| r.group == MACHINES)).flatten();
+        rows.extend(size.map(|r| self.sandbox_size_row(r, cx)));
+        if rows.is_empty() {
+            rows.push(row(t("None yet"), Some("The first session makes one."), div()));
+        }
+        let foot = footnote(t(
+            "A machine pauses after 10 idle minutes. It\u{2019}s deleted when its last session closes, or after 12 idle hours if everything is pushed.",
+        ));
+        [titled(MACHINES, card(rows)), foot]
+    }
+
+    fn ready_card(&self, cx: &mut Context<Self>) -> Div {
+        let label = if self.back_to() == Screen::Sessions { "Use it for your session" } else { "Start a session" };
+        let go = self.sandbox_button("sandbox-use", ui::Variant::Primary, label, SandboxAct::Use, cx);
+        let line = t("It\u{2019}s in the machine list when you start a session.");
+        card(vec![tiled_row(icon("circle-check", 18., SUCCESS_TEXT), t("Instabox is ready"), line, [go])])
+    }
+
+    fn sandbox_button(&self, id: impl Into<ElementId>, v: ui::Variant, label: &'static str, act: SandboxAct, cx: &mut Context<Self>) -> AnyElement {
         small(id, v, t(label)).on_click(cx.listener(move |_, _: &ClickEvent, _, cx| cx.emit(SettingsEvent::Sandbox(act.clone())))).into_any_element()
     }
 
-    fn instabox_row(&mut self, cx: &mut Context<Self>) -> Div {
-        let side = &self.side.sandbox;
+    fn part_row(&mut self, part: Part, cx: &mut Context<Self>) -> Div {
+        let (side, w) = (&self.side.sandbox, words(part));
         let account = side.account.as_ref();
-        let name = account.filter(|a| a.connected).and_then(|a| a.name.clone());
-        let connected = || name.clone().unwrap_or_else(|| t("Connected").into());
-        let stage = stage(side.offered, account);
-        let (line, controls): (String, Vec<AnyElement>) = match stage {
-            Stage::Unsupported => (t(OLD_SERVICE).into(), vec![]),
-            Stage::Checking => (t(NO_ACCOUNT).into(), vec![note(t("Checking\u{2026}"))]),
-            Stage::AddKey => {
-                let add = small("sandbox-add-key", ui::Variant::Secondary, t("Add API key")).on_click(cx.listener(|this, _: &ClickEvent, window, cx| {
-                    this.sandbox_key = true;
-                    let key = this.side.sandbox.key.clone();
-                    key.into_iter().for_each(|k| k.update(cx, |k, cx| k.focus(window, cx)));
-                    cx.notify();
-                }));
-                (t(NO_ACCOUNT).into(), if self.sandbox_key { vec![] } else { vec![add.into_any_element()] })
+        let open = side.form == Some(part);
+        let done = part.done(account);
+        let github = account.and_then(|a| a.github.as_ref()).filter(|_| part == Part::Github);
+        let line = |text: &str| div().child(text.to_string());
+        let (title, line) = match (part, github) {
+            _ if !side.offered => (w.name.to_string(), line(t(if part == Part::Key { OLD_SERVICE } else { w.hint }))),
+            (_, Some(g)) => {
+                let (name, about, warns) = github_lines(g);
+                (name, line(&about).when(warns, |d| d.text_color(WAITING_TEXT)))
             }
-            Stage::SignIns => (tf("{} \u{b7} finish signing in below.", &[&connected()]), vec![self.instabox_more(cx)]),
-            Stage::Ready => (t(SIGN_INS).into(), vec![ready_tag().into_any_element(), self.instabox_more(cx)]),
+            (Part::Key, _) if done && account.is_some_and(|a| a.free) => (w.name.to_string(), line(t("Free plan, one machine at a time."))),
+            _ => (w.name.to_string(), line(t(w.hint))),
         };
-        let head = tiled_row(icon_tile("cloud"), "Instabox", line, controls);
-        let under: Vec<Div> = match stage {
-            Stage::AddKey if self.sandbox_key => vec![self.key_form(cx)],
-            Stage::SignIns => [Login::Claude, Login::Github].map(|l| self.login_row(l, cx)).into(),
-            _ => vec![],
+        let controls = match () {
+            _ if !side.offered => vec![],
+            _ if account.is_none() => vec![note(t("Checking\u{2026}"))],
+            _ if open => self.form_controls(w.anchor, cx),
+            _ if done => vec![ui::tag(t(w.done)).gap(px(6.)).child(ui::dot(6., SUCCESS)).into_any_element(), self.part_more(part, &w, cx)],
+            _ => {
+                let leads = side.form.is_none() && next_part(account) == Some(part);
+                let v = if leads { ui::Variant::Primary } else { ui::Variant::Secondary };
+                vec![self.sandbox_button(SharedString::from(format!("sandbox-{}", w.id)), v, w.begin, SandboxAct::Open(part), cx)]
+            }
         };
-        let side = &self.side.sandbox;
-        let error =
-            side.error.clone().filter(|_| stage != Stage::AddKey).map(|e| div().pl(px(54.)).pr(px(14.)).pb(px(10.)).child(form_error("sandbox-error", e)));
-        div().flex().flex_col().child(head).children(under).children(error)
+        let picture = github.and(side.avatar.clone()).map(|p| img(p).size(px(28.)).flex_none().rounded_full().into_any_element());
+        let tile = picture.unwrap_or_else(|| icon_tile(w.glyph).into_any_element());
+        let form = open.then(|| self.part_form(part, w.save, cx));
+        let error = side.error.clone().filter(|_| part == Part::Key && side.form.is_none());
+        let error = error.map(|e| div().pl(px(54.)).pr(px(14.)).pb(px(10.)).child(form_error("sandbox-error", e)));
+        div().flex().flex_col().child(tiled_row(tile, title, line, controls)).children(form).children(error)
     }
 
-    fn instabox_more(&self, cx: &mut Context<Self>) -> AnyElement {
-        let disconnect = Item::new("Disconnect", |this, cx| {
-            this.menu = None;
-            this.sandbox_key = false;
-            cx.emit(SettingsEvent::Sandbox(SandboxAct::Disconnect));
-            cx.notify();
-        })
-        .danger();
-        more(0, "instabox".into(), "Instabox", vec![disconnect], self, cx).into_any_element()
-    }
-
-    fn key_form(&self, cx: &mut Context<Self>) -> Div {
-        let side = &self.side.sandbox;
-        let Some(key) = &side.key else { return div() };
-        let connect = if side.busy == Some(Ask::Connect) {
-            small("sandbox-connect", ui::Variant::Primary, t("Checking\u{2026}")).opacity(0.6).cursor_default().into_any_element()
+    fn form_controls(&self, anchor: &str, cx: &mut Context<Self>) -> Vec<AnyElement> {
+        let url = format!("{DOCS}#{anchor}");
+        let docs = small("sandbox-docs", ui::Variant::Ghost, t("Docs"))
+            .child(icon("external", 11., TEXT_3))
+            .on_click(cx.listener(move |_, _: &ClickEvent, _, cx| cx.emit(SettingsEvent::OpenUrl(url.clone()))));
+        let cancel = if self.side.sandbox.checking {
+            small("sandbox-cancel", ui::Variant::Ghost, t("Cancel")).opacity(0.42).cursor_default().into_any_element()
         } else {
-            self.sandbox_button("sandbox-connect", ui::Variant::Primary, "Connect", SandboxAct::Connect, cx)
+            self.sandbox_button("sandbox-cancel", ui::Variant::Ghost, "Cancel", SandboxAct::Cancel, cx)
         };
-        let cancel = small("sandbox-cancel-key", ui::Variant::Ghost, t("Cancel")).on_click(cx.listener(|this, _: &ClickEvent, _, cx| {
-            this.sandbox_key = false;
-            cx.emit(SettingsEvent::Sandbox(SandboxAct::ClearKey));
-            cx.notify();
-        }));
-        let field = div().flex().items_center().gap(px(8.)).child(div().flex_1().child(input(key, true, self.has_focus(key, cx)))).child(cancel).child(connect);
-        let error = side.error.clone().map(|e| form_error("sandbox-key-error", e));
-        div().pl(px(54.)).pr(px(14.)).pb(px(12.)).flex().flex_col().gap(px(8.)).child(field).children(error)
+        vec![docs.into_any_element(), cancel]
     }
 
-    /// Claude Code's or GitHub's sign-in, kept for every sandbox.
-    fn login_row(&self, login: Login, cx: &mut Context<Self>) -> Div {
+    fn part_form(&self, part: Part, save: &'static str, cx: &mut Context<Self>) -> Div {
         let side = &self.side.sandbox;
-        let signed_in = side.account.as_ref().is_some_and(|a| match login {
-            Login::Claude => a.claude,
-            Login::Github => a.github,
-        });
-        let (id, hint) = match login {
-            Login::Claude => ("sandbox-claude", "So the agent can run."),
-            Login::Github => ("sandbox-github", "To copy your code, push and open pull requests."),
-        };
-        let page = side.page.as_ref();
-        let controls: Vec<AnyElement> = if signed_in {
-            vec![note(t("Signed in")), icon("check", 13., SUCCESS).into_any_element()]
-        } else if side.busy == Some(Ask::SignIn(login)) {
-            let code = page.and_then(|p| p.code.clone()).map(|c| {
-                let copied = c.clone();
-                ui::tag(c)
-                    .id("sandbox-code")
-                    .font_family(MONO)
-                    .cursor_pointer()
-                    .on_click(move |_, _, cx| cx.write_to_clipboard(ClipboardItem::new_string(copied.clone())))
-                    .into_any_element()
-            });
-            let again = page.map(|_| self.sandbox_button("sandbox-open-again", ui::Variant::Ghost, "Open again", SandboxAct::OpenAgain, cx));
-            let waiting = code.is_none().then(|| note(t(if page.is_some() { "Waiting for your browser…" } else { "Opening browser\u{2026}" })));
-            let cancel = self.sandbox_button("sandbox-cancel", ui::Variant::Ghost, "Cancel", SandboxAct::CancelSignIn, cx);
-            [waiting, code, again, Some(cancel)].into_iter().flatten().collect()
+        let Some(field) = &side.field else { return div() };
+        let over = part == Part::Claude && !side.wants_code && !side.checking;
+        let button = if side.checking {
+            small("sandbox-save", ui::Variant::Primary, t("Checking")).opacity(0.6).cursor_default().into_any_element()
+        } else if over {
+            self.sandbox_button("sandbox-claude-again", ui::Variant::Primary, "Open claude.ai again", SandboxAct::Open(Part::Claude), cx)
         } else {
-            vec![self.sandbox_button(id, ui::Variant::Secondary, "Sign in", SandboxAct::SignIn(login), cx)]
+            self.sandbox_button("sandbox-save", ui::Variant::Primary, save, SandboxAct::Save, cx)
         };
-        let line =
-            if page.is_some_and(|p| p.code.is_some()) && side.busy == Some(Ask::SignIn(login)) { "Type this code on the page that opened." } else { hint };
-        let text = div()
-            .flex_1()
-            .min_w_0()
-            .child(div().text_size(px(13.)).line_height(px(18.)).text_color(TEXT).child(login_name(login)))
-            .child(div().text_size(px(12.)).line_height(px(16.)).text_color(TEXT_3).child(t(line)));
-        div()
-            .ml(px(54.))
-            .pr(px(14.))
-            .py(px(8.))
-            .flex()
-            .items_center()
-            .gap(px(12.))
-            .border_t(px(0.5))
-            .border_color(SEPARATOR)
-            .child(text)
-            .child(div().flex().flex_none().items_center().gap(px(8.)).children(controls))
+        let line = div().flex().items_center().gap(px(8.)).child(div().flex_1().child(input(field, true, self.has_focus(field, cx)))).child(button);
+        let error = side.error.clone().map(|e| form_error("sandbox-form-error", e));
+        div().pl(px(54.)).pr(px(14.)).pb(px(12.)).flex().flex_col().gap(px(8.)).child(line).children(error)
+    }
+
+    fn part_more(&self, part: Part, w: &Words, cx: &mut Context<Self>) -> AnyElement {
+        let press = |act: SandboxAct| {
+            move |this: &mut Settings, cx: &mut Context<Settings>| {
+                this.menu = None;
+                cx.emit(SettingsEvent::Sandbox(act.clone()));
+                cx.notify();
+            }
+        };
+        let items = vec![Item::new(w.again, press(SandboxAct::Open(part))), Item::new(w.forget, press(SandboxAct::Forget(part))).danger()];
+        more(part as usize, format!("sandbox-{}", w.id), w.name, items, self, cx).into_any_element()
     }
 
     fn sandbox_size_row(&mut self, setting: &'static Setting, cx: &mut Context<Self>) -> Div {
@@ -198,17 +261,29 @@ impl Settings {
 
 #[cfg(test)]
 mod tests {
-    use super::{Stage, picks_size, stage};
-    use agents::sandbox::{Account, Size};
+    use super::{github_lines, next_part, picks_size, progress};
+    use crate::sandbox::Part;
+    use agents::sandbox::{Account, Github, Size};
 
     #[test]
-    fn instabox_asks_for_a_key_then_both_sign_ins_then_is_ready() {
-        assert_eq!(stage(false, None), Stage::Unsupported);
-        assert_eq!(stage(true, None), Stage::Checking);
-        assert_eq!(stage(true, Some(&Account::default())), Stage::AddKey);
-        let half = Account { connected: true, claude: true, ..Account::default() };
-        assert_eq!(stage(true, Some(&half)), Stage::SignIns);
-        assert_eq!(stage(true, Some(&Account { github: true, ..half })), Stage::Ready);
+    fn the_setup_leads_through_the_key_then_both_sign_ins() {
+        let mut a = Account::default();
+        assert_eq!((next_part(Some(&a)), progress(Some(&a)).as_deref()), (Some(Part::Key), Some("0 of 3 steps done")));
+        (a.connected, a.github) = (true, Some(Github::default()));
+        assert_eq!((next_part(Some(&a)), progress(Some(&a)).as_deref()), (Some(Part::Claude), Some("2 of 3 steps done")));
+        a.claude = true;
+        assert_eq!((next_part(Some(&a)), progress(Some(&a)), progress(None)), (None, None, None));
+    }
+
+    #[test]
+    fn a_github_token_says_whose_it_is_and_warns_when_it_never_expires() {
+        let mut g = Github { login: "octo".into(), name: Some("Octo Dev".into()), expires: Some(1_806_000_000_000), ..Github::default() };
+        let (name, line, warns) = github_lines(&g);
+        assert_eq!((name.as_str(), warns), ("Octo Dev @octo", false));
+        assert!(line.starts_with("Token expires ") && line.ends_with("2027"), "{line}");
+        (g.name, g.expires) = (None, None);
+        let (name, _, warns) = github_lines(&g);
+        assert_eq!((name.as_str(), warns), ("@octo", true));
     }
 
     #[test]

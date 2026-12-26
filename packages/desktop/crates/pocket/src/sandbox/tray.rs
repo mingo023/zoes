@@ -1,8 +1,9 @@
-//! What the composer's tray says of a sandbox: how its start goes, that it is paused, or that it is gone.
+//! What the composer's tray says of a session on a shared machine: how its start goes, that the machine is paused, or gone.
 
+use super::state::{Wait, needs_login};
 use super::{Act, work_line};
 use agents::hosts::Link;
-use agents::sandbox::{AGENT_LOGIN, Sandbox, State, Step};
+use agents::sandbox::{Sandbox, State, Step};
 use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::*;
 use i18n::{t, tf};
@@ -36,52 +37,70 @@ pub(crate) struct Tray {
 const STEPS: [Step; 4] = [Step::Creating, Step::SigningIn, Step::Copying, Step::Launching];
 
 pub(crate) struct Names {
+    pub machine: String,
     pub project: String,
     pub agent: String,
 }
 
-fn steps(s: &Sandbox, names: &Names) -> Steps {
+fn steps(s: &Sandbox, link: Option<&Link>, names: &Names) -> Steps {
+    let to = match (&s.host, link) {
+        (None, _) => "Creating {}",
+        (_, Some(Link::Asleep | Link::Waking)) => "Waking {}",
+        _ => "Connecting to {}",
+    };
     let name = |step| match step {
-        Step::Creating => t("Creating the machine").to_string(),
-        Step::SigningIn => t("Signing in").to_string(),
-        Step::Copying => tf("Copying {}", &[&names.project]),
+        Step::Creating => tf(to, &[&names.machine]),
+        Step::SigningIn => t("Sending your sign-ins").to_string(),
+        Step::Copying => tf("Cloning {}", &[&names.project]),
         Step::Launching => tf("Starting {}", &[&names.agent]),
     };
     Steps { names: STEPS.map(name), at: STEPS.iter().position(|step| Some(*step) == s.step).unwrap_or(0) }
 }
 
-/// The tray over the composer of `s`'s session, or of the page that stands in for one not `listed` yet; none while the
-/// sandbox just runs.
-pub(crate) fn tray(s: &Sandbox, link: Option<&Link>, names: &Names, listed: bool, waits: bool, deleting: bool) -> Option<Tray> {
+/// The tray over the composer of the session `s`, or of the page that stands in for one not `listed` yet; none while it
+/// just runs.
+pub(crate) fn tray(s: &Sandbox, link: Option<&Link>, names: &Names, listed: bool, wait: Option<Wait>) -> Option<Tray> {
     let request = || s.request.clone();
-    let plain = |mark, title: &str, line: String| Tray { mark, title: t(title).into(), line, steps: None, buttons: Vec::new(), dismiss: None };
-    if deleting {
-        return Some(plain(Mark::Spinner, "Deleting sandbox", String::new()));
-    }
+    let on = |title: &str| tf(title, &[&names.machine]);
+    let plain = |mark, title: String, line: String| Tray { mark, title, line, steps: None, buttons: Vec::new(), dismiss: None };
     let host = s.host.clone().unwrap_or_default();
+    match wait {
+        Some(Wait::Close) => return Some(plain(Mark::Spinner, t("Closing session").into(), String::new())),
+        Some(Wait::Push) => {
+            return Some(Tray {
+                buttons: vec![(t("Keep it open").into(), Act::StayOpen(request()))],
+                ..plain(Mark::Spinner, t("Pushing, then closing").into(), t("It stays open if anything is left").into())
+            });
+        }
+        Some(Wait::Browser) => {
+            return Some(plain(Mark::Spinner, t("Waiting for your browser…").into(), tf("Finish signing in to {}", &[&names.agent])));
+        }
+        None => {}
+    }
     Some(match s.state {
         State::Starting => {
-            let steps = steps(s, names);
+            let steps = steps(s, link, names);
             let line = format!("{} \u{b7} {}", steps.names[steps.at], tf("{} of {}", &[&(steps.at + 1).to_string(), &STEPS.len().to_string()]));
-            Tray { steps: Some(steps), ..plain(Mark::Spinner, "Starting sandbox", line) }
+            Tray { steps: Some(steps), ..plain(Mark::Spinner, on("Starting on {}"), line) }
         }
-        State::Failed if waits => plain(Mark::Spinner, "Waiting for your browser…", tf("Finish signing in to {}", &[&names.agent])),
         State::Failed => {
-            let go = if s.code.as_deref() == Some(AGENT_LOGIN) {
-                (tf("Sign in to {}", &[&names.agent]), Act::SignIn(request()))
+            let (mark, title, go) = if needs_login(s) {
+                (Mark::Icon("info"), on("{} needs a sign-in"), (tf("Sign in to {}", &[&names.agent]), Act::SignIn(request())))
             } else {
-                (t("Try again").into(), Act::Retry(request()))
+                (Mark::Failed, on("Couldn\u{2019}t start on {}"), (t("Try again").into(), Act::Retry(request())))
             };
-            let title = if s.code.is_some() { "Sandbox needs a sign-in" } else { "Couldn\u{2019}t start the sandbox" };
-            let mark = if s.code.is_some() { Mark::Icon("info") } else { Mark::Failed };
-            Tray { buttons: vec![(t("Delete").into(), Act::Delete(request())), go], ..plain(mark, title, s.reason.clone().unwrap_or_default()) }
+            Tray { buttons: vec![(t("Close").into(), Act::Close(request())), go], ..plain(mark, title, s.reason.clone().unwrap_or_default()) }
         }
         State::Deleted => Tray {
-            buttons: vec![(t("Continue in a new sandbox").into(), Act::Again(request()))],
+            buttons: vec![(t("Continue in a new session").into(), Act::Again(request()))],
             dismiss: Some(Act::Dismiss(request())),
-            ..plain(Mark::Icon("package"), "Sandbox deleted", s.reason.clone().unwrap_or_else(|| t("Idle for 12 hours, with nothing left to push").into()))
+            ..plain(
+                Mark::Icon("cloud"),
+                t("Machine deleted").into(),
+                s.reason.clone().unwrap_or_else(|| t("Idle for 12 hours, with nothing left to push").into()),
+            )
         },
-        State::Started if link == Some(&Link::Waking) => plain(Mark::Spinner, "Waking sandbox", t("Your code is as you left it").into()),
+        State::Started if link == Some(&Link::Waking) => plain(Mark::Spinner, on("Waking {}"), t("Your code is as you left it").into()),
         State::Started if s.kept => {
             let work = s.work.and_then(work_line);
             let line = work.map_or_else(
@@ -92,13 +111,13 @@ pub(crate) fn tray(s: &Sandbox, link: Option<&Link>, names: &Names, listed: bool
                 Some(agent) => (t("Push").into(), Act::Push(agent)),
                 None => (t("Wake now").into(), Act::Wake(host)),
             };
-            Tray { buttons: vec![(t("Delete").into(), Act::Delete(request())), go], ..plain(Mark::Icon("moon"), "Sandbox kept", line) }
+            Tray { buttons: vec![(t("Close").into(), Act::Close(request())), go], ..plain(Mark::Icon("moon"), on("{} is kept"), line) }
         }
         State::Started if link == Some(&Link::Asleep) => Tray {
             buttons: vec![(t("Wake now").into(), Act::Wake(host))],
-            ..plain(Mark::Icon("moon"), "Sandbox paused", if listed { t("Your next message wakes it").into() } else { String::new() })
+            ..plain(Mark::Icon("moon"), on("{} is paused"), if listed { t("Your next message wakes it").into() } else { String::new() })
         },
-        State::Started if !listed => plain(Mark::Spinner, "Opening sandbox", t("Connecting to its session").into()),
+        State::Started if !listed => plain(Mark::Spinner, t("Opening the session").into(), on("Connecting to {}")),
         State::Started => return None,
     })
 }
@@ -169,13 +188,13 @@ pub(crate) fn view(
 
 #[cfg(test)]
 mod tests {
-    use super::{Mark, Names, Tray, tray};
+    use super::{Mark, Names, Tray, Wait, tray};
     use crate::sandbox::Act;
     use agents::hosts::Link;
     use agents::sandbox::{AGENT_LOGIN, Sandbox, State, Step, Work};
 
     fn names() -> Names {
-        Names { project: "app".into(), agent: "Claude Code".into() }
+        Names { machine: "zoes-1".into(), project: "app".into(), agent: "Claude Code".into() }
     }
 
     fn started() -> Sandbox {
@@ -183,7 +202,7 @@ mod tests {
     }
 
     fn shown(s: &Sandbox, link: Option<Link>) -> Option<Tray> {
-        tray(s, link.as_ref(), &names(), true, false, false)
+        tray(s, link.as_ref(), &names(), true, None)
     }
 
     fn online() -> Link {
@@ -198,8 +217,17 @@ mod tests {
     fn a_start_names_the_step_it_is_at() {
         let s = Sandbox { step: Some(Step::Copying), ..Sandbox::default() };
         let t = shown(&s, None).unwrap();
-        assert_eq!((t.mark, t.line.as_str()), (Mark::Spinner, "Copying app \u{b7} 3 of 4"));
+        assert_eq!((t.mark, t.line.as_str()), (Mark::Spinner, "Cloning app \u{b7} 3 of 4"));
         assert_eq!(t.steps.unwrap().names[3], "Starting Claude Code");
+    }
+
+    #[test]
+    fn a_start_makes_wakes_or_joins_its_machine_first() {
+        let first =
+            |host: Option<&str>, link| shown(&Sandbox { host: host.map(Into::into), ..Sandbox::default() }, link).unwrap().steps.unwrap().names[0].clone();
+        assert_eq!(first(None, None), "Creating zoes-1");
+        assert_eq!(first(Some("h"), Some(Link::Waking)), "Waking zoes-1");
+        assert_eq!(first(Some("h"), Some(online())), "Connecting to zoes-1");
     }
 
     #[test]
@@ -207,43 +235,45 @@ mod tests {
         let s = Sandbox { state: State::Failed, reason: Some("Instabox has no room".into()), ..started() };
         let t = shown(&s, None).unwrap();
         assert_eq!((t.mark, t.line.as_str()), (Mark::Failed, "Instabox has no room"));
-        assert_eq!(acts(&t), [Act::Delete("r1".into()), Act::Retry("r1".into())]);
+        assert_eq!(acts(&t), [Act::Close("r1".into()), Act::Retry("r1".into())]);
     }
 
     #[test]
     fn a_start_that_needs_the_agents_sign_in_offers_that_until_the_browser_has_it() {
         let s = Sandbox { state: State::Failed, code: Some(AGENT_LOGIN.into()), ..started() };
-        assert_eq!(acts(&shown(&s, None).unwrap()), [Act::Delete("r1".into()), Act::SignIn("r1".into())]);
-        assert_eq!(tray(&s, None, &names(), false, true, false).unwrap().title, "Waiting for your browser…");
+        assert_eq!(acts(&shown(&s, None).unwrap()), [Act::Close("r1".into()), Act::SignIn("r1".into())]);
+        assert_eq!(tray(&s, None, &names(), false, Some(Wait::Browser)).unwrap().title, "Waiting for your browser…");
     }
 
     #[test]
-    fn a_running_sandbox_has_no_tray_and_a_paused_one_offers_to_wake() {
+    fn a_running_machine_has_no_tray_and_a_paused_one_offers_to_wake() {
         assert_eq!(shown(&started(), Some(online())), None);
         let t = shown(&started(), Some(Link::Asleep)).unwrap();
-        assert_eq!((t.title.as_str(), acts(&t)), ("Sandbox paused", vec![Act::Wake("h".into())]));
+        assert_eq!((t.title.as_str(), acts(&t)), ("zoes-1 is paused", vec![Act::Wake("h".into())]));
         assert_eq!(shown(&started(), Some(Link::Waking)).unwrap().buttons, []);
     }
 
     #[test]
-    fn a_kept_sandbox_counts_its_work_and_offers_to_push_it() {
+    fn a_kept_machine_counts_its_work_and_offers_to_push_it() {
         let s = Sandbox { kept: true, work: Some(Work { files: 1, commits: 2 }), ..started() };
         let t = shown(&s, Some(Link::Asleep)).unwrap();
-        assert_eq!(t.line, "2 commits and 1 changed file not pushed after 12 hours idle");
-        assert_eq!(acts(&t), [Act::Delete("r1".into()), Act::Push("h/a1".into())]);
-        let unlisted = tray(&s, Some(&Link::Asleep), &names(), false, false, false).unwrap();
+        assert_eq!((t.title.as_str(), t.line.as_str()), ("zoes-1 is kept", "2 commits and 1 changed file not pushed after 12 hours idle"));
+        assert_eq!(acts(&t), [Act::Close("r1".into()), Act::Push("h/a1".into())]);
+        let unlisted = tray(&s, Some(&Link::Asleep), &names(), false, None).unwrap();
         assert_eq!(acts(&unlisted)[1], Act::Wake("h".into()), "its session can't take a message yet");
         assert!(shown(&Sandbox { work: None, ..s }, None).unwrap().line.contains("couldn\u{2019}t check"));
     }
 
     #[test]
-    fn a_deleted_sandbox_offers_a_new_one_and_can_be_dismissed() {
+    fn a_deleted_machine_offers_a_new_session_and_can_be_dismissed() {
         let t = shown(&Sandbox { state: State::Deleted, ..started() }, None).unwrap();
         assert_eq!((acts(&t), t.dismiss), (vec![Act::Again("r1".into())], Some(Act::Dismiss("r1".into()))));
     }
 
     #[test]
-    fn a_sandbox_being_deleted_says_only_that() {
-        assert_eq!(tray(&started(), None, &names(), true, false, true).unwrap().title, "Deleting sandbox");
+    fn a_session_closing_says_only_that_and_one_pushing_first_can_stay_open() {
+        let waits = |w| tray(&started(), None, &names(), true, Some(w)).unwrap();
+        assert_eq!((waits(Wait::Close).title.as_str(), waits(Wait::Close).buttons), ("Closing session", vec![]));
+        assert_eq!(acts(&waits(Wait::Push)), [Act::StayOpen("r1".into())]);
     }
 }

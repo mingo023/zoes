@@ -307,6 +307,7 @@ impl Desktop {
         }
         self.activity_changed(cx);
         self.sync_alerts(cx);
+        self.follow_pushes();
         if !self.capturing {
             self.alerts.badge.show(&self.agents.list, self.store.notifications.badge, &quiet_done(&self.agents));
             self.chime(connected, cx);

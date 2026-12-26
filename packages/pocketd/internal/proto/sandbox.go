@@ -113,7 +113,7 @@ func NewSandboxAccount(id string) SandboxAccount {
 }
 
 // SandboxClaude answers sandbox.claude: the page the user opens in a browser, whose code goes back in
-// sandbox.claude.code. The sign-in ends in a sandbox.account push, or an error with this request's id.
+// sandbox.claude.code. The sign-in ends in another answer to the same request: a sandbox.account, or an error.
 type SandboxClaude struct {
 	Type string `json:"type"`
 	ID   string `json:"id"`
@@ -130,11 +130,12 @@ type SandboxWork struct {
 
 // Sandbox is one session on a machine. RequestID is the sandbox.start that made it. Step is set while it starts or once
 // that failed, with Reason and Code saying why; a deleted one's Reason is set when its machine wasn't deleted for being
-// idle. HostID is the linked host its machine is and Machine that one's name, both missing before it is made and once it
-// is deleted, AgentID its session there, as this machine tags it, and Project the folder here it was started from. Since
-// is when the machine began to run, 0 while paused. Work is what closing the session would lose: what its worktree
-// holds, or all the machine does when no other session is on it. It is missing while nobody knows. Kept is a machine
-// idle for long enough to delete that this session's Work keeps.
+// idle. Machine is its machine's name and HostID the linked host that machine is, missing until it is made; both are
+// missing once it is deleted. AgentID is its session there, as this machine tags it, and Project the folder here it was
+// started from. Folder is that project's copy on the machine and Worktree where the session works there, once known.
+// Since is when the machine began to run, 0 while paused. Work is what closing the session would lose: what its
+// worktree holds, or all the machine does when no other session is on it. It is missing while nobody knows. Kept is a
+// machine idle for long enough to delete that this session's Work keeps.
 type Sandbox struct {
 	RequestID string       `json:"requestId"`
 	State     string       `json:"state"`
@@ -145,6 +146,8 @@ type Sandbox struct {
 	Machine   string       `json:"machine,omitempty"`
 	AgentID   string       `json:"agentId,omitempty"`
 	Project   string       `json:"project"`
+	Folder    string       `json:"folder,omitempty"`
+	Worktree  string       `json:"worktree,omitempty"`
 	Branch    string       `json:"branch,omitempty"`
 	Provider  string       `json:"provider"`
 	Prompt    string       `json:"prompt,omitempty"`

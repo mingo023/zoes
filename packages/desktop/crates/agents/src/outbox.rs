@@ -544,13 +544,25 @@ impl Outbox {
         self.sandbox(json!({"type": "sandbox.disconnect"}))
     }
 
-    /// Answered with the address to open in the browser; a `sandbox.account` push follows when the sign-in ends.
-    pub fn sandbox_signin(&self, login: Login) -> String {
-        self.sandbox(json!({"type": "sandbox.signin", "provider": login.wire()}))
+    /// Answered with the page that gives a code, then with the account or an error when the sign-in ends.
+    pub fn sandbox_claude(&self) -> String {
+        self.sandbox(json!({"type": "sandbox.claude"}))
     }
 
-    pub fn sandbox_signin_cancel(&self) -> String {
-        self.sandbox(json!({"type": "sandbox.signin.cancel"}))
+    pub fn sandbox_claude_code(&self, code: &str) -> String {
+        self.sandbox(json!({"type": "sandbox.claude.code", "code": code}))
+    }
+
+    pub fn sandbox_github(&self, token: &str) -> String {
+        self.sandbox(json!({"type": "sandbox.github", "token": token}))
+    }
+
+    pub fn sandbox_sign_out(&self, login: Login) -> String {
+        self.sandbox(json!({"type": "sandbox.signout", "provider": login.wire()}))
+    }
+
+    pub fn sandbox_claude_cancel(&self) -> String {
+        self.sandbox(json!({"type": "sandbox.claude.cancel"}))
     }
 
     pub fn sandbox_size(&self, vcpus: u32, mem_mib: u32) -> String {
@@ -581,10 +593,6 @@ impl Outbox {
 
     pub fn host_wake(&self, host_id: &str) -> String {
         self.sandbox(json!({"type": "host.wake", "hostId": host_id}))
-    }
-
-    pub fn host_sleep(&self, host_id: &str) -> String {
-        self.sandbox(json!({"type": "host.sleep", "hostId": host_id}))
     }
 
     pub fn host_agent_login(&self, host_id: &str, provider: &str) -> String {

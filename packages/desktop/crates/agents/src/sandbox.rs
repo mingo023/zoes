@@ -1,5 +1,5 @@
-//! Sandboxes: a cloud machine this Mac's pocketd makes for one session and deletes with it, as its `sandbox.*` messages
-//! carry it.
+//! Sandboxes: sessions on cloud machines this Mac's pocketd makes, which they share, as its `sandbox.*` messages carry
+//! them.
 
 use crate::Event;
 use serde::Deserialize;
@@ -9,16 +9,15 @@ pub(crate) const SANDBOX: &str = "sandbox-";
 /// The error code of a start that waits for the agent to be signed in on the sandbox itself.
 pub const AGENT_LOGIN: &str = "agent_login";
 
-/// The account sandboxes are made on, and whether new ones sign in to Claude and GitHub.
+/// The account machines are made on, and what they are signed in to.
 #[derive(Deserialize, Clone, Debug, Default, PartialEq)]
 #[serde(default)]
 pub struct Account {
     pub connected: bool,
-    pub name: Option<String>,
-    /// Pays nothing and has room for one sandbox.
+    /// Pays nothing and may have one machine.
     pub free: bool,
     pub claude: bool,
-    pub github: bool,
+    pub github: Option<Github>,
     pub sizes: Vec<Size>,
 }
 
@@ -28,7 +27,18 @@ impl Account {
     }
 }
 
-/// `hourly` is dollars while it runs; `chosen` is the size new sandboxes get.
+/// Whose GitHub token machines are sent.
+#[derive(Deserialize, Clone, Debug, Default, PartialEq)]
+#[serde(default)]
+pub struct Github {
+    pub login: String,
+    pub name: Option<String>,
+    pub avatar: Option<String>,
+    /// In milliseconds; None for never.
+    pub expires: Option<i64>,
+}
+
+/// `hourly` is dollars while it runs; `chosen` is the size new machines get.
 #[derive(Deserialize, Clone, Copy, Debug, Default, PartialEq)]
 #[serde(rename_all = "camelCase")]
 pub struct Size {
@@ -40,7 +50,7 @@ pub struct Size {
     pub chosen: bool,
 }
 
-/// The logins new sandboxes share.
+/// The logins machines are sent.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Login {
     Claude,
@@ -48,10 +58,6 @@ pub enum Login {
 }
 
 impl Login {
-    fn from_wire(s: &str) -> Option<Self> {
-        [Login::Claude, Login::Github].into_iter().find(|l| l.wire() == s)
-    }
-
     pub(crate) fn wire(self) -> &'static str {
         match self {
             Login::Claude => "claude",
@@ -82,14 +88,14 @@ pub enum Step {
     Launching,
 }
 
-/// What a sandbox holds that is on no remote.
+/// What a machine or a session's worktree holds that is on no remote.
 #[derive(Deserialize, Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub struct Work {
     pub files: u32,
     pub commits: u32,
 }
 
-/// One session's machine; `request` is the start that made it, `host` the linked host it is.
+/// One session on a machine; `request` is the start that made it, `host` the linked host its machine is.
 #[derive(Deserialize, Clone, Debug, Default, PartialEq)]
 #[serde(rename_all = "camelCase", default)]
 pub struct Sandbox {
@@ -101,10 +107,16 @@ pub struct Sandbox {
     pub code: Option<String>,
     #[serde(rename = "hostId")]
     pub host: Option<String>,
+    /// The machine's name.
+    pub machine: Option<String>,
     /// The session on it, by the id this Mac's pocketd gives it.
     #[serde(rename = "agentId")]
     pub agent: Option<String>,
     pub project: String,
+    /// The project's copy on the machine.
+    pub folder: Option<String>,
+    /// Where the session works on the machine.
+    pub worktree: Option<String>,
     pub branch: Option<String>,
     pub provider: String,
     pub prompt: Option<String>,
@@ -112,12 +124,57 @@ pub struct Sandbox {
     #[serde(rename = "memMiB")]
     pub mem_mib: u32,
     pub hourly: f64,
-    /// When it began to run, in milliseconds; None while it is paused.
-    pub since: Option<i64>,
-    /// None while nobody knows.
+    /// What closing it would lose; None while nobody knows.
     pub work: Option<Work>,
-    /// Idle for long enough to delete, but for its `work`.
+    /// Its machine was idle for long enough to delete, but for this `work`.
     pub kept: bool,
+}
+
+/// A machine sessions share; `seats` is how many agents may work on it at once.
+#[derive(Deserialize, Clone, Debug, Default, PartialEq)]
+#[serde(rename_all = "camelCase", default)]
+pub struct Machine {
+    /// None while it is made.
+    #[serde(rename = "hostId")]
+    pub host: Option<String>,
+    pub name: String,
+    pub vcpus: u32,
+    #[serde(rename = "memMiB")]
+    pub mem_mib: u32,
+    pub hourly: f64,
+    pub seats: u32,
+    pub working: u32,
+    pub paused: bool,
+}
+
+/// What starting a session does with the machine `Next` names.
+#[derive(Deserialize, Clone, Copy, Debug, Default, PartialEq, Eq)]
+#[serde(rename_all = "snake_case")]
+pub enum Action {
+    Join,
+    Wake,
+    #[default]
+    Make,
+    /// Nothing: it is the only machine the account may have, and has no room.
+    Full,
+}
+
+#[derive(Deserialize, Clone, Debug, Default, PartialEq)]
+pub struct Next {
+    pub action: Action,
+    pub name: String,
+}
+
+#[derive(Deserialize, Clone, Debug, Default, PartialEq)]
+pub struct Machines {
+    pub machines: Vec<Machine>,
+    pub next: Next,
+}
+
+impl Machines {
+    pub fn named(&self, name: &str) -> Option<&Machine> {
+        self.machines.iter().find(|m| m.name == name)
+    }
 }
 
 /// What pocketd says of sandboxes. A push carries an empty `request`.
@@ -127,13 +184,12 @@ pub enum Reply {
         request: String,
         account: Account,
     },
-    /// Where to sign new sandboxes in, and for GitHub the code to type there.
-    SignIn {
+    /// The page that gives the code Claude's sign-in waits for.
+    ClaudePage {
         request: String,
-        login: Login,
         url: String,
-        code: Option<String>,
     },
+    Machines(Machines),
     List(Vec<Sandbox>),
     Update {
         request: String,
@@ -162,8 +218,6 @@ struct Frame {
     id: String,
     message: Option<String>,
     url: String,
-    code: Option<String>,
-    provider: String,
     #[serde(rename = "hostId")]
     host: String,
     ok: bool,
@@ -178,7 +232,8 @@ pub(crate) fn decode(kind: &str, raw: &str) -> Option<Event> {
     let f: Frame = serde_json::from_str(raw).ok()?;
     Some(Event::Sandbox(match kind {
         "sandbox.account" => Reply::Account { request: f.id, account: serde_json::from_str(raw).ok()? },
-        "sandbox.signin" => Reply::SignIn { request: f.id, login: Login::from_wire(&f.provider)?, url: f.url, code: f.code },
+        "sandbox.claude" => Reply::ClaudePage { request: f.id, url: f.url },
+        "sandbox.machines" => Reply::Machines(serde_json::from_str(raw).ok()?),
         "sandbox.list" => Reply::List(f.sandboxes),
         "sandbox.update" => Reply::Update { request: f.id, sandbox: Box::new(f.sandbox?) },
         "host.agent_login" => Reply::AgentLogin { host: f.host, url: f.url },
@@ -210,23 +265,32 @@ mod tests {
     }
 
     #[test]
-    fn an_account_says_what_new_sandboxes_sign_in_to_and_the_size_they_get() {
+    fn an_account_says_what_machines_are_signed_in_to_and_the_size_new_ones_get() {
         let Reply::Account { request, account } = reply(golden_text!("server/sandbox_account.json")) else { panic!("no account") };
-        assert_eq!((request.as_str(), account.name.as_deref()), ("b1", Some("mingo")));
-        assert_eq!((account.connected, account.free, account.claude, account.github), (true, false, true, false));
+        assert_eq!((request.as_str(), account.connected), ("b1", true));
+        assert_eq!((account.connected, account.free, account.claude), (true, false, true));
+        let github = account.github.as_ref().unwrap();
+        assert_eq!((github.login.as_str(), github.name.as_deref(), github.expires), ("mingo", Some("Mingo"), Some(1_777_000_000_000)));
         assert_eq!(account.size(), Some(&Size { vcpus: 4, mem_mib: 8192, hourly: 0.034, chosen: true }));
         let gone = reply(golden_text!("server/sandbox_account_disconnected.json"));
         assert_eq!(gone, Reply::Account { request: "b2".into(), account: Account::default() });
     }
 
     #[test]
-    fn a_sign_in_carries_its_address_and_githubs_code() {
-        let Reply::SignIn { login, url, code, .. } = reply(golden_text!("server/sandbox_signin_claude.json")) else { panic!("no sign-in") };
-        assert_eq!((login, code), (Login::Claude, None));
-        assert!(url.starts_with("https://claude.com/cai/oauth/authorize?"));
-        let github = reply(golden_text!("server/sandbox_signin_github.json"));
-        let url = "https://github.com/login/device".to_string();
-        assert_eq!(github, Reply::SignIn { request: "s2".into(), login: Login::Github, url, code: Some("AB12-CD34".into()) });
+    fn claudes_sign_in_says_where_its_code_is() {
+        let page = reply(golden_text!("server/sandbox_claude.json"));
+        assert_eq!(page, Reply::ClaudePage { request: "s1".into(), url: "https://claude.ai/oauth/authorize?Zk3-_example".into() });
+    }
+
+    #[test]
+    fn machines_say_how_full_they_are_and_where_the_next_session_goes() {
+        let Reply::Machines(m) = reply(golden_text!("server/sandbox_machines.json")) else { panic!("no machines") };
+        assert_eq!(m.next, Next { action: Action::Join, name: "zoes-1".into() });
+        let up = m.named("zoes-1").unwrap();
+        assert_eq!((up.host.as_deref(), up.seats, up.working, up.paused), (Some("zoes-1"), 8, 2, false));
+        assert!(m.named("zoes-2").unwrap().paused);
+        let Reply::Machines(none) = reply(golden_text!("server/sandbox_machines_empty.json")) else { panic!("no machines") };
+        assert_eq!((none.machines.len(), none.next.action), (0, Action::Make));
     }
 
     #[test]
@@ -242,11 +306,12 @@ mod tests {
         assert_eq!((failed.state, failed.step, failed.code.as_deref()), (State::Failed, Some(Step::Copying), Some(AGENT_LOGIN)));
         assert_eq!(failed.reason.as_deref(), Some("Sign in to Codex on this sandbox"));
         let up = update(golden_text!("server/sandbox_update_started.json"));
-        assert_eq!((up.host.as_deref(), up.agent.as_deref()), (Some("fix-the-login"), Some("fix-the-login/a1")));
-        assert_eq!((up.state, up.since, up.work, up.kept), (State::Started, Some(1_766_000_000_000), Some(Work { files: 2, commits: 1 }), false));
+        assert_eq!((up.host.as_deref(), up.machine.as_deref(), up.agent.as_deref()), (Some("zoes-1"), Some("zoes-1"), Some("zoes-1/a1")));
+        assert_eq!((up.folder.as_deref(), up.worktree.as_deref()), (Some("/home/me/code/zoes"), Some("/home/me/.zoes/worktrees/zoes/fix-login")));
+        assert_eq!((up.state, up.work, up.kept), (State::Started, Some(Work { files: 2, commits: 1 }), false));
         assert_eq!((up.vcpus, up.mem_mib, up.hourly), (4, 8192, 0.034));
         let kept = update(golden_text!("server/sandbox_update_kept.json"));
-        assert_eq!((kept.kept, kept.since), (true, None));
+        assert!(kept.kept);
         assert_eq!(update(golden_text!("server/sandbox_update_deleted.json")).state, State::Deleted);
     }
 
@@ -288,8 +353,11 @@ mod tests {
         assert_eq!(sent(out.sandbox_status()), golden(golden_text!("client/sandbox_status.json")));
         assert_eq!(sent(out.sandbox_connect("ibk_example")), golden(golden_text!("client/sandbox_connect.json")));
         assert_eq!(sent(out.sandbox_disconnect()), golden(golden_text!("client/sandbox_disconnect.json")));
-        assert_eq!(sent(out.sandbox_signin(Login::Github)), golden(golden_text!("client/sandbox_signin.json")));
-        assert_eq!(sent(out.sandbox_signin_cancel()), golden(golden_text!("client/sandbox_signin_cancel.json")));
+        assert_eq!(sent(out.sandbox_claude()), golden(golden_text!("client/sandbox_claude.json")));
+        assert_eq!(sent(out.sandbox_claude_code("code_example#state")), golden(golden_text!("client/sandbox_claude_code.json")));
+        assert_eq!(sent(out.sandbox_claude_cancel()), golden(golden_text!("client/sandbox_claude_cancel.json")));
+        assert_eq!(sent(out.sandbox_github("github_pat_example")), golden(golden_text!("client/sandbox_github.json")));
+        assert_eq!(sent(out.sandbox_sign_out(Login::Github)), golden(golden_text!("client/sandbox_signout.json")));
         assert_eq!(sent(out.sandbox_size(2, 4096)), golden(golden_text!("client/sandbox_size.json")));
         let start = golden(golden_text!("client/sandbox_start.json"));
         assert_eq!(sent(out.sandbox_start("r1", start["spec"].clone(), None)), start);
@@ -297,7 +365,6 @@ mod tests {
         assert_eq!(sent(out.sandbox_check("r1")), golden(golden_text!("client/sandbox_check.json")));
         assert_eq!(sent(out.sandbox_delete("r1")), golden(golden_text!("client/sandbox_delete.json")));
         assert_eq!(sent(out.host_wake("cloud-1")), golden(golden_text!("client/host_wake.json")));
-        assert_eq!(sent(out.host_sleep("cloud-1")), golden(golden_text!("client/host_sleep.json")));
         assert_eq!(sent(out.host_agent_login("cloud-1", "claude")), golden(golden_text!("client/host_agent_login.json")));
         assert_eq!(sent(out.host_agent_login_cancel("cloud-1")), golden(golden_text!("client/host_agent_login_cancel.json")));
     }

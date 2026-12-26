@@ -99,7 +99,6 @@ pub(crate) enum NewFormEvent {
     CancelAgent,
     HostAction(crate::machine_notice::Action),
     SandboxSettings,
-    SandboxSize { vcpus: u32, mem_mib: u32 },
 }
 
 impl EventEmitter<NewFormEvent> for NewForm {}
@@ -136,7 +135,7 @@ struct Draft {
     taken: HashSet<String>,
     seed: usize,
     picked_checkout: Target,
-    /// The session runs in a sandbox of its own, on a new branch or the one picked; kept for the next session.
+    /// The session runs on Instabox, on a new branch or the one picked; kept for the next session.
     sandbox: bool,
     /// The pocketds taking Locals, this Mac's as "" and a host's by its id; in a project on any other, every session gets a Worktree, whatever was picked.
     locals_offered: HashSet<String>,
@@ -777,9 +776,6 @@ impl Desktop {
                 self.machine_action(&host, *action, window, cx);
             }
             NewFormEvent::SandboxSettings => self.show_sandbox_settings(window, cx),
-            NewFormEvent::SandboxSize { vcpus, mem_mib } => {
-                self.on_sandbox_settings(&crate::settings::SandboxAct::Size { vcpus: *vcpus, mem_mib: *mem_mib }, window, cx);
-            }
             NewFormEvent::CancelAgent => {
                 let host = Some(self.new_form.read(cx).machine.clone()).filter(|m| !m.is_empty());
                 let provider = self.new_form_pick(cx).provider;
