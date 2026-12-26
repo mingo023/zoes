@@ -353,6 +353,9 @@ func setup(t *testing.T) (*world, *Service, *sql.DB) {
 		t.Fatal(err)
 	}
 	s.Store.set("claude_token = ?, github_token = ?", "sk-ant-oat01-x", "gho_x")
+	t.Cleanup(func() {
+		eventually(t, "sends to end", func() bool { s.mu.Lock(); defer s.mu.Unlock(); return len(s.sending) == 0 })
+	})
 	return w, s, db
 }
 
@@ -868,6 +871,31 @@ func TestAPausedSandboxIsRousedForOneLastLookBeforeItIsDeleted(t *testing.T) {
 	s.look(context.Background(), now.Add(2*time.Minute))
 	if state(s, "r1") != proto.SandboxDeleted {
 		t.Fatal("still there after the look")
+	}
+}
+
+func TestADeletedSandboxNamesTheBranchItPushedAndNoOther(t *testing.T) {
+	for _, c := range []struct{ asked, on, want string }{
+		{"", "renamed", "renamed"},
+		{"", "unpushed", ""},
+		{"", "", ""},
+		{"theirs", "", "theirs"},
+	} {
+		w, s, repo := started(t, DeleteAfter+time.Second)
+		tree := w.there + "/tree"
+		w.git(repo, "worktree", "add", "-q", "--detach", tree)
+		if c.on != "" {
+			w.git(tree, "checkout", "-q", "-b", c.on)
+		}
+		if c.on == "renamed" {
+			w.git(tree, "push", "-q", "origin", c.on)
+		}
+		sb := s.find("r1")
+		sb.Place, sb.Spec.Checkout.New.Branch = tree, c.asked
+		s.look(context.Background(), time.Now())
+		if got := s.List().Sandboxes[0]; got.State != proto.SandboxDeleted || got.Branch != c.want {
+			t.Errorf("asked for %q, on %q: %s, branch %q", c.asked, c.on, got.State, got.Branch)
+		}
 	}
 }
 

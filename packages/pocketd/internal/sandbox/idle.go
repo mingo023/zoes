@@ -330,7 +330,7 @@ func (s *Service) forgetAll(id string) error {
 // unpushedScript prints, for the repositories holding the folders in its arguments and every other one in the home that
 // is its first, how many files are uncommitted in its worktrees and how many commits and stashes neither a remote nor
 // the machine they were copied from has. The folders before a "--" are the sessions' own worktrees, each also printed
-// by its place in the list, with what it holds. It fails if any of it can't be read. Hidden folders are left out: tools
+// by its place in the list, with what it holds and its branch when the remote has that. It fails if any of it can't be read. Hidden folders are left out: tools
 // keep clones of their own there.
 const unpushedScript = `set -e
 home=$1; shift
@@ -339,6 +339,9 @@ while [ "$1" != -- ]; do
   if [ -d "$1" ]; then
     changed=$(git -C "$1" status --porcelain -unormal)
     printf 'at %s %s %s\n' "$n" "$(printf %s "$changed" | grep -c '' || true)" "$(git -C "$1" rev-list --count HEAD --not --remotes --glob=` + move.CopiedRefs + `)"
+    branch=$(git -C "$1" branch --show-current)
+    if ! git -C "$1" show-ref -q --verify "refs/remotes/origin/$branch"; then branch=; fi
+    printf 'branch %s %s\n' "$n" "$branch"
   fi
   n=$((n+1)); shift
 done
@@ -391,13 +394,31 @@ func (s *Service) unpushed(ctx context.Context, m Machine) (*proto.SandboxWork, 
 	if err != nil {
 		return nil, nil, err
 	}
-	return countWork(string(r.Stdout), ids)
+	var counts []string
+	for line := range strings.Lines(string(r.Stdout)) {
+		rest, ok := strings.CutPrefix(line, "branch ")
+		if !ok {
+			counts = append(counts, line)
+			continue
+		}
+		at, branch, _ := strings.Cut(strings.TrimSpace(rest), " ")
+		n, err := strconv.Atoi(at)
+		if err != nil || n >= len(ids) {
+			return nil, nil, errUnreadable
+		}
+		if sb, ok := s.Get(ids[n]); ok && sb.Pushed != branch {
+			logged("branch", s.change(sb.ID, func(sb *Sandbox) { sb.Pushed = branch }))
+		}
+	}
+	return countWork(strings.Join(counts, ""), ids)
 }
+
+var errUnreadable = errors.New("Couldn't read the sandbox's repositories")
 
 func countWork(out string, ids []string) (*proto.SandboxWork, map[string]*proto.SandboxWork, error) {
 	lines := strings.Split(strings.TrimSpace(out), "\n")
 	if lines[len(lines)-1] != "done" {
-		return nil, nil, errors.New("Couldn't read the sandbox's repositories")
+		return nil, nil, errUnreadable
 	}
 	var total proto.SandboxWork
 	each := map[string]*proto.SandboxWork{}
@@ -419,7 +440,7 @@ func countWork(out string, ids []string) (*proto.SandboxWork, map[string]*proto.
 		case kind == "commits" && len(n) == 1:
 			total.Commits += n[0]
 		default:
-			return nil, nil, errors.New("Couldn't read the sandbox's repositories")
+			return nil, nil, errUnreadable
 		}
 	}
 	return &total, each, nil

@@ -61,8 +61,10 @@ type Sandbox struct {
 	Machine string
 	// Tree is the project's folder on the machine, and Place the session's own worktree.
 	Tree, Place string
-	Agent       string
-	Opened      time.Time
+	// Pushed is the branch its worktree was last seen on, "" when no remote has it.
+	Pushed string
+	Agent  string
+	Opened time.Time
 	// Work is what its worktree holds that isn't on a remote, as Machine.Work is.
 	Work *proto.SandboxWork
 }
@@ -203,6 +205,10 @@ func (s *Service) wire(sb *Sandbox) proto.Sandbox {
 		Prompt: sb.Spec.Prompt, Work: sb.Work}
 	if n := sb.Spec.Checkout.New; n != nil {
 		out.Branch = cmp.Or(n.Branch, n.Name)
+		if sb.State == proto.SandboxDeleted {
+			// The name was a placeholder, or its branch went with the machine.
+			out.Branch = cmp.Or(sb.Pushed, n.Branch)
+		}
 	}
 	m := s.machine(sb.Machine)
 	if m == nil {

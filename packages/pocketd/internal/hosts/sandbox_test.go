@@ -267,6 +267,21 @@ func TestASandboxInstaboxWontResumeFailsAtOnce(t *testing.T) {
 	eventually(t, "a failure", func() bool { return r.link(h.ID).Failure == FailOther })
 }
 
+func TestASandboxInstaboxBrieflyWontSignAKeyForIsTriedAgain(t *testing.T) {
+	r := newSandboxRig(t)
+	r.srv.RefuseKeys("unavailable")
+	h := r.create(t)
+	eventually(t, "a failure", func() bool { return r.link(h.ID).Failure != "" })
+	if l := r.link(h.ID); l.Failure != FailTimedOut {
+		t.Fatalf("link = %+v", l)
+	}
+	r.srv.RefuseKeys("")
+	r.installed(t, h.ID)
+	if sb, _ := r.srv.Get(h.Sandbox.ID); len(sb.Keys) == 0 {
+		t.Fatal("never signed")
+	}
+}
+
 func TestOnlyWakingASandboxCountsAsUsingIt(t *testing.T) {
 	r := newSandboxRig(t)
 	h := r.asleep(t)

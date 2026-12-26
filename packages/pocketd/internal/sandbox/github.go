@@ -15,8 +15,10 @@ const (
 	GitHubAPI = "https://api.github.com"
 	// expiryHeader says when the token that asked stops working; a token with no end has none.
 	expiryHeader = "github-authentication-token-expiration"
-	expiryLayout = "2006-01-02 15:04:05 MST"
 )
+
+// expiryLayouts are the ways GitHub writes it.
+var expiryLayouts = []string{"2006-01-02 15:04:05 MST", "2006-01-02 15:04:05 -0700"}
 
 var errGitHubToken = errors.New("GitHub didn't accept this token")
 
@@ -66,8 +68,10 @@ func githubUser(ctx context.Context, api, token string) (proto.SandboxGitHub, er
 		return who, errors.New("GitHub didn't say whose token this is")
 	}
 	who.Login, who.Name, who.Avatar = user.Login, user.Name, user.AvatarURL
-	if at, err := time.Parse(expiryLayout, res.Header.Get(expiryHeader)); err == nil {
-		who.Expires = at.UnixMilli()
+	for _, layout := range expiryLayouts {
+		if at, err := time.Parse(layout, res.Header.Get(expiryHeader)); err == nil {
+			who.Expires = at.UnixMilli()
+		}
 	}
 	return who, nil
 }

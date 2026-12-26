@@ -126,13 +126,17 @@ func sendBranch(src *Host, project string, dst *Host, into, branch, id string) e
 		// Not a branch here.
 		return nil
 	}
-	if _, err := dst.git(into, nil, "merge-base", "--is-ancestor", tip, "refs/remotes/origin/"+branch); err == nil {
-		return nil
-	}
+	_, err = dst.git(into, nil, "merge-base", "--is-ancestor", tip, "refs/remotes/origin/"+branch)
+	pushed := err == nil
 	if at, err := dst.git(into, nil, "for-each-ref", "--format=%(objectname) %(worktreepath)", ref); err != nil {
 		return err
+	} else if at == "" && pushed {
+		return nil
 	} else if at != "" {
 		if _, err := dst.git(into, nil, "merge-base", "--is-ancestor", tip, ref); err == nil {
+			if pushed {
+				return nil
+			}
 			_, err = dst.git(into, nil, "update-ref", copied, tip)
 			return err
 		}
@@ -141,10 +145,15 @@ func sendBranch(src *Host, project string, dst *Host, into, branch, id string) e
 			return err
 		}
 		if _, open, _ := strings.Cut(at, " "); theirs != "0" || open != "" {
+			if pushed {
+				return nil
+			}
 			return fmt.Errorf("Another session on this sandbox uses %[1]s, without your latest commits. Push %[1]s, then try again.", branch)
 		}
 	}
-	if _, err := dst.git(into, nil, "cat-file", "-e", tip+"^{commit}"); err != nil {
+	if pushed {
+		// What was copied before stays noted: a session may have begun on it.
+	} else if _, err := dst.git(into, nil, "cat-file", "-e", tip+"^{commit}"); err != nil {
 		if err := sendCommits(src, project, dst, into, ref, copied, id); err != nil {
 			return err
 		}

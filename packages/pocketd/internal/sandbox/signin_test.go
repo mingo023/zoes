@@ -106,7 +106,7 @@ func TestASignInWithoutClaudeCodeSaysWhatToInstall(t *testing.T) {
 
 func TestAGitHubTokenIsKeptOnlyOnceGitHubSaysWhoseItIs(t *testing.T) {
 	_, s, _ := setup(t)
-	expires := "2027-03-01 10:00:00 UTC"
+	expires := ""
 	api := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		if r.URL.Path != "/user" || r.Header.Get("Authorization") != "Bearer github_pat_good" {
 			w.WriteHeader(http.StatusUnauthorized)
@@ -125,14 +125,17 @@ func TestAGitHubTokenIsKeptOnlyOnceGitHubSaysWhoseItIs(t *testing.T) {
 		}
 	}
 	at := time.Date(2027, 3, 1, 10, 0, 0, 0, time.UTC).UnixMilli()
-	for _, want := range []int64{at, 0} {
+	for _, c := range []struct {
+		says string
+		want int64
+	}{{"2027-03-01 10:00:00 UTC", at}, {"2027-03-01 03:00:00 -0700", at}, {"", 0}} {
+		expires = c.says
 		if err := s.SignInGitHub(context.Background(), "github_pat_good"); err != nil {
 			t.Fatal(err)
 		}
-		if a := s.Store.Load(); a.GitHub != "github_pat_good" || a.User != (proto.SandboxGitHub{Login: "ada", Name: "Ada", Avatar: "https://avatars.example/ada", Expires: want}) {
+		if a := s.Store.Load(); a.GitHub != "github_pat_good" || a.User != (proto.SandboxGitHub{Login: "ada", Name: "Ada", Avatar: "https://avatars.example/ada", Expires: c.want}) {
 			t.Fatalf("kept %+v", a)
 		}
-		expires = ""
 	}
 	if err := s.SignOut("github"); err != nil || s.Account(context.Background(), "").GitHub != nil || s.Store.Load().Claude == "" {
 		t.Fatalf("signed out: %v", err)

@@ -187,6 +187,27 @@ func TestSeedingTakesABranchRewrittenSinceItWasCopied(t *testing.T) {
 	}
 }
 
+func TestSeedingMovesABaseRewrittenAndPushedSinceItWasCopied(t *testing.T) {
+	src, from, dst, into := repos(t)
+	git(t, from, "checkout", "-q", "main")
+	write(t, from+"/m.txt", "one\n")
+	git(t, from, "add", ".")
+	git(t, from, "commit", "-qm", "base")
+	if _, err := Seed(src, from, dst, "main", "", "s1"); err != nil {
+		t.Fatal(err)
+	}
+	theirs := dst.Home + "/theirs"
+	git(t, into, "worktree", "add", "-q", "-b", "theirs", theirs, "main")
+	git(t, from, "commit", "-q", "--amend", "-m", "base again")
+	git(t, from, "push", "-q", "origin", "main")
+	if _, err := Seed(src, from, dst, "main", "", "s2"); err != nil || git(t, into, "rev-parse", "refs/heads/main") != git(t, from, "rev-parse", "main") {
+		t.Fatalf("left on the old commit: %v", err)
+	}
+	if n := onlyHere(t, into); n != "0" {
+		t.Fatalf("%s copied commits count as only here", n)
+	}
+}
+
 func TestSeedingTwoProjectsOfOneNameKeepsThemApart(t *testing.T) {
 	src, from, _, _ := repos(t)
 	other, theirs, _, _ := repos(t)

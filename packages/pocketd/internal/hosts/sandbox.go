@@ -319,7 +319,10 @@ func (s *supervisor) sandboxAwake(ctx context.Context, h Host) (Host, end, Failu
 				m.mu.Unlock()
 				return reached, endReached, ""
 			}
-			if !instabox.NotReady(err) {
+			switch {
+			case instabox.Passing(err):
+				return h, endFailed, FailTimedOut
+			case !instabox.NotReady(err):
 				return h, endFailed, FailOther
 			}
 		}

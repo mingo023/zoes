@@ -37,6 +37,7 @@ type Server struct {
 	hold      bool
 	lost      bool
 	refuse    string
+	signing   string
 	org       string
 	calls     []string
 }
@@ -55,6 +56,9 @@ func (s *Server) SetOrg(org string) { s.mu.Lock(); s.org = org; s.mu.Unlock() }
 
 // Refuse turns every create and resume down with a 429 of this code, without a look at its key; "" stops.
 func (s *Server) Refuse(code string) { s.mu.Lock(); s.refuse = code; s.mu.Unlock() }
+
+// RefuseKeys answers every Connect with a 503 of this code; "" stops.
+func (s *Server) RefuseKeys(code string) { s.mu.Lock(); s.signing = code; s.mu.Unlock() }
 
 // LoseAnswers makes each sandbox asked for, but answers 502.
 func (s *Server) LoseAnswers(on bool) { s.mu.Lock(); s.lost = on; s.mu.Unlock() }
@@ -189,6 +193,10 @@ func (s *Server) machine(w http.ResponseWriter, r *http.Request, b *Sandbox, res
 		delete(s.sandboxes, b.ID)
 		reply(w, 202, map[string]any{"id": "op_d", "machineId": b.ID, "state": "running"})
 	case "POST connections":
+		if s.signing != "" {
+			fail(w, http.StatusServiceUnavailable, s.signing)
+			return
+		}
 		if b.State != "running" {
 			fail(w, http.StatusConflict, "machine_not_running")
 			return

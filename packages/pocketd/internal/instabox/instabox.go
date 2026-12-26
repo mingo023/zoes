@@ -94,6 +94,15 @@ func NotReady(err error) bool {
 	return code == "machine_not_running" || code == "operation_conflict"
 }
 
+// Passing is a failure that says nothing of the request itself, so a later try may get past it.
+func Passing(err error) bool {
+	if _, ok := errors.AsType[*url.Error](err); ok {
+		return true
+	}
+	f := failure(err)
+	return f.Status >= 500 || f.Status == http.StatusRequestTimeout || f.Code == "rate_limited"
+}
+
 type Client struct {
 	Base string
 	Key  string
