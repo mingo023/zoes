@@ -241,7 +241,9 @@ impl Desktop {
         }
         // The hello's caps say whether pocketd makes sandboxes, so this waits for them.
         if connected && host.is_none() {
-            self.fleet.sandboxes.state.reconnected();
+            for request in self.fleet.sandboxes.state.reconnected() {
+                self.retry_sandbox(&request);
+            }
             self.sandbox_status();
         }
         if let (Some(before), Some(project)) = (&listed, &self.project)

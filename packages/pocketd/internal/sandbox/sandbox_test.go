@@ -50,6 +50,8 @@ type world struct {
 	// launches is each launch's request id; refusals is how many of the next ones fail.
 	launches []string
 	refusals int
+	// broken is why every wake fails, "" when they work.
+	broken hosts.Failure
 	// halfway is how many of the next launches fail once their worktree is made.
 	halfway int
 	roused  int
@@ -148,6 +150,18 @@ func (w *world) linkOf(id string, state hosts.LinkState) {
 }
 
 func (w *world) Rouse(id string) error {
+	if w.broken != "" {
+		// As a real one does, it says so only once it has tried.
+		time.AfterFunc(20*time.Millisecond, func() {
+			w.mu.Lock()
+			defer w.mu.Unlock()
+			for i := range w.hosts {
+				w.hosts[i].Link = hosts.Link{State: hosts.StateFailed, Failure: w.broken}
+			}
+			w.tell()
+		})
+		return nil
+	}
 	w.linkOf(id, hosts.StateOnline)
 	w.mu.Lock()
 	defer w.mu.Unlock()

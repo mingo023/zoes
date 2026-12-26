@@ -66,8 +66,11 @@ func (s *Service) start(ctx context.Context, id string) {
 		}
 		logged("start", s.change(id, func(sb *Sandbox) {
 			sb.State, sb.Reason, sb.Code = proto.SandboxFailed, err.Error(), code
-			if sb.Step == proto.SandboxLaunching && !hosts.Disconnected(err) {
-				sb.Attempt++
+			if sb.Step == proto.SandboxLaunching {
+				sb.Unheard = hosts.Disconnected(err)
+				if !sb.Unheard {
+					sb.Attempt++
+				}
 			}
 		}))
 		logged("start", s.used(m.ID))
@@ -143,6 +146,12 @@ func (s *Service) create(ctx context.Context, id string) error {
 	return s.online(ctx, host, false, failed)
 }
 
+// errBroken is a machine that answers but can't be connected to, which trying again won't mend.
+var errBroken = errors.New("Couldn't connect to the sandbox")
+
+// networkFailures are those this computer being offline gives too.
+var networkFailures = []hosts.Failure{hosts.FailNoSuchHost, hosts.FailRefused, hosts.FailTimedOut, hosts.FailDropped, hosts.FailThrottled}
+
 // up wakes the host if it is paused, and waits for its link.
 func (s *Service) up(ctx context.Context, host string) error {
 	if e, _ := s.entry(host); e.Link.State == hosts.StateOnline {
@@ -167,7 +176,10 @@ func (s *Service) online(ctx context.Context, host string, stale bool, failed <-
 		case e.Link.State == hosts.StateOnline:
 			return nil
 		case e.Link.State == hosts.StateFailed && !stale:
-			return errors.New("Couldn't connect to the sandbox")
+			if slices.Contains(networkFailures, e.Link.Failure) {
+				return errors.New("Couldn't reach the sandbox")
+			}
+			return errBroken
 		}
 		select {
 		case <-ctx.Done():
@@ -298,12 +310,15 @@ const teardownSecs = 120
 
 // leave ends the session and takes its worktree and branch off a machine others are still on.
 func (s *Service) leave(ctx context.Context, sb Sandbox) error {
-	launching := sb.State == proto.SandboxStarting && sb.Step == proto.SandboxLaunching
+	launching := sb.Step == proto.SandboxLaunching && (sb.State == proto.SandboxStarting || sb.Unheard)
 	m, ok := s.getMachine(sb.Machine)
 	if !ok || m.Host == "" || sb.Agent == "" && !launching {
 		return nil
 	}
-	if err := s.up(ctx, m.Host); err != nil {
+	if err := s.up(ctx, m.Host); errors.Is(err, errBroken) {
+		// Nothing there can be reached, and the machine can only go once every session on it is closed.
+		return nil
+	} else if err != nil {
 		return err
 	}
 	if launching {

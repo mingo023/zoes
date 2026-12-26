@@ -51,7 +51,7 @@ import Docs from "../../layouts/Docs.astro";
 
 				<h2 id="pause-and-delete">When a machine pauses or goes away</h2>
 				<ul>
-					<li>After 10 minutes with no agent working, it pauses. Your files stay, and your next message wakes it. A command left running in the background doesn't keep it awake.</li>
+					<li>After 10 minutes with no agent working, it pauses. Your files stay, and your next message wakes it. An agent waiting for your answer counts as working. A command left running in the background doesn't.</li>
 					<li>When you close its last session, it's deleted. If a session has work that isn't on GitHub, Zoes asks first and offers to push it.</li>
 					<li>After 12 idle hours, it's deleted if everything is pushed. Otherwise it stays paused, and its sessions say so.</li>
 				</ul>

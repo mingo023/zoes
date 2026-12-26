@@ -103,6 +103,10 @@ type environments struct {
 func (e environments) List() []mcp.Environment {
 	var out []mcp.Environment
 	for _, h := range e.m.List() {
+		// A sandbox goes with its own sessions, and would take another's agent with it.
+		if h.Sandbox != (hosts.Sandbox{}) {
+			continue
+		}
 		if e.policy != nil {
 			p, err := e.policy.Get(h.ID)
 			if err != nil || p.AgentsFromOthers == "nothing" {

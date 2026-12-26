@@ -231,12 +231,13 @@ impl State {
         }
     }
 
-    /// Lets go of what a pocketd that restarted may never answer.
-    pub fn reconnected(&mut self) {
+    /// Lets go of what a pocketd that restarted may never answer, and is the starts to ask for again.
+    pub fn reconnected(&mut self) -> Vec<String> {
         (self.claude, self.asked) = (None, None);
         self.logins.clear();
         self.deletes.clear();
         self.pushes.clear();
+        self.list.iter().filter(|s| s.state == Stage::Starting && self.starts.contains_key(&s.request)).map(|s| s.request.clone()).collect()
     }
 
     pub fn deleting(&mut self, request: String, message: String) {
@@ -611,6 +612,17 @@ mod tests {
         s.deleting("r1".into(), "sandbox-2".into());
         s.reconnected();
         assert_eq!(s.wait(s.get("r1").unwrap()), None);
+    }
+
+    #[test]
+    fn a_start_pocketd_never_took_is_asked_for_again_once_it_is_back() {
+        let mut s = State::default();
+        for (r, message) in [("lost", "sandbox-1"), ("refused", "sandbox-2"), ("taken", "sandbox-3")] {
+            s.started(sandbox(r), message.into(), json!({}));
+        }
+        s.apply(failed("sandbox-2", "Your machine is full"));
+        s.apply(Reply::List(vec![sandbox("taken")]));
+        assert_eq!(s.reconnected(), ["lost"]);
     }
 
     #[test]

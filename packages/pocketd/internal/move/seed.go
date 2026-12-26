@@ -13,6 +13,9 @@ const CopiedRefs = "refs/zoes/copied"
 // ClonedTags holds the tags dst's clone came with, whose commits may be on no branch of the remote.
 const ClonedTags = "refs/zoes/tags"
 
+// tagsNoted is set once ClonedTags holds them: a tag made after that is a session's.
+const tagsNoted = "zoes.tagsnoted"
+
 // Seed puts project on dst in ~/code, from its remote where dst can read it and from src where it can't, with base to
 // start from, the commits of branch that only src has, the name commits there carry, and the files a move copies. It
 // answers with the folder. Other sessions may be working in the same clone: their branches and commits stay as they are.
@@ -22,7 +25,16 @@ func Seed(src *Host, project string, dst *Host, base, branch, id string) (string
 	if err != nil {
 		return "", err
 	}
-	if seeded(dst, into, origin) {
+	has, _ := dst.origin(into)
+	same := SameOrigin(has, origin)
+	noted, _ := dst.git(into, nil, "config", "--get", tagsNoted)
+	// A folder a copy finished in is this project's even once its remote has moved.
+	if cloned(dst, into) && (same || noted != "") {
+		if url := httpsURL(origin); url != "" && !same {
+			if err := pointAt(dst, into, url); err != nil {
+				return "", err
+			}
+		}
 		// Best effort: what src has pushed since the clone then needs no sending.
 		_, _ = dst.op(ops.Msg{Op: "exec", Cwd: into, Env: []string{"GIT_TERMINAL_PROMPT=0", "GIT_SSH_COMMAND=ssh -o BatchMode=yes"}, Argv: []string{"git", "fetch", "-q", "origin"}, TimeoutMs: 600000})
 	} else {
@@ -36,7 +48,12 @@ func Seed(src *Host, project string, dst *Host, base, branch, id string) (string
 		if _, err := CloneProject(src, project, dst, origin, into, base, id, false); err != nil {
 			return "", err
 		}
+	}
+	if noted == "" {
 		if _, err := dst.git(into, nil, "fetch", "-q", "--no-tags", ".", "+refs/tags/*:"+ClonedTags+"/*"); err != nil {
+			return "", err
+		}
+		if _, err := dst.git(into, nil, "config", tagsNoted, "true"); err != nil {
 			return "", err
 		}
 	}
@@ -91,12 +108,8 @@ func claim(dst *Host, project string) (string, error) {
 	}
 }
 
-// seeded is a clone that finished before; one cut short has no commit to be at.
-func seeded(dst *Host, into, origin string) bool {
-	has, _ := dst.origin(into)
-	if !SameOrigin(has, origin) {
-		return false
-	}
+// cloned is whether a clone finished before; one cut short has no commit to be at.
+func cloned(dst *Host, into string) bool {
 	_, err := dst.git(into, nil, "rev-parse", "-q", "--verify", "HEAD^{commit}")
 	return err == nil
 }

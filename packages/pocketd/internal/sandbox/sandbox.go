@@ -55,6 +55,8 @@ type Sandbox struct {
 	Reason, Code string
 	// Attempt keeps a retry of a launch that failed from getting the old answer again.
 	Attempt int
+	// Unheard is a failed launch whose answer never came, so it may have made its session.
+	Unheard bool
 	Spec    proto.LaunchSpec
 	Machine string
 	// Tree is the project's folder on the machine, and Place the session's own worktree.

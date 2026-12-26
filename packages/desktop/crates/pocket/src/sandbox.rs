@@ -246,7 +246,7 @@ impl Desktop {
         self.fleet.sandboxes.state.started(sandbox, message, spec);
     }
 
-    fn retry_sandbox(&mut self, request: &str) {
+    pub(crate) fn retry_sandbox(&mut self, request: &str) {
         let state = &self.fleet.sandboxes.state;
         match (state.get(request).cloned(), state.refused(request).cloned()) {
             (Some(s), Some(spec)) => self.send_sandbox(Sandbox { state: Stage::Starting, reason: None, ..s }, spec),

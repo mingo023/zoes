@@ -208,3 +208,49 @@ func TestSeedingTwoProjectsOfOneNameKeepsThemApart(t *testing.T) {
 		t.Fatalf("again: %s, %v", again, err)
 	}
 }
+
+func TestSeedingFollowsAProjectWhoseRemoteMoved(t *testing.T) {
+	src, from, dst, into, theirs := joined(t)
+	mine := git(t, theirs, "rev-parse", "HEAD")
+	moved := t.TempDir()
+	git(t, moved, "clone", "-q", "--bare", git(t, from, "remote", "get-url", "origin"), "moved.git")
+	git(t, from, "remote", "set-url", "origin", moved+"/moved.git")
+	if _, err := Seed(src, from, dst, "main", "", "s2"); err != nil {
+		t.Fatal(err)
+	}
+	if git(t, into, "remote", "get-url", "origin") != moved+"/moved.git" || git(t, theirs, "rev-parse", "HEAD") != mine {
+		t.Fatal("the clone stayed on the old remote, or another session's work moved")
+	}
+}
+
+func TestSeedingLeavesARepositoryOfAnotherProjectAlone(t *testing.T) {
+	src, from, _, _ := repos(t)
+	dst := testHost(t, t.TempDir())
+	into := dst.Home + "/code/app"
+	git(t, dst.Home, "init", "-q", "code/app")
+	git(t, into, "commit", "-q", "--allow-empty", "-m", "other")
+	git(t, into, "remote", "add", "origin", "https://example.com/other.git")
+	if _, err := Seed(src, from, dst, "main", "", "s1"); err == nil || git(t, into, "remote", "get-url", "origin") != "https://example.com/other.git" {
+		t.Fatalf("took it over: %v", err)
+	}
+}
+
+func TestACopyCutShortBeforeItsTagsWereNotedNotesThemNextTime(t *testing.T) {
+	src, from, _, _ := repos(t)
+	dst := testHost(t, t.TempDir())
+	into, err := Seed(src, from, dst, "main", "", "s1")
+	if err != nil {
+		t.Fatal(err)
+	}
+	git(t, into, "config", "--unset", tagsNoted)
+	git(t, into, "tag", "cloned")
+	for _, tag := range []string{"cloned", "session"} {
+		if _, err := Seed(src, from, dst, "main", "", "s1"); err != nil {
+			t.Fatal(err)
+		}
+		git(t, into, "tag", "-f", "session")
+		if got := git(t, into, "for-each-ref", "--format=%(refname:lstrip=3)", ClonedTags); got != "cloned" {
+			t.Fatalf("noted %q before %s", got, tag)
+		}
+	}
+}

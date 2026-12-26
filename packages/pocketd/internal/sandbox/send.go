@@ -99,12 +99,17 @@ func (s *Service) sendAll(ctx context.Context) {
 		}
 		s.sending[m.ID] = true
 		go func(m Machine) {
-			ctx, cancel := context.WithTimeout(ctx, sendWithin)
+			within, cancel := context.WithTimeout(ctx, sendWithin)
 			defer cancel()
-			logged("sign-ins", s.send(ctx, m))
+			err := s.send(within, m)
+			logged("sign-ins", err)
 			s.mu.Lock()
 			delete(s.sending, m.ID)
 			s.mu.Unlock()
+			if err == nil {
+				// They may have changed, or the machine dropped off, meanwhile.
+				s.sendAll(ctx)
+			}
 		}(*m)
 	}
 }

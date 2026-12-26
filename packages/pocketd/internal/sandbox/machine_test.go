@@ -245,6 +245,44 @@ func TestALaunchThatFailedHalfwayLeavesNoWorktreeAndTakesNoOtherOne(t *testing.T
 	}
 }
 
+func TestSessionsOnAMachineThatIsBrokenCloseAndTakeItWithThem(t *testing.T) {
+	w, s, _ := setup(t)
+	run(t, s)
+	startAll(t, w, s, "r1", "r2")
+	w.link(hosts.StateFailed)
+	w.broken = hosts.FailTimedOut
+	if err := deleteSession(s, "r1"); err == nil || state(s, "r1") != proto.SandboxStarted {
+		t.Fatalf("closed while this computer may be offline: %v", err)
+	}
+	w.broken = hosts.FailOther
+	for _, id := range []string{"r1", "r2"} {
+		if err := deleteSession(s, id); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if w.srv.Count() != 0 || len(s.MachineList().Machines) != 0 {
+		t.Fatalf("left %+v", w.List())
+	}
+}
+
+func TestClosingALaunchWhoseAnswerNeverCameEndsTheSessionItMade(t *testing.T) {
+	w, s, _ := setup(t)
+	run(t, s)
+	startAll(t, w, s, "r1", "r2")
+	sb, _ := s.Get("r1")
+	if err := s.change("r1", func(sb *Sandbox) {
+		sb.State, sb.Step, sb.Agent, sb.Place, sb.Unheard = proto.SandboxFailed, proto.SandboxLaunching, "", "", true
+	}); err != nil {
+		t.Fatal(err)
+	}
+	if err := deleteSession(s, "r1"); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := os.Stat(sb.Place); !os.IsNotExist(err) || len(w.closed) != 1 || w.closed[0] != sb.Agent {
+		t.Fatalf("closed %q, %s: %v", w.closed, sb.Place, err)
+	}
+}
+
 func TestACheckOfAMachineOutOfReachKnowsNothing(t *testing.T) {
 	w, s, _ := setup(t)
 	run(t, s)
@@ -412,6 +450,7 @@ func TestSignInsReachEveryConnectedMachineAndLeaveWithTheirSignOut(t *testing.T)
 		t.Fatal(err)
 	}
 	eventually(t, "the new token", func() bool { return strings.Contains(read(".config/gh/hosts.yml"), "github_pat_two") })
+	eventually(t, "the end of the send", func() bool { s.mu.Lock(); defer s.mu.Unlock(); return len(s.sending) == 0 })
 	os.Remove(w.there + "/.git-credentials")
 	w.link(hosts.StateRetrying)
 	eventually(t, "the drop", func() bool { s.mu.Lock(); defer s.mu.Unlock(); return len(s.sent) == 0 })
