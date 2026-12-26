@@ -71,7 +71,6 @@ func (a Account) signIns() string {
 	return hex.EncodeToString(sum[:])
 }
 
-// sendNow sends the sign-ins on after one changed.
 func (s *Service) sendNow() {
 	s.mu.Lock()
 	ctx := s.ctx

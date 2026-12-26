@@ -528,8 +528,8 @@ type Deletion struct {
 }
 
 // DeleteWorktree deletes the worktree at path on host id as a phone's worktree.delete does, which takes its
-// subagents' there too. Subagents named, it goes only as theirs. One already gone, made since they closed, or that someone else
-// works in counts as deleted.
+// subagents' there too. When subagents are named, one made since they closed or that someone else works in stays, and
+// counts as deleted, as one already gone does.
 func (m *Manager) DeleteWorktree(ctx context.Context, id, path string, subagents []string, d Deletion) error {
 	c, err := m.worktrees(ctx, id)
 	if err != nil {
@@ -595,6 +595,21 @@ func (m *Manager) worktrees(ctx context.Context, id string) (*Client, error) {
 type Refusal struct{ Reply proto.Error }
 
 func (r Refusal) Error() string { return r.Reply.Message }
+
+// Agents is the sessions on the host.
+func (m *Manager) Agents(ctx context.Context, id string) ([]proto.AgentSummary, error) {
+	r, err := m.connected(ctx, id)
+	if err != nil {
+		return nil, err
+	}
+	raw, err := r.client.Call(ctx, "agent.list", map[string]any{"type": "agent.list"})
+	if err != nil {
+		return nil, err
+	}
+	var l proto.AgentList
+	json.Unmarshal(raw, &l)
+	return l.Agents, nil
+}
 
 func (m *Manager) Projects(ctx context.Context, id string) ([]proto.Project, error) {
 	r, err := m.connected(ctx, id)

@@ -194,6 +194,43 @@ func TestAWorktreeTwoSessionsWorkInStaysWhileOneDoes(t *testing.T) {
 	}
 }
 
+func TestAWorktreeAnAgentOpenedByHandWorksInStays(t *testing.T) {
+	w, s, _ := setup(t)
+	run(t, s)
+	startAll(t, w, s, "r1", "r2")
+	place := machinePlace(s, "r1")
+	w.mu.Lock()
+	w.agents[hosts.Tag("h1", "byhand")] = place + "/src"
+	w.mu.Unlock()
+	if err := deleteSession(s, "r1"); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := os.Stat(place); err != nil {
+		t.Fatal(err)
+	}
+}
+
+func TestAWorktreeStaysForASessionStillStartingOnItsBranch(t *testing.T) {
+	w, s, _ := setup(t)
+	run(t, s)
+	startAll(t, w, s, "r1", "r2")
+	place := machinePlace(s, "r1")
+	s.mu.Lock()
+	next := *s.find("r2")
+	next.State, next.Step, next.Agent, next.Place = proto.SandboxStarting, proto.SandboxLaunching, "", ""
+	next.Spec.Checkout.New = &proto.NewWorktree{Branch: "r1"}
+	*s.find("r2") = next
+	s.closing["r2"] = true // keeps its start from going on
+	s.mu.Unlock()
+	first, _ := s.Get("r1")
+	if err := s.leave(t.Context(), first); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := os.Stat(place); err != nil {
+		t.Fatal(err)
+	}
+}
+
 func TestClosingEverySessionAtOnceLeavesNoMachine(t *testing.T) {
 	w, s, _ := setup(t)
 	run(t, s)

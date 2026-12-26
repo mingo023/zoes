@@ -12,7 +12,6 @@ import (
 )
 
 const (
-	// GitHubAPI is GitHub's own.
 	GitHubAPI = "https://api.github.com"
 	// expiryHeader says when the token that asked stops working; a token with no end has none.
 	expiryHeader = "github-authentication-token-expiration"

@@ -72,7 +72,7 @@ type Manager struct {
 	// awake is the sandboxes asked to wake, until they run, and used when each was last worked in or asked awake.
 	awake map[string]bool
 	used  map[string]time.Time
-	// working is how many agents each host last said were at work.
+	// working is how many agents each host last said were working or waiting on the user.
 	working     map[string]heardWorking
 	sandboxPoll time.Duration
 	// logins is each host's vendor sign-in under way.

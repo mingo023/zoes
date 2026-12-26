@@ -253,6 +253,19 @@ func (w *world) Folder(_ context.Context, agent string) (string, error) {
 	return "", errors.New("not running")
 }
 
+// Agents is every session on the host, those Folder can't place among them.
+func (w *world) Agents(_ context.Context, id string) ([]proto.AgentSummary, error) {
+	w.mu.Lock()
+	defer w.mu.Unlock()
+	var all []proto.AgentSummary
+	for agent, at := range w.agents {
+		if host, theirs := hosts.Untag(agent); host == id {
+			all = append(all, proto.AgentSummary{ID: theirs, Cwd: at, Status: "idle"})
+		}
+	}
+	return all, nil
+}
+
 func (w *world) Close(_ context.Context, agent string) error {
 	w.mu.Lock()
 	defer w.mu.Unlock()
@@ -894,6 +907,38 @@ func TestUnpushedWorkCountsEveryWorktreeBranchAndStash(t *testing.T) {
 	w.git(repo, "stash", "drop", "-q")
 	if got := count(); got != (proto.SandboxWork{Files: 1}) {
 		t.Fatalf("after a push: %+v", got)
+	}
+}
+
+func TestUnpushedWorkCountsACommitOnlyATagHoldsButNotAFetchedTags(t *testing.T) {
+	w, s, repo := started(t, time.Minute)
+	theirs := w.here + "/theirs"
+	w.git(w.here, "clone", "-q", w.here+"/remote.git", theirs)
+	w.git(theirs, "commit", "-q", "--allow-empty", "-m", "release")
+	w.git(theirs, "tag", "v1")
+	w.git(theirs, "push", "-q", "origin", "v1")
+	w.git(repo, "fetch", "-q", "--tags")
+	for _, want := range []int{0, 1} {
+		work, _, err := s.unpushed(context.Background(), machineOf(s, "r1"))
+		if err != nil || *work != (proto.SandboxWork{Commits: want}) {
+			t.Fatalf("work %+v, %v, want %d commits", work, err, want)
+		}
+		w.git(repo, "checkout", "-q", "--detach")
+		w.git(repo, "commit", "-q", "--allow-empty", "-m", "mine")
+		w.git(repo, "tag", "-f", "mine")
+		w.git(repo, "checkout", "-q", "main")
+	}
+}
+
+func TestUnpushedWorkCountsNewFilesInARepositoryThatHidesThem(t *testing.T) {
+	w, s, repo := started(t, time.Minute)
+	w.git(repo, "config", "status.showUntrackedFiles", "no")
+	write(t, repo+"/new.txt", "x", 0o644)
+	sb := s.find("r1")
+	sb.Place = repo
+	work, each, err := s.unpushed(context.Background(), machineOf(s, "r1"))
+	if want := (proto.SandboxWork{Files: 1}); err != nil || *work != want || *each["r1"] != want {
+		t.Fatalf("work %+v, its own %+v, %v", work, each["r1"], err)
 	}
 }
 

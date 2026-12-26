@@ -14,14 +14,22 @@ import (
 
 type Account struct {
 	Key string
-	// Org is whose the key is.
+	// Org is the Instabox account the key belongs to.
 	Org    string
 	Claude string
 	GitHub string
-	// User is whose GitHub is.
+	// User is who the GitHub token belongs to.
 	User proto.SandboxGitHub
 	// Size is what new machines get.
 	Size instabox.Size
+}
+
+// sizeOf is the size chosen from sizes, or the first when that one is gone.
+func (a Account) sizeOf(sizes []instabox.Size) instabox.Size {
+	if !slices.Contains(sizes, a.Size) && len(sizes) > 0 {
+		return sizes[0]
+	}
+	return a.Size
 }
 
 type Store struct{ db *sql.DB }
@@ -53,10 +61,7 @@ func (s *Service) Connect(ctx context.Context, key string) error {
 	if saved.Org != "" && saved.Org != a.Org && s.anyLeft() {
 		return errors.New("This key is for another Instabox account. Delete your sandboxes first, or use a key from the account they are on.")
 	}
-	size := saved.Size
-	if !slices.Contains(a.Sizes, size) && len(a.Sizes) > 0 {
-		size = a.Sizes[0]
-	}
+	size := saved.sizeOf(a.Sizes)
 	s.free = a.Free
 	return s.Store.set("api_key = ?, org = ?, vcpus = ?, mem_mib = ?", key, a.Org, size.VCPUs, size.MemMiB)
 }
@@ -84,7 +89,6 @@ func (s *Service) SignOut(provider string) error {
 	return s.setSignIn(cleared)
 }
 
-// setSignIn saves a change to the tokens and sends it on.
 func (s *Service) setSignIn(assignment string, values ...any) error {
 	err := s.Store.set(assignment, values...)
 	if err == nil {
@@ -129,10 +133,7 @@ func (s *Service) Account(ctx context.Context, id string) proto.SandboxAccount {
 	s.free = a.Free
 	s.tellMachines()
 	s.mu.Unlock()
-	size := saved.Size
-	if !slices.Contains(a.Sizes, size) && len(a.Sizes) > 0 {
-		size = a.Sizes[0]
-	}
+	size := saved.sizeOf(a.Sizes)
 	for _, z := range a.Sizes {
 		out.Sizes = append(out.Sizes, proto.SandboxSize{VCPUs: z.VCPUs, MemMiB: z.MemMiB, Hourly: z.Hourly(), Chosen: z == size})
 	}

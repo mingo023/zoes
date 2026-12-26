@@ -45,7 +45,6 @@ const (
 // ErrFull is a free account whose one machine has no room.
 var ErrFull = errors.New("Your machine is full, and a Free Instabox account has one. Wait for an agent to finish, or upgrade at instabox.sh.")
 
-// stand is how a machine stands for one more session.
 type stand struct {
 	id, name     string
 	state        hosts.LinkState
@@ -167,7 +166,7 @@ func (s *Service) machine(id string) *Machine {
 	return nil
 }
 
-// on is the sessions on a machine; s.mu is held.
+// on is called with s.mu held.
 func (s *Service) on(id string) []*Sandbox {
 	var out []*Sandbox
 	for _, sb := range s.all {
@@ -228,7 +227,7 @@ func (s *Service) tidy(id string) {
 	s.drop(id)
 }
 
-// drop is s.mu held.
+// drop is called with s.mu held.
 func (s *Service) drop(id string) {
 	s.machines = slices.DeleteFunc(s.machines, func(m *Machine) bool { return m.ID == id })
 	delete(s.tight, id)
@@ -282,7 +281,7 @@ func (s *Service) end(id string, settle func() error) error {
 	return err
 }
 
-// hold waits for the turn at key, and gives it back when the answer is called.
+// hold waits for the turn at key; the func it returns gives the turn back.
 func (s *Service) hold(ctx context.Context, key string) (func(), error) {
 	s.mu.Lock()
 	turn := s.turns[key]

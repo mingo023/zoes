@@ -39,8 +39,9 @@ type Machines interface {
 	// Close ends a session, and Folder is where it works.
 	Close(ctx context.Context, agent string) error
 	Folder(ctx context.Context, agent string) (string, error)
+	Agents(ctx context.Context, id string) ([]proto.AgentSummary, error)
 	DeleteWorktree(ctx context.Context, id, path string, sessions []string, d hosts.Deletion) error
-	// Working is how many agents were at work on the host when it last said, and when that was.
+	// Working is how many agents were working or waiting on the user when the host last said, and when that was.
 	Working(id string) (int, time.Time)
 	Stats(ctx context.Context, id string) (sysstat.Stats, error)
 }
@@ -91,8 +92,8 @@ type Service struct {
 	// going is each machine being deleted, which takes no session.
 	going map[string]bool
 	turns map[string]chan struct{}
-	// tight is each machine short of memory or disk, sent the sign-ins each has, sending those being sent some, roused when each was last woken for a
-	// look, and unreached how many looks in a row couldn't reach it.
+	// tight is each machine short of memory or disk, sent the sign-ins each has, sending those being sent some, roused
+	// when each was last woken for a look, and unreached how many looks in a row couldn't reach it.
 	tight     map[string]bool
 	sent      map[string]string
 	sending   map[string]bool
@@ -196,7 +197,7 @@ func (s *Service) listLocked() proto.SandboxList {
 
 // wire is sb as clients see it; s.mu is held.
 func (s *Service) wire(sb *Sandbox) proto.Sandbox {
-	out := proto.Sandbox{RequestID: sb.ID, State: sb.State, Step: sb.Step, Reason: sb.Reason, Code: sb.Code, AgentID: sb.Agent, Project: sb.Spec.Project, Provider: sb.Spec.Provider,
+	out := proto.Sandbox{RequestID: sb.ID, State: sb.State, Step: sb.Step, Reason: sb.Reason, Code: sb.Code, AgentID: sb.Agent, Project: sb.Spec.Project, Folder: sb.Tree, Worktree: sb.Place, Provider: sb.Spec.Provider,
 		Prompt: sb.Spec.Prompt, Work: sb.Work}
 	if n := sb.Spec.Checkout.New; n != nil {
 		out.Branch = cmp.Or(n.Branch, n.Name)

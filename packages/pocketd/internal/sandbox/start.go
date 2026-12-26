@@ -37,8 +37,7 @@ func (s *Service) start(ctx context.Context, id string) {
 		m, ok := s.getMachine(sb.Machine)
 		err := error(ErrUnknown)
 		if ok {
-			// A machine is paused while a failed start waits for its retry, and Instabox may pause one whose machine here
-			// slept.
+			// The idle rule pauses it while a failed start waits for its retry, and Instabox does once this computer sleeps.
 			if e, _ := s.entry(m.Host); e.Link.State == hosts.StateAsleep {
 				logged("rouse", s.Machines.Rouse(m.Host))
 			}
@@ -135,7 +134,7 @@ func (s *Service) create(ctx context.Context, id string) error {
 		return err
 	}
 	if err := s.changeMachine(id, func(m *Machine) { m.Host, m.Lost = host, false }); err != nil {
-		// Its last session was closed while Instabox was making it.
+		// With no record of it, nothing would ever delete it.
 		logged("remove", s.Machines.Remove(host, false))
 		return err
 	}
@@ -256,8 +255,11 @@ func (s *Service) leave(ctx context.Context, sb Sandbox) error {
 	if err := s.Machines.Close(ctx, sb.Agent); err != nil {
 		return err
 	}
-	if sb.Place == "" || s.shared(sb) {
+	if sb.Place == "" {
 		return nil
+	}
+	if shared, err := s.shared(ctx, sb, m.Host); err != nil || shared {
+		return err
 	}
 	d := hosts.Deletion{DeleteBranch: true, Force: true, Teardown: true, TeardownSecs: teardownSecs}
 	err := s.Machines.DeleteWorktree(ctx, m.Host, sb.Place, nil, d)
@@ -284,11 +286,22 @@ func (s *Service) place(ctx context.Context, id, agent string) string {
 	return at
 }
 
-// shared is whether another session works in sb's worktree, as when both opened one branch.
-func (s *Service) shared(sb Sandbox) bool {
+// shared is whether another agent works in sb's worktree, or a session still starting may be about to.
+func (s *Service) shared(ctx context.Context, sb Sandbox, host string) (bool, error) {
 	s.mu.Lock()
-	defer s.mu.Unlock()
-	return slices.ContainsFunc(s.on(sb.Machine), func(o *Sandbox) bool { return o.ID != sb.ID && o.Place == sb.Place })
+	joined := slices.ContainsFunc(s.on(sb.Machine), func(o *Sandbox) bool {
+		n := o.Spec.Checkout.New
+		opens := o.Place == "" && o.Spec.Project == sb.Spec.Project && (n.Branch != "" || n.PR != "")
+		return o.ID != sb.ID && (o.Place == sb.Place || opens)
+	})
+	s.mu.Unlock()
+	if joined {
+		return true, nil
+	}
+	agents, err := s.Machines.Agents(ctx, host)
+	return slices.ContainsFunc(agents, func(a proto.AgentSummary) bool {
+		return hosts.Tag(host, a.ID) != sb.Agent && a.Status != "closed" && (a.Cwd == sb.Place || strings.HasPrefix(a.Cwd, sb.Place+"/"))
+	}), err
 }
 
 // Check looks at what the session's machine holds that is nowhere else, when it is up; one that is paused keeps what

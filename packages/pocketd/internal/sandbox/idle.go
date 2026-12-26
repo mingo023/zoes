@@ -81,7 +81,6 @@ func (s *Service) busy(id string) bool {
 	return s.going[id] || slices.ContainsFunc(s.on(id), func(sb *Sandbox) bool { return sb.State == proto.SandboxStarting })
 }
 
-// weighAll notes which machines are short of memory or disk.
 func (s *Service) weighAll(ctx context.Context) {
 	s.mu.Lock()
 	all := make([]Machine, len(s.machines))
@@ -319,7 +318,7 @@ func (s *Service) deleted(id, reason string) error {
 	})
 }
 
-// forgetAll drops every session on the machine; s.mu is held.
+// forgetAll is called with s.mu held.
 func (s *Service) forgetAll(id string) error {
 	for _, sb := range s.on(id) {
 		if err := s.forget(sb.ID); err != nil {
@@ -339,23 +338,26 @@ home=$1; shift
 n=0
 while [ "$1" != -- ]; do
   if [ -d "$1" ]; then
-    changed=$(git -C "$1" status --porcelain)
+    changed=$(git -C "$1" status --porcelain -unormal)
     printf 'at %s %s %s\n' "$n" "$(printf %s "$changed" | grep -c '' || true)" "$(git -C "$1" rev-list --count HEAD --not --remotes --glob=` + move.CopiedRefs + `)"
   fi
   n=$((n+1)); shift
 done
 shift
 count() {
-  local trees heads changed t
+  local trees heads changed tagged t
   trees=$(git -C "$1" worktree list --porcelain)
   heads=$(printf '%s\n' "$trees" | sed -n 's/^HEAD //p' | grep -v '^0*$' || true)
   printf '%s\n' "$trees" | sed -n 's/^worktree //p' | while IFS= read -r t; do
     [ -d "$t" ] && [ "$(git -C "$t" rev-parse --is-inside-work-tree)" = true ] || continue
-    changed=$(git -C "$t" status --porcelain)
+    changed=$(git -C "$t" status --porcelain -unormal)
     [ -z "$changed" ] || printf 'files %s\n' "$(printf '%s\n' "$changed" | wc -l)"
     git -C "$t" submodule --quiet foreach 'pwd' | while IFS= read -r t; do count "$t"; done
   done
   printf 'commits %s\n' "$(git -C "$1" rev-list --count --branches $heads --not --remotes --glob=` + move.CopiedRefs + `)"
+  # A tag's commits count only when made here: a fetched one's are on a remote too.
+  tagged=$(git -C "$1" rev-list --tags --not --branches $heads --remotes --glob=` + move.CopiedRefs + `)
+  [ -z "$tagged" ] || printf 'commits %s\n' "$(git -C "$1" rev-list --no-walk --reflog | grep -cFx "$tagged" || true)"
   if git -C "$1" show-ref -q --verify refs/stash; then printf 'commits %s\n' "$(git -C "$1" rev-list --walk-reflogs --count refs/stash)"; fi
 }
 {
