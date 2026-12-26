@@ -75,7 +75,7 @@ struct ChatScreen: View {
                     store: store, machine: machine, height: screen.size.height, outsideTaps: outsideTaps, show: show, mapOpen: $mapOpen,
                     overlay: $overlay, openLink: openLink, focus: $focus)
             }
-            .overlay(alignment: .topTrailing) { topOverlay.padding(.top, 52 + Space.xs) }
+            .overlay(alignment: .topTrailing) { topOverlay.padding(.top, RowHeight.topBar + Space.xs) }
             .coordinateSpace(name: ComposerView.space)
         }
         .animation(reduceMotion ? .easeOut(duration: 0.15) : .spring(duration: 0.25, bounce: 0.15), value: overlay)

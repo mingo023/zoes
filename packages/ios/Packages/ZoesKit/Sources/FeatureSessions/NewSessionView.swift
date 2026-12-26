@@ -80,7 +80,8 @@ struct NewSessionView: View {
     @State var providersError: String?
     @State var effortOpen = false
     @State var attachSource: AttachSource?
-    @State private var composerTop: CGFloat?
+    @State var composerTop: CGFloat?
+    @State var composerExpanded = false
     /// The project picked before the machine changed, until the new one lists its own.
     @State private var wantedProject: String?
     @FocusState var focused: Bool
@@ -403,6 +404,7 @@ struct NewSessionView: View {
             plan, requestId: id, title: Self.title(draft.prompt), place: Self.key(plan.spec.checkout, makesWorktree: plan.worktree != nil),
             draft: draft, images: images)
         focused = false
+        composerExpanded = false
         rise = composerTop ?? 0
         withAnimation(.easeOut(duration: 0.32)) { requestId = id }
         workspace.runKept(id)
