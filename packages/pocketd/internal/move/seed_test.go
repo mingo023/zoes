@@ -112,3 +112,99 @@ func TestSeedingAMachineThatClonedNewerCommitsSendsOnlyTheUnpushedOnes(t *testin
 		t.Fatalf("sent %d bytes", sent)
 	}
 }
+
+// joined is a machine a session already works on: feat, copied from src, is checked out in a worktree with a commit of
+// its own on top.
+func joined(t *testing.T) (src *Host, from string, dst *Host, into, theirs string) {
+	src, from, dst, into = repos(t)
+	if _, err := Seed(src, from, dst, "main", "feat", "s1"); err != nil {
+		t.Fatal(err)
+	}
+	theirs = dst.Home + "/theirs"
+	git(t, into, "worktree", "add", "-q", theirs, "feat")
+	write(t, theirs+"/b.txt", "theirs\n")
+	git(t, theirs, "add", ".")
+	git(t, theirs, "commit", "-qm", "theirs")
+	return src, from, dst, into, theirs
+}
+
+func onlyHere(t *testing.T, into string) string {
+	return git(t, into, "rev-list", "--count", "--branches", "--not", "--remotes", "--glob="+CopiedRefs)
+}
+
+func TestSeedingForASecondSessionLeavesTheFirstOnesCommitsCountedAsItsOwn(t *testing.T) {
+	src, from, dst, into, _ := joined(t)
+	if n := onlyHere(t, into); n != "1" {
+		t.Fatalf("%s commits only here before", n)
+	}
+	if _, err := Seed(src, from, dst, "main", "", "s2"); err != nil {
+		t.Fatal(err)
+	}
+	if n := onlyHere(t, into); n != "1" {
+		t.Fatalf("%s commits only here after", n)
+	}
+}
+
+func TestSeedingNeverMovesABranchAnotherSessionHasOpen(t *testing.T) {
+	src, from, dst, _, theirs := joined(t)
+	head := git(t, theirs, "rev-parse", "HEAD")
+	if _, err := Seed(src, from, dst, "main", "feat", "s2"); err != nil || git(t, theirs, "rev-parse", "HEAD") != head {
+		t.Fatalf("a branch that has all of ours: %v", err)
+	}
+	write(t, from+"/a.txt", "three\n")
+	git(t, from, "commit", "-qam", "three")
+	if _, err := Seed(src, from, dst, "main", "feat", "s2"); err == nil || git(t, theirs, "rev-parse", "HEAD") != head || git(t, theirs, "status", "--porcelain") != "" {
+		t.Fatalf("a branch without our last commit: %v", err)
+	}
+	git(t, from, "push", "-q", "origin", "HEAD")
+	if _, err := Seed(src, from, dst, "main", "feat", "s2"); err != nil || git(t, theirs, "rev-parse", "HEAD") != head {
+		t.Fatalf("once pushed: %v", err)
+	}
+}
+
+func TestSeedingNeverDropsCommitsLeftOnABranchThatIsClosed(t *testing.T) {
+	src, from, dst, into, theirs := joined(t)
+	head := git(t, theirs, "rev-parse", "HEAD")
+	git(t, into, "worktree", "remove", theirs)
+	write(t, from+"/a.txt", "three\n")
+	git(t, from, "commit", "-qam", "three")
+	if _, err := Seed(src, from, dst, "main", "feat", "s2"); err == nil || git(t, into, "rev-parse", "refs/heads/feat") != head {
+		t.Fatalf("moved off their commit: %v", err)
+	}
+}
+
+func TestSeedingTakesABranchRewrittenSinceItWasCopied(t *testing.T) {
+	src, from, dst, into := repos(t)
+	if _, err := Seed(src, from, dst, "main", "feat", "s1"); err != nil {
+		t.Fatal(err)
+	}
+	git(t, from, "commit", "-q", "--amend", "-m", "two again")
+	if _, err := Seed(src, from, dst, "main", "feat", "s2"); err != nil || git(t, into, "rev-parse", "refs/heads/feat") != git(t, from, "rev-parse", "feat") {
+		t.Fatalf("seeded: %v", err)
+	}
+	if n := onlyHere(t, into); n != "0" {
+		t.Fatalf("%s copied commits count as only here", n)
+	}
+}
+
+func TestSeedingTwoProjectsOfOneNameKeepsThemApart(t *testing.T) {
+	src, from, _, _ := repos(t)
+	other, theirs, _, _ := repos(t)
+	dst := testHost(t, t.TempDir())
+	for _, p := range []string{from, theirs} {
+		git(t, p, "remote", "remove", "origin")
+	}
+	write(t, theirs+"/a.txt", "another project\n")
+	git(t, theirs, "commit", "-qam", "another")
+	first, err := Seed(src, from, dst, "feat", "", "s1")
+	if err != nil {
+		t.Fatal(err)
+	}
+	second, err := Seed(other, theirs, dst, "feat", "", "s2")
+	if err != nil || second != first+"-2" || git(t, second, "rev-parse", "feat") != git(t, theirs, "rev-parse", "feat") || git(t, first, "rev-parse", "feat") != git(t, from, "rev-parse", "feat") {
+		t.Fatalf("%s, %s: %v", first, second, err)
+	}
+	if again, err := Seed(other, theirs, dst, "feat", "", "s3"); err != nil || again != second {
+		t.Fatalf("again: %s, %v", again, err)
+	}
+}
