@@ -243,12 +243,30 @@ fn window_drag(d: Div, zoom: bool) -> Div {
         })
         .on_mouse_up(MouseButton::Left, disarm)
         .on_mouse_up_out(MouseButton::Left, disarm)
-        .on_mouse_move(|_, window, cx| {
-            if cx.try_global::<WindowMove>().is_some_and(|m| m.0) {
-                cx.set_global(WindowMove(false));
-                window.start_window_move();
-            }
-        })
+        .on_mouse_move(|_, window, cx| move_if_armed(window, cx))
+}
+
+fn move_if_armed(window: &mut Window, cx: &mut App) {
+    if cx.try_global::<WindowMove>().is_some_and(|m| m.0) {
+        cx.set_global(WindowMove(false));
+        window.start_window_move();
+    }
+}
+
+/// For drag areas so thin the pointer leaves before its first move, which gpui then never sends them.
+pub(crate) fn thin_drag_listener() -> impl IntoElement {
+    canvas(
+        |_, _, _| {},
+        |_, _, window, _| {
+            window.on_mouse_event(|e: &MouseMoveEvent, phase, window, cx| {
+                if phase == DispatchPhase::Capture && e.dragging() {
+                    move_if_armed(window, cx);
+                }
+            });
+        },
+    )
+    .absolute()
+    .size_full()
 }
 
 pub fn state(status: Status, added: usize, removed: usize) -> State {

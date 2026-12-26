@@ -5,7 +5,7 @@ use gpui_kit::*;
 use workspace::tree::{PaneId, Rect};
 
 /// How far the first strip's content sits right of the main area's left edge: the card's margin and border, and the strip's inset.
-const STRIP_X: f32 = 8. + 1. + super::STRIP_PAD;
+const STRIP_X: f32 = super::CARD_INSET + 1. + super::STRIP_PAD;
 
 /// What the panes' top corners hold in place of a bar: room for the traffic lights and the sidebar toggle at the left; the
 /// side panel's toggle at the right.
