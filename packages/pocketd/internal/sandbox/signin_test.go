@@ -21,8 +21,8 @@ stty raw -echo
 "$BROWSER" 'https://claude.com/cai/oauth/authorize?redirect_uri=http%3A%2F%2Flocalhost%3A5%2Fcallback'
 printf 'Browser did not open? Use the URL below to sign in\r\n\r\nhttps://claude.ai/oauth/authorize?Zk3-_short\033[0m\r\n\r\nPaste code here if prompted > '
 code=
-# read turns the Enter key into a newline.
-while IFS= read -r -N 1 c; do [ "$c" = $'\n' ] && break; code=$code$c; done
+# macOS has bash 3.2, whose read has no -N. With -n the Enter key reads as nothing, or as itself.
+while IFS= read -r -n 1 c && [ -n "${c%$'\r'}" ]; do code=$code$c; done
 if [ "$code" = good#1 ]; then
   printf '\033[32msk-ant-oat01-new_Token-1\033[0m\r\n'
 else
