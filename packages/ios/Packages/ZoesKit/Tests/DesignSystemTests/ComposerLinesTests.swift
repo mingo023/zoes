@@ -23,6 +23,15 @@ struct ComposerLinesTests {
         #expect(lines.rows == 1)
     }
 
+    @Test("on a short screen a long draft stays between the buttons, and can't expand")
+    func shortScreenKeepsOneRow() {
+        var lines = lines(beside: 6, above: 5)
+        lines.short = true
+        #expect(!lines.stacks)
+        #expect(!lines.offersExpand)
+        #expect(lines.rows == 6)
+    }
+
     @Test("the composer offers to expand from the fourth line it shows")
     func fourthLineOffersExpand() {
         #expect(!lines(beside: 3, above: 3).offersExpand)

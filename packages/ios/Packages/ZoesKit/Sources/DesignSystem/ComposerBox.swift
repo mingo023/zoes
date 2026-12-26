@@ -17,6 +17,7 @@ public struct ComposerBox<Plus: View, Attached: View, Editor: View, Sizer: View,
     let trailing: Trailing
     @State private var lines = ComposerLines()
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @Environment(\.verticalSizeClass) private var verticalSize
 
     /// `sizer` draws text as `editor` does, to measure how it wraps.
     public init(
@@ -78,6 +79,10 @@ public struct ComposerBox<Plus: View, Attached: View, Editor: View, Sizer: View,
         .padding(.top, expanded ? -headroom : 0)
         .animation(reduceMotion ? nil : .composer, value: expanded)
         .onChange(of: text.isEmpty) { _, empty in if empty { expanded = false } }
+        .onChange(of: verticalSize, initial: true) { _, size in
+            lines.short = size == .compact
+            if lines.short { expanded = false }
+        }
     }
 
     private func measure(_ text: Sizer, _ line: WritableKeyPath<ComposerLines, CGFloat>) -> some View {
